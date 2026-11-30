@@ -137,6 +137,16 @@ test('the submit script carries the resources, the activation and the xargs loop
   assert.match(bare, /conda activate alphafold3_alphapulldown/);
 });
 
+test('only one plain address goes into the submit script', () => {
+  const resources = plan.msaResources(SETTINGS, 3);
+  const build = email => plan.buildSubmitScript({ slug: 's', settings: SETTINGS, email, resources, count: 3 });
+  assert.match(build('first.o\'last+x@sub.example.ac.uk'), /#SBATCH --mail-user=first\.o'last\+x@sub\.example\.ac\.uk\n/);
+  for (const bad of ['a@b.org\ntouch /tmp/x', 'a@b.org\r', 'a@b.org touch', 'a@b.org,c@d.org', '$(id)@b.org', 'not an address']) {
+    const script = build(bad);
+    assert.ok(!script.includes('--mail-user') && !script.includes('--mail-type') && !script.includes('touch') && !script.includes('$(id)'), JSON.stringify(bad));
+  }
+});
+
 test('the per-protein command is AlphaPulldown\'s AlphaFold 3 data pipeline against the local databases', () => {
   const script = plan.buildRunOneScript(SETTINGS, { featuresDir: '/ws/P1/features', redo: false });
   assert.match(script, /create_individual_features\.py --data_pipeline=alphafold3 --fasta_paths=msa_input\.fasta --output_dir="\$out" --data_dir='\/data\/db'/);

@@ -258,6 +258,11 @@ function buildRunOneScript(settings, { featuresDir, redo }) {
   return lines.join('\n');
 }
 
+// The one value in a script that no setting's pattern covers is the user's
+// address from core. A line break in it would add a command to the script, so
+// anything but one plain address is left out (the job then sends no mail).
+const MAIL_ADDRESS = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+$/;
+
 // slug: a single dash-separated token (sbatch splits directive values on
 // whitespace). count: how many proteins msa_input.fasta holds.
 function buildSubmitScript({ slug, settings, email, resources, count }) {
@@ -277,7 +282,7 @@ function buildSubmitScript({ slug, settings, email, resources, count }) {
     '#SBATCH --output=slurm.out',
     '#SBATCH --error=slurm.err'
   );
-  if (email) {
+  if (email && MAIL_ADDRESS.test(email)) {
     lines.push(`#SBATCH --mail-user=${email}`);
     if (settings.slurm_mail_type) lines.push(`#SBATCH --mail-type=${settings.slurm_mail_type}`);
   }
