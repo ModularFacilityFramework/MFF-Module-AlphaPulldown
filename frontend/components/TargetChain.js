@@ -3,6 +3,7 @@
 // pulled from UniProt lands here so it can be edited, e.g. to drop a signal
 // peptide), copies, and what the check against the genome said.
 import React, { useState } from 'react';
+import { formatDate } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 
@@ -161,7 +162,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove })
             info.name,
             info.gene && `gene ${info.gene}`,
             info.organism && `${info.organism}${info.taxId ? ` (taxon ${info.taxId})` : ''}`,
-            info.release && `UniProt release ${info.release}${info.releaseDate ? `, ${info.releaseDate}` : ''}`,
+            info.release && `UniProt release ${info.release}${info.releaseDate ? `, ${formatDate(info.releaseDate)}` : ''}`,
             info.reviewed === false && 'unreviewed'
           ].filter(Boolean).join(' - ')}
         </p>

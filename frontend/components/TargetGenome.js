@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
+import { formatDate } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 
@@ -64,7 +65,7 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, o
           {` - proteome ${genome.upid}, taxon ${genome.taxId}`}
           {genome.proteomeType ? `, ${genome.proteomeType.toLowerCase()}` : ''}
           {genome.genomeAssembly && genome.genomeAssembly.id ? `, genome assembly ${genome.genomeAssembly.id}` : ''}
-          {genome.chosenAt ? ` (chosen ${new Date(genome.chosenAt).toLocaleDateString('en-GB')})` : ''}
+          {genome.chosenAt ? ` (chosen ${formatDate(genome.chosenAt)})` : ''}
         </div>
       ) : (
         <p className={shared.hint}>No genome chosen yet. Chains can only be confirmed as coming from a genome once you choose one.</p>

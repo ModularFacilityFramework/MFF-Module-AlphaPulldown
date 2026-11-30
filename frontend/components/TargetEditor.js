@@ -9,6 +9,7 @@ import TargetChain from './TargetChain';
 import TargetGenome from './TargetGenome';
 import TargetModel from './TargetModel';
 import { usePageDraft } from '../utils/pageState';
+import { formatDateTime } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 
@@ -22,10 +23,6 @@ const EVENT_WORDS = {
   model_accepted: 'Model accepted',
   model_removed: 'Model removed'
 };
-
-function when(value) {
-  return value ? new Date(value).toLocaleString('en-GB') : '';
-}
 
 function normalizedAccession(chain) {
   return chain.origin === 'uniprot' ? chain.accession.trim().toUpperCase() : null;
@@ -207,7 +204,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
           {'Target '}
           {target ? (
             <span className={`${shared.chip} ${target.status === 'confirmed' ? shared.chipGreen : shared.chipAmber}`}>
-              {target.status === 'confirmed' ? `confirmed ${when(target.confirmedAt)}` : 'draft - saved, not confirmed'}
+              {target.status === 'confirmed' ? `confirmed ${formatDateTime(target.confirmedAt)}` : 'draft - saved, not confirmed'}
             </span>
           ) : <span className={`${shared.chip} ${shared.chipAmber}`}>not saved yet</span>}
         </h3>
@@ -270,7 +267,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
           </button>
           {target && <button type="button" className={shared.btnGray} onClick={() => run('check', () => api.post(`${base}/validate`, {}))} disabled={!!busy || dirty}>Check against the genome again</button>}
           {dirty && <span className={shared.muted}>Unsaved changes. Saving also checks every chain against the genome.</span>}
-          {!dirty && target && <span className={shared.muted}>{`Saved ${when(target.updatedAt)}. Checked ${when(target.validatedAt) || 'not yet'}.`}</span>}
+          {!dirty && target && <span className={shared.muted}>{`Saved ${formatDateTime(target.updatedAt)}. Checked ${formatDateTime(target.validatedAt) || 'not yet'}.`}</span>}
         </div>
       )}
       {error && <p className={shared.errorText}>{error}</p>}
@@ -309,7 +306,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
             <p>{payload.chimeraWarning}</p>
             <p>{`Not confirmed in the genome: ${chimera.chains.join(', ')}.`}</p>
             {chimera.acknowledged ? (
-              <p>{`Acknowledged ${when(chimera.acknowledged.at)} and recorded with the target.`}</p>
+              <p>{`Acknowledged ${formatDateTime(chimera.acknowledged.at)} and recorded with the target.`}</p>
             ) : !readOnly && (
               <label className={shared.checkboxField}>
                 <input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} disabled={dirty} />
@@ -341,7 +338,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
           <details>
             <summary className={shared.muted}>{`History (${target.events.length})`}</summary>
             <ul className={styles.events}>
-              {target.events.map(e => <li key={e.id}>{`${when(e.at)} - ${EVENT_WORDS[e.event] || e.event}`}</li>)}
+              {target.events.map(e => <li key={e.id}>{`${formatDateTime(e.at)} - ${EVENT_WORDS[e.event] || e.event}`}</li>)}
             </ul>
           </details>
         </div>

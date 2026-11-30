@@ -158,9 +158,9 @@ test('methodsText records sources, edits, genome, acknowledgement and model', ()
   assert.match(text, /20 residues removed from the start/);
   assert.match(text, /sequence supplied by the user/);
   assert.match(text, /UP000000807.*GCA_000027325.1/);
-  assert.match(text, /acknowledged this warning on 2026-11-19/);
-  assert.match(text, /PDB entry 1CRN, version 2020-05-27, obtained on 2026-11-19/);
+  assert.match(text, /acknowledged this warning on 19\/11\/2026/);
+  assert.match(text, /PDB entry 1CRN, version 27\/05\/2020, obtained on 19\/11\/2026/);
   assert.match(text, /not used for structure prediction/);
-  assert.match(text, /confirmed on 2026-11-19/);
+  assert.match(text, /confirmed on 19\/11\/2026/);
   assert.equal(rules.methodsText({ chains: [] }), '');
 });

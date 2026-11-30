@@ -11,6 +11,7 @@
 //    really saw). The job writes them to environment.json (captureScript
 //    below) and the backend merges them in once the job has ended.
 // Anything not recorded stays out of the methods text - nothing is guessed.
+const { formatDate } = require('./dates');
 
 const CITATION = 'Molodenskiy et al. 2025, Bioinformatics, doi:10.1093/bioinformatics/btaf115';
 
@@ -221,7 +222,7 @@ function listNames(items) {
 function proteomeSentence(records) {
   if (records.length === 0) return '';
   const parts = records.map(r => {
-    const bits = [r.upid, `UniProt release ${r.release}${r.releaseDate ? ` of ${r.releaseDate}` : ''}`,
+    const bits = [r.upid, `UniProt release ${r.release}${r.releaseDate ? ` of ${formatDate(r.releaseDate)}` : ''}`,
       r.subset === 'reviewed' ? 'reviewed (Swiss-Prot) entries only' : 'all entries'];
     if (r.entries) bits.push(`${r.entries.toLocaleString('en-GB')} sequences`);
     if (r.sha256) bits.push(`library copy SHA-256 ${r.sha256.slice(0, 12)}`);
@@ -237,12 +238,13 @@ function featureSentence(feature) {
   const tool = sw && sw.alphapulldown ? `AlphaPulldown ${sw.alphapulldown}` : 'AlphaPulldown';
   const af = sw && sw.alphafold3 ? ` (AlphaFold 3 ${sw.alphafold3} data pipeline)` : ' (AlphaFold 3 data pipeline)';
   const dbs = env ? describeDatabases(env.databases).filter(d => d.label !== 'PDB mmCIF files') : [];
-  const dbText = dbs.map(d => (d.version ? `${d.label} ${d.version}` : `${d.label}${d.modified ? ` (file dated ${d.modified})` : ''}`));
+  // (a database's version is a release name, or for some a date)
+  const dbText = dbs.map(d => (d.version ? `${d.label} ${formatDate(d.version)}` : `${d.label}${d.modified ? ` (file dated ${formatDate(d.modified)})` : ''}`));
   const searched = dbText.length > 0 ? ` by searching ${listNames(dbText)}` : ' by searching the local genetic databases';
   const date = feature.settings && feature.settings.maxTemplateDate;
   const sets = [...new Set(feature.proteomes.filter(p => p.featureSet).map(p => p.featureSet.key))];
   const shared = sets.length > 0 ? ` Features were computed once per protein and shared through the feature ${sets.length > 1 ? 'sets' : 'set'} ${listNames(sets)}.` : '';
-  return `Input features were generated with ${tool}${af}${searched}${date ? `, with a maximum template date of ${date}` : ''}.${shared}`;
+  return `Input features were generated with ${tool}${af}${searched}${date ? `, with a maximum template date of ${formatDate(date)}` : ''}.${shared}`;
 }
 
 function cofoldSentence(cofold) {

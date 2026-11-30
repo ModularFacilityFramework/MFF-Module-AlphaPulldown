@@ -12,6 +12,7 @@
 //           from that genome - its chains may never meet in any real organism
 const { parseFasta, validateSequence, sanitizeName, uniqueNames } = require('./fastaTools');
 const { compareSequences, findBestMatches } = require('./sequenceMatch');
+const { formatDate } = require('./dates');
 
 const MAX_CHAINS = 20;
 const MAX_COPIES = 24;
@@ -211,12 +212,6 @@ function plural(n, word) {
   return `${n} ${word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`;
 }
 
-function dateOnly(value) {
-  if (!value) return '';
-  const date = value instanceof Date ? value : new Date(value);
-  return Number.isNaN(date.getTime()) ? String(value) : date.toISOString().slice(0, 10);
-}
-
 // The methods paragraph for the target, from what was recorded. A fact that
 // was not recorded is left out rather than guessed.
 function methodsText(target) {
@@ -229,7 +224,7 @@ function methodsText(target) {
     const copies = chain.copies > 1 ? `, present in ${chain.copies} copies` : '';
     if (chain.origin === 'uniprot' && chain.uniprot) {
       const u = chain.uniprot;
-      const release = u.release ? ` (UniProt release ${u.release}${u.releaseDate ? `, ${u.releaseDate}` : ''})` : '';
+      const release = u.release ? ` (UniProt release ${u.release}${u.releaseDate ? `, ${formatDate(u.releaseDate)}` : ''})` : '';
       const edit = chain.edited ? `, with the sequence edited: ${chain.editSummary}` : ', with the UniProt sequence used unchanged';
       sentences.push(`Chain ${chain.label} (${chain.length} residues${copies}) is UniProt entry ${chain.accession}${u.organism ? ` from ${u.organism}` : ''}${release}${edit}.`);
     } else {
@@ -249,19 +244,19 @@ function methodsText(target) {
   }
 
   if (target.chimera && target.chimera.acknowledged) {
-    sentences.push(`The complex was flagged as chimeric (${target.chimera.acknowledged.chains.join(', ')} not confirmed to come from the genome) and the user acknowledged this warning on ${dateOnly(target.chimera.acknowledged.at)}.`);
+    sentences.push(`The complex was flagged as chimeric (${target.chimera.acknowledged.chains.join(', ')} not confirmed to come from the genome) and the user acknowledged this warning on ${formatDate(target.chimera.acknowledged.at)}.`);
   }
 
   const m = target.model;
   if (m) {
     const kind = MODEL_SOURCES[m.source] || 'model';
     const id = m.modelId ? ` ${m.modelId}` : '';
-    const version = m.version ? `, version ${m.version}` : '';
-    const when = m.fetchedAt ? `, obtained on ${dateOnly(m.fetchedAt)}` : '';
+    const version = m.version ? `, version ${formatDate(m.version)}` : '';
+    const when = m.fetchedAt ? `, obtained on ${formatDate(m.fetchedAt)}` : '';
     const state = m.state === 'accepted' ? ' and accepted by the user as the target model' : '';
     sentences.push(`A 3D model of the target (${kind}${id}${version}${when}) was ${m.state === 'accepted' ? 'compared with the chains' : 'loaded'}${state}; it was not used for structure prediction.`);
   }
-  if (target.confirmedAt) sentences.push(`The target was confirmed on ${dateOnly(target.confirmedAt)}.`);
+  if (target.confirmedAt) sentences.push(`The target was confirmed on ${formatDate(target.confirmedAt)}.`);
   return sentences.join(' ');
 }
 

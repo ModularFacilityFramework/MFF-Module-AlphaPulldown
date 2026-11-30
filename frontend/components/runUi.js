@@ -1,5 +1,7 @@
 // Small helpers the MSA and Co-folding tabs share: how an error from the
 // module's routes reads, how a Slurm state colours its badge, how a time shows.
+import { formatDateTime } from '../utils/dates';
+
 const BAD_STATES = ['FAILED', 'TIMEOUT', 'OUT_OF_MEMORY', 'NODE_FAIL', 'BOOT_FAIL', 'DEADLINE', 'SUBMIT_FAILED'];
 
 export function errorText(err) {
@@ -16,5 +18,5 @@ export function badgeClass(styles, state) {
 }
 
 export function formatWhen(value) {
-  return value ? new Date(value).toLocaleString() : '—';
+  return formatDateTime(value) || '—';
 }
