@@ -11,7 +11,6 @@
 // optionally load and accept a 3D model -> confirm. The Baits tab opens only
 // once the target is confirmed (status 'confirmed').
 const express = require('express');
-const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
 const uniprot = require('../services/uniprotClient');
@@ -20,6 +19,7 @@ const { readModel } = require('../services/modelReader');
 const rules = require('../services/targetRules');
 const service = require('../services/targetService');
 const { projectDir, isInside, MODULE_DIRNAME } = require('../services/projectPaths');
+const workspaceFiles = require('../services/workspaceFiles');
 const science = require('../services/scienceProjects');
 const items = require('../services/projectItems');
 const { httpError } = require('../services/httpError');
@@ -153,7 +153,7 @@ module.exports = function buildRouter(coreApi) {
     if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
     const dir = path.join(projectDir(workspace.path, link.project_number), TARGETS_DIRNAME, `T${Number(targetId)}`);
     if (!isInside(path.join(workspace.path, MODULE_DIRNAME), dir)) throw httpError(500, 'Model folder is outside the workspace.');
-    return dir;
+    return { root: workspace.path, dir };
   }
 
   // Removes the model files of a target from the caller's workspace, if the
@@ -165,9 +165,9 @@ module.exports = function buildRouter(coreApi) {
     try {
       const link = await db(conn => science.findLink(conn, access.id, req.user.id));
       if (!link) return;
-      const dir = await workspaceDir(req, link, row.id);
-      if (wholeFolder) await fs.rm(dir, { recursive: true, force: true });
-      else await Promise.all(['model.cif', 'model.pdb'].map(file => fs.rm(path.join(dir, file), { force: true })));
+      const { root, dir } = await workspaceDir(req, link, row.id);
+      if (wholeFolder) await workspaceFiles.remove(root, dir, { recursive: true, force: true });
+      else await Promise.all(['model.cif', 'model.pdb'].map(file => workspaceFiles.remove(root, path.join(dir, file), { force: true })));
     } catch (err) {
       // Left behind in the workspace; the database no longer points at it.
     }
@@ -416,12 +416,12 @@ module.exports = function buildRouter(coreApi) {
     }
     const sha256 = crypto.createHash('sha256').update(text).digest('hex');
     const link = await db(conn => science.ensureLink(conn, access, req.user.id));
-    const dir = await workspaceDir(req, link, row.id);
+    const { root, dir } = await workspaceDir(req, link, row.id);
     const file = `model.${model.format === 'pdb' ? 'pdb' : 'cif'}`;
-    await fs.mkdir(dir, { recursive: true });
-    await fs.rm(path.join(dir, 'model.cif'), { force: true });
-    await fs.rm(path.join(dir, 'model.pdb'), { force: true });
-    await fs.writeFile(path.join(dir, file), text);
+    await workspaceFiles.mkdir(root, dir);
+    await workspaceFiles.remove(root, path.join(dir, 'model.cif'), { force: true });
+    await workspaceFiles.remove(root, path.join(dir, 'model.pdb'), { force: true });
+    await workspaceFiles.writeFile(root, path.join(dir, file), text);
     const relative = path.posix.join(TARGETS_DIRNAME, `T${Number(row.id)}`, file);
     const version = source.version || model.revisionDate || '';
     const detail = {

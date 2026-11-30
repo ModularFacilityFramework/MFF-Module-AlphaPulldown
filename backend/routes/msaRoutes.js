@@ -8,9 +8,9 @@
 // There is no background process: a run's state is refreshed from Slurm, and
 // its timings ingested, whenever its owner lists or opens it.
 const express = require('express');
-const fs = require('fs').promises;
 const path = require('path');
 const { projectDir, isInside } = require('../services/projectPaths');
+const workspaceFiles = require('../services/workspaceFiles');
 const { getRequestContext } = require('../services/requestContext');
 const { loadSettings } = require('../services/settingsStore');
 const { msaProfile } = require('../services/speedProfiles');
@@ -37,11 +37,13 @@ function toDate(value) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-async function readTextIfExists(file) {
+// '' for a file that is not there, or that must not be read (a link out of the
+// workspace), so one bad file does not stop the list of runs.
+async function readTextIfExists(root, file) {
   try {
-    return await fs.readFile(file, 'utf8');
+    return await workspaceFiles.readFile(root, file, 'utf8');
   } catch (err) {
-    if (err.code === 'ENOENT') return '';
+    if (err.code === 'ENOENT' || err.outsideWorkspace) return '';
     throw err;
   }
 }
@@ -236,10 +238,10 @@ module.exports = function buildRouter(coreApi) {
       });
       const files = { ...buildFiles(info, email, `ap-msa-P${project.project_number}`), 'provenance.json': `${JSON.stringify(record, null, 2)}\n` };
       await conn.query('UPDATE alphapulldown_msa_runs SET provenance_json = ? WHERE id = ?', [JSON.stringify(record), runId]);
-      await fs.mkdir(path.join(dir, 'logs'), { recursive: true });
-      await fs.mkdir(info.featuresDir, { recursive: true });
+      await workspaceFiles.mkdir(info.workspace.path, path.join(dir, 'logs'));
+      await workspaceFiles.mkdir(info.workspace.path, info.featuresDir);
       for (const [name, content] of Object.entries(files)) {
-        await fs.writeFile(path.join(dir, name), content, { encoding: 'utf8', mode: name.endsWith('.sh') ? 0o755 : 0o644 });
+        await workspaceFiles.writeFile(info.workspace.path, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644 });
       }
       const submitted = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: dir, jobName: `ap-msa-P${project.project_number}` });
       if (!submitted.success) {
@@ -253,7 +255,7 @@ module.exports = function buildRouter(coreApi) {
       );
     } catch (err) {
       await conn.query('DELETE FROM alphapulldown_msa_runs WHERE id = ?', [runId]);
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+      await workspaceFiles.remove(info.workspace.path, dir, { recursive: true, force: true }).catch(() => {});
       throw err;
     }
     const itemWarning = await listRun(req, project, runId, 'PENDING');
@@ -281,7 +283,7 @@ module.exports = function buildRouter(coreApi) {
   // Once a run has ended, copies its timings into the speed database - once.
   // The marker is claimed first, so two requests at the same moment cannot
   // both ingest; if recording then fails the claim is released for next time.
-  async function ingestIfDone(conn, run, dir) {
+  async function ingestIfDone(conn, run, root, dir) {
     if (!plan.isTerminalState(run.state) || run.speed_ingested_at) return 0;
     const claimed = await conn.query(
       'UPDATE alphapulldown_msa_runs SET speed_ingested_at = NOW() WHERE id = ? AND speed_ingested_at IS NULL',
@@ -289,7 +291,7 @@ module.exports = function buildRouter(coreApi) {
     );
     if (claimed.affectedRows !== 1) return 0;
     try {
-      const timings = plan.parseTimings(await readTextIfExists(path.join(dir, 'timings.tsv')));
+      const timings = plan.parseTimings(await readTextIfExists(root, path.join(dir, 'timings.tsv')));
       return await recordSamples(conn, plan.samplesFromTimings(timings, { method: run.method, hardware: run.hardware }));
     } catch (err) {
       await conn.query('UPDATE alphapulldown_msa_runs SET speed_ingested_at = NULL WHERE id = ?', [run.id]);
@@ -301,7 +303,7 @@ module.exports = function buildRouter(coreApi) {
   // database versions, environment.json) to the run's provenance - planned
   // facts stay as they were. Done once; a run that never wrote the file keeps
   // its planned record only.
-  async function attachEnvironment(conn, run, dir) {
+  async function attachEnvironment(conn, run, root, dir) {
     if (!plan.isTerminalState(run.state) || !run.provenance_json) return run;
     let record;
     try {
@@ -312,7 +314,7 @@ module.exports = function buildRouter(coreApi) {
     if (record.environment) return run;
     let environment;
     try {
-      environment = JSON.parse(await readTextIfExists(path.join(dir, 'environment.json')) || 'null');
+      environment = JSON.parse(await readTextIfExists(root, path.join(dir, 'environment.json')) || 'null');
     } catch (err) {
       environment = null;
     }
@@ -320,7 +322,7 @@ module.exports = function buildRouter(coreApi) {
     const merged = provenance.withEnvironment(record, environment);
     const text = JSON.stringify(merged);
     await conn.query('UPDATE alphapulldown_msa_runs SET provenance_json = ? WHERE id = ?', [text, run.id]);
-    await fs.writeFile(path.join(dir, 'provenance.json'), `${JSON.stringify(merged, null, 2)}\n`).catch(() => {});
+    await workspaceFiles.writeFile(root, path.join(dir, 'provenance.json'), `${JSON.stringify(merged, null, 2)}\n`).catch(() => {});
     return { ...run, provenance_json: text };
   }
 
@@ -369,9 +371,9 @@ module.exports = function buildRouter(coreApi) {
       let timings = [];
       if (workspace.active && run.run_dir) {
         const dir = runPath(workspace, project, run);
-        ingestedNow += await ingestIfDone(conn, run, dir);
-        run = await attachEnvironment(conn, run, dir);
-        timings = plan.parseTimings(await readTextIfExists(path.join(dir, 'timings.tsv')));
+        ingestedNow += await ingestIfDone(conn, run, workspace.path, dir);
+        run = await attachEnvironment(conn, run, workspace.path, dir);
+        timings = plan.parseTimings(await readTextIfExists(workspace.path, path.join(dir, 'timings.tsv')));
       }
       runs.push(describeRun(run, timings, statusError));
     }
@@ -385,10 +387,10 @@ module.exports = function buildRouter(coreApi) {
     const refreshed = await refreshRun(conn, req, await requireRun(conn, req, project), project);
     const { statusError } = refreshed;
     const dir = runPath(workspace, project, refreshed.run);
-    await ingestIfDone(conn, refreshed.run, dir);
-    const run = await attachEnvironment(conn, refreshed.run, dir);
-    const timings = plan.parseTimings(await readTextIfExists(path.join(dir, 'timings.tsv')));
-    const names = (await readTextIfExists(path.join(dir, 'msa_names.txt'))).split('\n');
+    await ingestIfDone(conn, refreshed.run, workspace.path, dir);
+    const run = await attachEnvironment(conn, refreshed.run, workspace.path, dir);
+    const timings = plan.parseTimings(await readTextIfExists(workspace.path, path.join(dir, 'timings.tsv')));
+    const names = (await readTextIfExists(workspace.path, path.join(dir, 'msa_names.txt'))).split('\n');
     const failed = timings
       .filter(t => t.status === 'failed' || t.status === 'oom')
       .slice(0, MAX_FAILED_LISTED)
@@ -417,7 +419,7 @@ module.exports = function buildRouter(coreApi) {
 
     let handle;
     try {
-      handle = await fs.open(file, 'r');
+      handle = await workspaceFiles.openForRead(workspace.path, file);
     } catch (err) {
       if (err.code === 'ENOENT') return res.json({ text: '', truncated: false });
       throw err;
@@ -456,7 +458,7 @@ module.exports = function buildRouter(coreApi) {
     let folderRemoved = false;
     if (workspace.active && run.run_dir) {
       try {
-        await fs.rm(runPath(workspace, project, run), { recursive: true, force: true });
+        await workspaceFiles.remove(workspace.path, runPath(workspace, project, run), { recursive: true, force: true });
         folderRemoved = true;
       } catch (err) {
         folderRemoved = false;

@@ -4,10 +4,10 @@
 // req.user.id. Everything this module needs from core comes through coreApi
 // (see docs/MFF-Core_module-core-api.md).
 const express = require('express');
-const fs = require('fs').promises;
 const path = require('path');
 const { rolesForMode } = require('../services/sequenceStats');
 const { projectDir } = require('../services/projectPaths');
+const workspaceFiles = require('../services/workspaceFiles');
 const { openOwnLink } = require('../services/scienceProjects');
 const fasta = require('../services/fastaTools');
 const uniprot = require('../services/uniprotClient');
@@ -356,10 +356,10 @@ module.exports = function buildRouter(coreApi) {
     const files = [];
     for (const name of names) {
       try {
-        const stat = await fs.stat(path.join(dir, name));
-        files.push({ name, exists: true, size: stat.size, modified: stat.mtime });
+        const stat = await workspaceFiles.stat(workspace.path, path.join(dir, name));
+        files.push(stat.isFile() ? { name, exists: true, size: stat.size, modified: stat.mtime } : { name, exists: false });
       } catch (err) {
-        if (err.code !== 'ENOENT') throw err;
+        if (err.code !== 'ENOENT' && !err.outsideWorkspace) throw err;
         files.push({ name, exists: false });
       }
     }
@@ -388,9 +388,9 @@ module.exports = function buildRouter(coreApi) {
     }
 
     const dir = projectDir(workspace.path, project.project_number);
-    await fs.mkdir(dir, { recursive: true });
+    await workspaceFiles.mkdir(workspace.path, dir);
     for (const file of renderFiles(project.mode, rows)) {
-      await fs.writeFile(path.join(dir, file.name), file.content, 'utf8');
+      await workspaceFiles.writeFile(workspace.path, path.join(dir, file.name), file.content);
     }
     res.json(await describeFiles(req, project));
   }));
@@ -403,8 +403,9 @@ module.exports = function buildRouter(coreApi) {
     const workspace = await requireWorkspace(req);
     let content;
     try {
-      content = await fs.readFile(path.join(projectDir(workspace.path, project.project_number), req.params.name));
+      content = await workspaceFiles.readFile(workspace.path, path.join(projectDir(workspace.path, project.project_number), req.params.name));
     } catch (err) {
+      if (err.outsideWorkspace) throw err;
       throw httpError(404, 'File has not been written yet');
     }
     res.setHeader('Content-Disposition', `attachment; filename="${req.params.name}"`);
