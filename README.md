@@ -30,6 +30,10 @@ docs/                       # symlink to mff-core's own docs/ - a shared space c
 
 Every page keeps what the user was doing across leaving it, coming back and reloading, per user: the selected tab, the project tab (core's ProjectTabs) and the target (per project), the Library search text, filter, results and opened proteome, the expanded Speed statistics row, and **unsaved drafts** - the Target editor (name, chains, genome, search boxes, model inputs), the Setup forms and the Page Access ticks. A draft comes back only while what was saved underneath it is unchanged, and is forgotten when saved or reverted; a remembered item that no longer exists falls back to the first one with no error. All of it goes through `frontend/utils/pageState.js`, which uses core's shared `coreApi.usePageState` (keys `alphapulldown.<what>`; per user, saved in the browser and on the server) and falls back to the browser's localStorage on a core that does not have it.
 
+## Files in a user's workspace
+
+The backend reads, writes and removes files in a user's workspace only through `backend/services/workspaceFiles.js`, never with `fs` directly: it follows links and refuses anything whose real place is outside that workspace, and never opens a file that is itself a link (HTTP 409). A request value is never joined into a file path unless it exactly matches a fixed list of names or is a checked whole number.
+
 ## Dates
 
 Every date a person reads is day month year, `dd/MM/yyyy` or `dd/MM/yyyy HH:mm`: screens format through `frontend/utils/dates.js` and the server's methods paragraphs through `backend/services/dates.js`, both of which use core's own formatter (`coreApi.dates`, core 0.1.247, with a small stand-in on an older core), never the browser's locale; records, files read by programs and the API keep ISO. A date is typed in core's date box (`coreApi.ui.DateInput`; a `DD/MM/YYYY` text box on an older core), never the browser's date input. `backend/services/dates.test.js` fails if code formats a date by locale.

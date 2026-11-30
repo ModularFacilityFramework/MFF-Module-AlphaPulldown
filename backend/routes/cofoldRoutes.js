@@ -11,9 +11,9 @@
 // max_parallel are in flight. So a large run keeps moving only while its page
 // is open; the tab says so.
 const express = require('express');
-const fs = require('fs').promises;
 const path = require('path');
 const { projectDir, isSafeRelativePath } = require('../services/projectPaths');
+const workspaceFiles = require('../services/workspaceFiles');
 const { loadSettings } = require('../services/settingsStore');
 const { estimateRun } = require('../services/speedEstimator');
 const { loadSamples, recordSamples } = require('../services/speedRecorder');
@@ -141,10 +141,10 @@ module.exports = function buildRouter(coreApi) {
       const file = `${name}.a3m`;
       if (!isSafeRelativePath(file)) continue;
       try {
-        const info = await fs.lstat(path.join(dir, file));
+        const info = await workspaceFiles.stat(workspace.path, path.join(dir, file));
         if (info.isFile()) found[name] = path.join(dir, file);
       } catch (err) {
-        if (err.code !== 'ENOENT') throw err;
+        if (err.code !== 'ENOENT' && !err.outsideWorkspace) throw err;
       }
     }
     return found;
