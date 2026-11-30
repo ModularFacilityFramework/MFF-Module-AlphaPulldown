@@ -6,6 +6,7 @@
 // what they measured. sanitiseSample() copies only the whitelisted numeric
 // and label fields into the row, so a caller that passes more (a protein
 // name, a job id, an owner) cannot leak it into the table.
+const { today: currentDay } = require('./dates');
 
 const STAGES = ['msa', 'fold'];
 const OUTCOMES = ['ok', 'oom', 'timeout', 'failed'];
@@ -56,7 +57,7 @@ function sanitiseSample(sample, day) {
 
 // Stores the usable samples and returns how many were kept. The caller marks
 // its own private job rows as ingested (that link is never stored here).
-async function recordSamples(conn, samples, day = new Date().toISOString().slice(0, 10)) {
+async function recordSamples(conn, samples, day = currentDay()) {
   const rows = samples.map(s => sanitiseSample(s, day)).filter(Boolean);
   if (rows.length === 0) return 0;
   await conn.batch(

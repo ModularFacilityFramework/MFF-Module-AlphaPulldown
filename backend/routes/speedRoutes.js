@@ -8,6 +8,7 @@
 const express = require('express');
 const { loadSamples, STAGES, OUTCOMES } = require('../services/speedRecorder');
 const { ACTIVITY_DAYS, summariseSamples, describeLabels, lastDays } = require('../services/speedSummary');
+const { today: currentDay } = require('../services/dates');
 
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
@@ -22,7 +23,7 @@ module.exports = function buildRouter(coreApi) {
   router.get('/speed/summary', coreApi.authenticateToken, coreApi.checkRole(['developer', 'administrator']), async (req, res) => {
     const conn = await coreApi.pool.getConnection();
     try {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = currentDay();
       const [outcomeRows, spanRows, activityRows, ...loaded] = await Promise.all([
         conn.query('SELECT stage, outcome, COUNT(*) AS n FROM alphapulldown_speed_samples GROUP BY stage, outcome'),
         conn.query("SELECT DATE_FORMAT(MIN(sampled_on), '%Y-%m-%d') AS first_day, DATE_FORMAT(MAX(sampled_on), '%Y-%m-%d') AS last_day FROM alphapulldown_speed_samples"),

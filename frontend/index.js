@@ -15,9 +15,11 @@
 // MODULE_ALPHAPULLDOWN_DASHBOARD_POSITION in App_backend/.env without touching
 // this file at all.
 import AlphaPulldownTab from './components/AlphaPulldownTab';
+import { setCoreDates } from './utils/dates';
 import manifest from '../module.manifest.json';
 
 export function register(coreApi) {
+  setCoreDates(coreApi.dates);
   coreApi.registerDashboardTab(manifest.id, {
     key: manifest.id,
     label: manifest.label,
