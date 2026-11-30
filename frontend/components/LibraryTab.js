@@ -7,6 +7,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
+import { formatDate } from '../utils/dates';
 import styles from '../styles/SequencesTab.module.css';
 
 const POLL_MS = 2000;
@@ -17,8 +18,9 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
 }
 
-function day(value) {
-  return value ? String(value).slice(0, 10) : '';
+// The databases as shown, each with its file's date.
+function databaseText(databases) {
+  return databases.map(d => `${d.name}${d.modified ? ` (${formatDate(d.modified)})` : ''}`).join('; ');
 }
 
 // "Built with" as shown; empty until the first job has recorded it.
@@ -28,7 +30,7 @@ function builtWith(set) {
 }
 
 function databaseList(set) {
-  return set.environment ? set.environment.databases.map(d => `${d.name}${d.modified ? ` (${d.modified})` : ''}`).join('; ') : '';
+  return set.environment ? databaseText(set.environment.databases) : '';
 }
 
 function FeatureSets({ sets }) {
@@ -53,16 +55,14 @@ function FeatureSets({ sets }) {
               <tr key={set.id}>
                 <td className={styles.mono}>{set.key}</td>
                 <td className={styles.numeric}>{set.features.toLocaleString()}</td>
-                <td>{set.maxTemplateDate}</td>
+                <td>{formatDate(set.maxTemplateDate)}</td>
                 <td>
                   {sw
-                    ? `AlphaPulldown ${sw.alphapulldown}, AlphaFold 3 ${sw.alphafold3 || '?'}, JAX ${sw.jax || '?'} (${day(set.environment.capturedAt)})`
+                    ? `AlphaPulldown ${sw.alphapulldown}, AlphaFold 3 ${sw.alphafold3 || '?'}, JAX ${sw.jax || '?'} (${formatDate(set.environment.capturedAt)})`
                     : 'Not recorded yet (the first job records it)'}
                 </td>
                 <td>
-                  {set.environment
-                    ? set.environment.databases.map(d => `${d.name}${d.modified ? ` (${d.modified})` : ''}`).join('; ')
-                    : ''}
+                  {databaseList(set)}
                 </td>
               </tr>
             );
@@ -77,13 +77,13 @@ function ProteomeDetails({ p }) {
   const rows = [
     ['UniProt proteome', `${p.upid}${p.proteomeType ? ` (${p.proteomeType})` : ''}`],
     ['Organism', `${p.organism}${p.taxId ? `, taxon ${p.taxId}` : ''}${p.strain ? `, strain ${p.strain}` : ''}`],
-    ['UniProt release', `${p.release}${p.releaseDate ? `, released ${p.releaseDate}` : ''}`],
+    ['UniProt release', `${p.release}${p.releaseDate ? `, released ${formatDate(p.releaseDate)}` : ''}`],
     ['Content', p.subset === 'reviewed' ? 'Reviewed (Swiss-Prot) entries only' : 'All entries (Swiss-Prot and TrEMBL)'],
     ['Sequences', p.entries.toLocaleString()],
     ['Genome assembly', p.genomeAssembly ? `${p.genomeAssembly.id} (${p.genomeAssembly.level}, ${p.genomeAssembly.source})` : 'not given'],
     ['BUSCO completeness', p.busco ? `${p.busco.score}% (${p.busco.complete} of ${p.busco.total}, ${p.busco.lineage})` : 'not given'],
     ['Source', p.source],
-    ['Downloaded', day(p.downloadedAt)],
+    ['Downloaded', formatDate(p.downloadedAt)],
     ['File', `${formatBytes(p.bytes)}, SHA-256 ${p.sha256}`]
   ];
   return (
@@ -249,10 +249,10 @@ function LibraryTab({ coreApi, selection }) {
                   <tr>
                     <td>{p.organism}</td>
                     <td className={styles.mono}>{p.upid}</td>
-                    <td>{`${p.release}${p.releaseDate ? ` (${p.releaseDate})` : ''}`}</td>
+                    <td>{`${p.release}${p.releaseDate ? ` (${formatDate(p.releaseDate)})` : ''}`}</td>
                     <td>{p.subset === 'reviewed' ? 'Reviewed only' : 'All entries'}</td>
                     <td className={styles.numeric}>{p.entries.toLocaleString()}</td>
-                    <td>{day(p.downloadedAt)}</td>
+                    <td>{formatDate(p.downloadedAt)}</td>
                     <td>{p.featureSets.length}</td>
                     <td>
                       <button type="button" className={styles.btnBlue} onClick={() => setOpen(open === p.id ? null : p.id)}>

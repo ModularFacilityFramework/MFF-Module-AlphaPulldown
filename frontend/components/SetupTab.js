@@ -4,6 +4,7 @@
 // for the contract.
 import React, { useCallback, useEffect, useState } from 'react';
 import { usePageDraft } from '../utils/pageState';
+import { formatDate, typedDateToIso } from '../utils/dates';
 import styles from '../styles/SetupTab.module.css';
 
 // type 'number' values are sent as numbers; the backend validates every
@@ -22,7 +23,7 @@ const ENVIRONMENT_FIELDS = [
     type: 'text',
     placeholder: '/absolute/path/to/pdb_seqres.txt'
   },
-  { key: 'max_template_date', label: 'Template cut-off date (YYYY-MM-DD)', type: 'text' },
+  { key: 'max_template_date', label: 'Template cut-off date (DD/MM/YYYY)', type: 'day' },
   { key: 'slurm_mail_type', label: 'Mail type (optional, e.g. END,FAIL)', type: 'text' }
 ];
 
@@ -39,7 +40,35 @@ const LIMIT_FIELDS = [
   { key: 'warn_max_complex_aa', label: 'Warn when a complex is longer than (aa)', type: 'number' }
 ];
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+// A date typed day month year. The form (and the saved draft) holds it as ISO
+// once it is a whole, real date, and the text as typed until then. Not the
+// browser's own date box: that shows the order of the browser's language.
+function DayField({ field, value, onChange }) {
+  const [typed, setTyped] = useState(null); // the text while the box is in use
+  const stored = ISO_DAY.test(value || '') ? formatDate(value) : value ?? '';
+  return (
+    <label className={styles.field}>
+      <span>{field.label}</span>
+      <input
+        type="text"
+        value={typed === null ? stored : typed}
+        placeholder="DD/MM/YYYY"
+        onChange={e => {
+          setTyped(e.target.value);
+          onChange(typedDateToIso(e.target.value) || e.target.value);
+        }}
+        onBlur={() => setTyped(null)}
+      />
+    </label>
+  );
+}
+
 function renderField(field, form, updateField) {
+  if (field.type === 'day') {
+    return <DayField key={field.key} field={field} value={form[field.key]} onChange={value => updateField(field.key, value)} />;
+  }
   return (
     <label key={field.key} className={styles.field}>
       <span>{field.label}</span>
@@ -86,6 +115,10 @@ function SetupTab({ coreApi }) {
 
   function handleSubmit(e) {
     e.preventDefault();
+    if (!ISO_DAY.test(form.max_template_date || '')) {
+      setError('Template cut-off date must be a real date, written DD/MM/YYYY.');
+      return;
+    }
     setSaving(true);
     setError('');
     api.put('/alphapulldown/settings', form)

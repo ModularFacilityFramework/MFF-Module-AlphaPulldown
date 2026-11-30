@@ -7,6 +7,7 @@
 import React, { useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
+import { formatDate, formatDateTime } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 
@@ -17,10 +18,6 @@ const STATUS_WORDS = {
   similar: 'similar, with differences',
   none: 'no match in the model'
 };
-
-function when(value) {
-  return value ? new Date(value).toLocaleString('en-GB') : '';
-}
 
 function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession, readOnly, onPayload }) {
   const [pdbId, setPdbId] = usePageState(`${stateKey}:model-pdb`, '');
@@ -70,14 +67,14 @@ function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession
       {model && (
         <div className={styles.genomeCard}>
           <div>
-            <strong>{`${model.sourceLabel}${model.modelId ? ` ${model.modelId}` : ''}${model.version ? `, version ${model.version}` : ''}`}</strong>
+            <strong>{`${model.sourceLabel}${model.modelId ? ` ${model.modelId}` : ''}${model.version ? `, version ${formatDate(model.version)}` : ''}`}</strong>
             {model.filename ? ` - file ${model.filename}` : ''}
             {model.state === 'accepted'
-              ? <span className={`${shared.chip} ${shared.chipGreen}`}> accepted {when(model.acceptedAt)}</span>
+              ? <span className={`${shared.chip} ${shared.chipGreen}`}> accepted {formatDateTime(model.acceptedAt)}</span>
               : <span className={`${shared.chip} ${shared.chipAmber}`}> waiting for your check</span>}
           </div>
           <div className={shared.muted}>
-            {[model.title, model.method, `obtained ${when(model.fetchedAt)}`, model.format === 'pdb' ? 'PDB format' : 'mmCIF', `SHA-256 ${model.sha256.slice(0, 12)}...`].filter(Boolean).join(' - ')}
+            {[model.title, model.method, `obtained ${formatDateTime(model.fetchedAt)}`, model.format === 'pdb' ? 'PDB format' : 'mmCIF', `SHA-256 ${model.sha256.slice(0, 12)}...`].filter(Boolean).join(' - ')}
           </div>
         </div>
       )}

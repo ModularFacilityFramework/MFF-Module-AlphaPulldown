@@ -4,6 +4,7 @@
 // the last change to the selection is flagged as out of date.
 import React, { useCallback, useEffect, useState } from 'react';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
+import { formatDateTime } from '../utils/dates';
 import styles from '../styles/SequencesTab.module.css';
 
 function downloadBlob(filename, blob) {
@@ -82,7 +83,7 @@ function ProjectFiles({ api, project, refreshKey }) {
                   <td className={styles.mono}>{f.name}</td>
                   <td className={styles.numeric}>{f.exists ? `${(f.size / 1024).toFixed(1)} KB` : '—'}</td>
                   <td>
-                    {f.exists ? new Date(f.modified).toLocaleString() : <span className={styles.muted}>not written yet</span>}
+                    {f.exists ? formatDateTime(f.modified) : <span className={styles.muted}>not written yet</span>}
                     {isStale(f) && <> <span className={`${styles.chip} ${styles.chipAmber}`}>out of date</span></>}
                   </td>
                   <td>{f.exists && <button type="button" className={styles.btnBlue} onClick={() => download(f.name)}>Download</button>}</td>

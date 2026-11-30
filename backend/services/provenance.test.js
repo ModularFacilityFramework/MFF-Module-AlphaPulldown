@@ -63,8 +63,8 @@ test('the methods text names the proteome, the databases, the software and the c
   const { text, missing } = prov.methodsText({ feature, cofold });
   assert.deepStrictEqual(missing, []);
   [
-    'UP000000807', 'UniProt release 2026_04 of 04-November-2026', 'reviewed (Swiss-Prot) entries only', '485 sequences', 'taxon 243273',
-    'AlphaPulldown 2.9.0', 'AlphaFold 3 3.0.4', 'UniRef90 2022_05', 'MGnify 2022_05', 'UniProt 2021_04', 'maximum template date of 2050-01-01',
+    'UP000000807', 'UniProt release 2026_04 of 04/11/2026', 'reviewed (Swiss-Prot) entries only', '485 sequences', 'taxon 243273',
+    'AlphaPulldown 2.9.0', 'AlphaFold 3 3.0.4', 'UniRef90 2022_05', 'MGnify 2022_05', 'UniProt 2021_04', 'maximum template date of 01/01/2050',
     SET.set_key, '120 in this run', '3 model seeds', 'templates off', 'doi:10.1093/bioinformatics/btaf115'
   ].forEach(part => assert.ok(text.includes(part), `missing: ${part}\n${text}`));
 });

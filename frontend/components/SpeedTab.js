@@ -7,6 +7,7 @@ import { formatDuration } from './formatDuration';
 import { errorText } from './runUi';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
+import { formatDate } from '../utils/dates';
 import styles from '../styles/SpeedTab.module.css';
 
 const STAGE_TITLES = { msa: 'MSA search (CPU)', fold: 'Co-folding (GPU)' };
@@ -38,7 +39,7 @@ function Overview({ summary }) {
   const total = summary.totals.msa.samples + summary.totals.fold.samples;
   return (
     <div className={styles.tiles}>
-      <Tile value={fmt(total)} label="Samples recorded" sub={summary.firstDay ? `${summary.firstDay} to ${summary.lastDay}` : 'none yet'} />
+      <Tile value={fmt(total)} label="Samples recorded" sub={summary.firstDay ? `${formatDate(summary.firstDay)} to ${formatDate(summary.lastDay)}` : 'none yet'} />
       {Object.keys(STAGE_TITLES).map(stage => {
         const t = summary.totals[stage];
         const notFinished = t.oom + t.timeout + t.failed;
@@ -69,7 +70,7 @@ function Activity({ activity }) {
             <div
               key={d.day}
               className={styles.activityDay}
-              title={`${d.day}: ${d.msa} MSA, ${d.fold} co-folding`}
+              title={`${formatDate(d.day)}: ${d.msa} MSA, ${d.fold} co-folding`}
             >
               <div className={styles.activityFold} style={{ height: `${(d.fold / peak) * 100}%` }} />
               <div className={styles.activityMsa} style={{ height: `${(d.msa / peak) * 100}%` }} />

@@ -2,13 +2,10 @@
 // last seen. Under the Project template: older runs that have no project.
 import React, { useEffect, useState } from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
+import { formatDateTime } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
 
 const KINDS = { msa_run: 'Feature (MSA)', cofold_run: 'Co-folding' };
-
-function when(value) {
-  return value ? new Date(value).toLocaleString('en-GB') : '';
-}
 
 function ProjectRuns({ api, projectId }) {
   const [runs, setRuns] = useState(null);
@@ -48,7 +45,7 @@ function ProjectRuns({ api, projectId }) {
                   <td className={shared.numeric}>{r.id}</td>
                   <td>{r.state}</td>
                   <td>{r.ownerName}</td>
-                  <td>{when(r.createdAt)}</td>
+                  <td>{formatDateTime(r.createdAt)}</td>
                 </tr>
               ))}
             </tbody>
