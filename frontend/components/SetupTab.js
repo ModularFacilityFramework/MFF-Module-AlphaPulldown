@@ -3,7 +3,7 @@
 // touches core through the coreApi prop - see docs/MFF-Core_module-core-api.md
 // for the contract.
 import React, { useCallback, useEffect, useState } from 'react';
-import { usePageDraft } from '../utils/pageState';
+import { useCoreApi, usePageDraft } from '../utils/pageState';
 import { formatDate, typedDateToIso } from '../utils/dates';
 import styles from '../styles/SetupTab.module.css';
 
@@ -42,26 +42,35 @@ const LIMIT_FIELDS = [
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-// A date typed day month year. The form (and the saved draft) holds it as ISO
-// once it is a whole, real date, and the text as typed until then. Not the
-// browser's own date box: that shows the order of the browser's language.
+// The template cut-off date, shown and typed day month year in core's date box.
+// The form holds ISO, and '' while the box is empty, half typed or wrong, which
+// Save refuses. On a core without that box, a text box does the same (never the
+// browser's own date box: that follows the browser's language).
 function DayField({ field, value, onChange }) {
-  const [typed, setTyped] = useState(null); // the text while the box is in use
-  const stored = ISO_DAY.test(value || '') ? formatDate(value) : value ?? '';
+  const core = useCoreApi();
+  const CoreDateInput = core && core.ui ? core.ui.DateInput : null;
+  const [typed, setTyped] = useState(null); // the text while the text box is in use
+  const id = `alphapulldown-setup-${field.key}`;
+  const iso = ISO_DAY.test(value || '') ? value : '';
   return (
-    <label className={styles.field}>
-      <span>{field.label}</span>
-      <input
-        type="text"
-        value={typed === null ? stored : typed}
-        placeholder="DD/MM/YYYY"
-        onChange={e => {
-          setTyped(e.target.value);
-          onChange(typedDateToIso(e.target.value) || e.target.value);
-        }}
-        onBlur={() => setTyped(null)}
-      />
-    </label>
+    <div className={styles.field}>
+      <label htmlFor={id}>{field.label}</label>
+      {CoreDateInput ? (
+        <CoreDateInput id={id} aria-label={field.label} value={iso} onChange={next => onChange(next)} />
+      ) : (
+        <input
+          id={id}
+          type="text"
+          value={typed !== null ? typed : (iso ? formatDate(iso) : value ?? '')}
+          placeholder="DD/MM/YYYY"
+          onChange={e => {
+            setTyped(e.target.value);
+            onChange(typedDateToIso(e.target.value) || e.target.value);
+          }}
+          onBlur={() => setTyped(null)}
+        />
+      )}
+    </div>
   );
 }
 

@@ -9,7 +9,7 @@ const server = require('./dates');
 function screenDates() {
   const source = fs.readFileSync(path.join(__dirname, '../../frontend/utils/dates.js'), 'utf8').replace(/^export /gm, '');
   // eslint-disable-next-line no-new-func
-  return new Function(`${source}\nreturn { formatDate, formatDateTime, typedDateToIso };`)();
+  return new Function(`${source}\nreturn { setCoreDates, formatDate, formatDateTime, typedDateToIso };`)();
 }
 
 const CASES = [
@@ -55,6 +55,46 @@ test('a typed day-month-year date is stored as ISO, and only when it is real', (
   for (const bad of ['31/02/2050', '12/13/2050', '01/02/50', '2050-02-01', '01/02/205', '']) {
     assert.strictEqual(typedDateToIso(bad), null, bad);
   }
+});
+
+// Core's formatter as mff-core describes it: '' for whatever is not a date.
+function fakeCoreDates(seen) {
+  const answer = (name, value) => {
+    seen.push([name, value]);
+    return /^\d{4}-\d{2}-\d{2}/.test(String(value)) && !String(value).startsWith('2026-13') ? `core:${name}:${value}` : '';
+  };
+  return {
+    formatDate: value => answer('date', value),
+    formatDateTime: value => answer('time', value),
+    toIsoDate: () => '2031-02-03'
+  };
+}
+
+test('core\'s formatter is used when core has one', () => {
+  const screen = screenDates();
+  const seen = [];
+  screen.setCoreDates(fakeCoreDates(seen));
+  server.setCoreDates(fakeCoreDates(seen));
+  try {
+    assert.strictEqual(screen.formatDate('2026-11-04'), 'core:date:2026-11-04');
+    assert.strictEqual(screen.formatDateTime('2026-11-04T10:00:00Z'), 'core:time:2026-11-04T10:00:00Z');
+    // UniProt's own way of writing a date reaches core as ISO
+    assert.strictEqual(screen.formatDate('04-November-2026'), 'core:date:2026-11-04');
+    assert.strictEqual(server.formatDate('04-November-2026'), 'core:date:2026-11-04');
+    // versions and release names are not lost; an unreadable year-first date is not shown
+    assert.strictEqual(screen.formatDate('v4'), 'v4');
+    assert.strictEqual(server.formatDate('2026_04'), '2026_04');
+    assert.strictEqual(screen.formatDate('2026-13-45'), '');
+    assert.strictEqual(server.formatDate('2026-13-45'), '');
+    assert.strictEqual(server.today(), '2031-02-03');
+  } finally {
+    server.setCoreDates(undefined);
+  }
+});
+
+test('today is the calendar day here, not the day in UTC', () => {
+  assert.strictEqual(server.today(new Date(2026, 5, 1, 0, 30)), '2026-06-01');
+  assert.strictEqual(server.today(new Date(2026, 11, 31, 23, 30)), '2026-12-31');
 });
 
 test('no code formats a date by the browser or lets it pick the order', () => {

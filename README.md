@@ -32,7 +32,7 @@ Every page keeps what the user was doing across leaving it, coming back and relo
 
 ## Dates
 
-Every date a person reads is day month year, `dd/MM/yyyy` or `dd/MM/yyyy HH:mm`: screens format through `frontend/utils/dates.js` and the server's methods paragraphs through `backend/services/dates.js`, never through the browser's locale; records, files read by programs and the API keep ISO. A date is typed in a `DD/MM/YYYY` text box, not the browser's date input. `backend/services/dates.test.js` fails if code formats a date by locale.
+Every date a person reads is day month year, `dd/MM/yyyy` or `dd/MM/yyyy HH:mm`: screens format through `frontend/utils/dates.js` and the server's methods paragraphs through `backend/services/dates.js`, both of which use core's own formatter (`coreApi.dates`, core 0.1.247, with a small stand-in on an older core), never the browser's locale; records, files read by programs and the API keep ISO. A date is typed in core's date box (`coreApi.ui.DateInput`; a `DD/MM/YYYY` text box on an older core), never the browser's date input. `backend/services/dates.test.js` fails if code formats a date by locale.
 
 ## Tables
 
