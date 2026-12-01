@@ -8,7 +8,8 @@
 // back to plain browser storage keyed by module and user id, so the pages
 // behave the same either way. Storage can be blocked, full or empty, so every
 // fallback read and write is wrapped and the page works without it.
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { holdReloadWhile, tooBigForPageState } from './reloadHold';
 
 const PageContext = createContext({ scope: 'anonymous', core: null });
 
@@ -92,7 +93,11 @@ export function usePageState(key, initial, validate) {
 // stores the edits (or forgets them when they equal the saved state - pass
 // `unchanged` when equality is not plain JSON equality);
 // forget() drops them. All three keep one identity for the component's life.
+// While the edits are too large to be kept, core is told not to reload the page.
 export function usePageDraft(key) {
+  const core = useCoreApi();
+  const [tooBig, setTooBig] = useState(false);
+  useEffect(() => holdReloadWhile(core, tooBig, 'AlphaPulldown has unsaved changes too large to be kept over a reload. Save them first.'), [core, tooBig]);
   const [kept, setKept, resetKept] = usePageState(key, null);
   const keptRef = useRef(kept);
   const setRef = useRef(setKept);
@@ -104,10 +109,14 @@ export function usePageDraft(key) {
     const now = keptRef.current;
     return now && now.base === JSON.stringify(base) ? now.value : null;
   }, []);
-  const forget = useCallback(() => { if (keptRef.current !== null) resetRef.current(); }, []);
+  const forget = useCallback(() => {
+    setTooBig(false);
+    if (keptRef.current !== null) resetRef.current();
+  }, []);
   const remember = useCallback((base, value, unchanged) => {
     const baseText = JSON.stringify(base);
     const same = unchanged === undefined ? JSON.stringify(value) === baseText : unchanged;
+    setTooBig(!same && tooBigForPageState({ base: baseText, value }));
     if (same) { if (keptRef.current !== null) resetRef.current(); return; }
     const now = keptRef.current;
     if (!now || now.base !== baseText || JSON.stringify(now.value) !== JSON.stringify(value)) setRef.current({ base: baseText, value });
