@@ -1,9 +1,9 @@
 /* Values from core's Module UI Guide: palette, 4px radii, 11-14px text. */
 
 .panel {
-  background-color: #ffffff;
+  background-color: var(--surface);
   padding: 20px;
-  border: 1px solid #dee2e6;
+  border: 1px solid var(--line);
   border-radius: 4px;
   margin-bottom: 20px;
 }
@@ -12,26 +12,26 @@
   margin: 0 0 12px;
   font-size: 14px;
   font-weight: normal;
-  color: #333;
+  color: var(--ink);
 }
 
 .sectionTitle {
   margin: 20px 0 8px;
   font-size: 14px;
   font-weight: normal;
-  color: #333;
+  color: var(--ink);
 }
 
 .summary {
   font-size: 14px;
-  color: #333;
+  color: var(--ink);
   margin: 0 0 10px;
 }
 
 .hint,
 .muted {
   font-size: 13px;
-  color: #666;
+  color: var(--ink-muted);
 }
 
 .hint {
@@ -40,9 +40,9 @@
 
 .warning {
   font-size: 14px;
-  color: #856404;
-  background-color: #fff3cd;
-  border: 1px solid #ffc107;
+  color: var(--ink);
+  background-color: var(--surface-alt);
+  border: 1px solid var(--status-warn);
   border-radius: 4px;
   padding: 10px 15px;
   margin: 0 0 10px;
@@ -50,18 +50,18 @@
 
 .errorText {
   font-size: 13px;
-  color: #dc3545;
+  color: var(--danger);
 }
 
 .failedText {
-  color: #dc3545;
+  color: var(--danger);
 }
 
 .empty {
   padding: 20px;
-  color: #999;
+  color: var(--ink-muted);
   font-style: italic;
-  border: 1px solid #ddd;
+  border: 1px solid var(--line);
   border-radius: 4px;
 }
 
@@ -79,13 +79,15 @@
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: #333;
+  color: var(--ink);
 }
 
 .select {
+  background-color: var(--surface);
+  color: var(--ink);
   padding: 4px 8px;
   font-size: 13px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--line);
   border-radius: 4px;
 }
 
@@ -94,17 +96,27 @@
 .btnGray,
 .btnRed {
   padding: 4px 10px;
-  color: white;
-  border: none;
+  color: var(--on-chrome);
+  border: 1px solid transparent;
   border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
 }
 
-.btnGreen { background-color: #28a745; }
-.btnBlue { background-color: #007bff; }
-.btnGray { background-color: #6c757d; }
-.btnRed { background-color: #dc3545; }
+.btnGreen,
+.btnBlue { background-color: var(--brand); }
+.btnGreen:hover:not(:disabled),
+.btnBlue:hover:not(:disabled) { background-color: var(--brand-light); }
+.btnGreen:active:not(:disabled),
+.btnBlue:active:not(:disabled) { background-color: var(--brand-dark); }
+.btnRed { background-color: var(--danger); }
+/* the secondary button */
+.btnGray {
+  background-color: transparent;
+  border-color: var(--line);
+  color: var(--ink);
+}
+.btnGray:hover:not(:disabled) { background-color: var(--surface-hover); }
 
 .btnGreen:disabled,
 .btnBlue:disabled,
@@ -123,22 +135,22 @@
   margin: 10px 0 4px;
   font-family: monospace;
   font-size: 12px;
-  color: #666;
+  color: var(--ink-muted);
 }
 
 .pre {
   margin: 0;
   padding: 10px;
-  background-color: #f8f9fa;
-  border: 1px solid #dee2e6;
+  background-color: var(--surface-alt);
+  border: 1px solid var(--line);
   border-radius: 4px;
   font-size: 12px;
   overflow-x: auto;
 }
 
 .runCard {
-  background-color: #f8f9fa;
-  border: 1px solid #dee2e6;
+  background-color: var(--surface-alt);
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 12px 15px;
   margin-bottom: 10px;
@@ -160,35 +172,35 @@
   padding: 2px 8px;
   border-radius: 10px;
   font-size: 11px;
-  color: white;
+  color: var(--on-chrome);
 }
 
-.badgeGreen { background-color: #28a745; }
-.badgeRed { background-color: #dc3545; }
-.badgeBlue { background-color: #007bff; }
-.badgeGray { background-color: #6c757d; }
+.badgeGreen { background-color: var(--status-ok); }
+.badgeRed { background-color: var(--status-danger); }
+.badgeBlue { background-color: var(--info); }
+.badgeGray { background-color: var(--surface-hover); color: var(--ink); }
 
 .bar {
   height: 8px;
   margin: 10px 0 6px;
-  background-color: #e9ecef;
+  background-color: var(--line);
   border-radius: 4px;
   overflow: hidden;
 }
 
 .barFill {
   height: 100%;
-  background-color: #28a745;
+  background-color: var(--status-ok);
 }
 
 .runMeta {
   font-size: 12px;
-  color: #666;
+  color: var(--ink-muted);
 }
 
 .detail {
-  background-color: #ffffff;
-  border: 1px solid #dee2e6;
+  background-color: var(--surface);
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 15px;
   margin: -4px 0 10px;
@@ -205,7 +217,7 @@
 .table td {
   padding: 6px 8px;
   text-align: left;
-  border-bottom: 1px solid #dee2e6;
+  border-bottom: 1px solid var(--line);
 }
 
 .numeric {
@@ -219,8 +231,8 @@
 .provenance {
   margin: 8px 0 12px;
   padding: 10px 15px;
-  background-color: #f8f9fa;
-  border: 1px solid #dee2e6;
+  background-color: var(--surface-alt);
+  border: 1px solid var(--line);
   border-radius: 4px;
   font-size: 13px;
 }

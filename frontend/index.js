@@ -25,6 +25,8 @@ export function register(coreApi) {
     label: manifest.label,
     component: () => <AlphaPulldownTab coreApi={coreApi} />,
     position: 20,
-    sidebarEntry: true
+    sidebarEntry: true,
+    // shown in the left menu (core 0.1.275 on; an older core ignores it)
+    icon: 'AP'
   });
 }

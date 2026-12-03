@@ -14,22 +14,26 @@
   flex-direction: column;
   gap: 4px;
   font-size: 12px;
-  color: #666;
+  color: var(--ink-muted);
 }
 
 .number {
+  background-color: var(--surface);
+  color: var(--ink);
   width: 70px;
   padding: 4px 8px;
   font-size: 13px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--line);
   border-radius: 4px;
 }
 
 .baitList {
+  background-color: var(--surface);
+  color: var(--ink);
   min-width: 160px;
   max-width: 280px;
   font-size: 13px;
-  border: 1px solid #ccc;
+  border: 1px solid var(--line);
   border-radius: 4px;
 }
 
@@ -42,9 +46,9 @@
 
 .estimate {
   font-size: 14px;
-  color: #333;
-  background-color: #f8f9fa;
-  border: 1px solid #dee2e6;
+  color: var(--ink);
+  background-color: var(--surface-alt);
+  border: 1px solid var(--line);
   border-radius: 4px;
   padding: 10px 15px;
   margin: 0 0 10px;
@@ -54,20 +58,20 @@
   display: flex;
   height: 8px;
   margin: 10px 0 6px;
-  background-color: #e9ecef;
+  background-color: var(--line);
   border-radius: 4px;
   overflow: hidden;
 }
 
-.segDone { background-color: #28a745; }
-.segRunning { background-color: #007bff; }
-.segFailed { background-color: #dc3545; }
-.segCancelled { background-color: #adb5bd; }
+.segDone { background-color: var(--status-ok); }
+.segRunning { background-color: var(--brand); }
+.segFailed { background-color: var(--danger); }
+.segCancelled { background-color: var(--ink-muted); }
 
 .pager {
   display: flex;
   align-items: center;
   gap: 10px;
   font-size: 13px;
-  color: #666;
+  color: var(--ink-muted);
 }

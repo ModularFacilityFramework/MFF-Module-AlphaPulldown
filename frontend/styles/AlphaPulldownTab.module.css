@@ -1,34 +1,39 @@
-/* Values taken directly from core's own Dashboard.js/PreferencesTab.js
-   conventions (see the Module UI Guide) - not invented. This renders
-   inside a registerDashboardTab tab, whose content wrapper already
-   applies padding: 20px - no outer padding/background of this module's
-   own on top of that (the Module UI Guide's own "What not to bring in"
-   section warns this doubles up visually). */
+/* Colours and sizes come from core's theme (CSS variables, never hex). This
+   renders inside a registerDashboardTab tab, whose content wrapper already
+   gives the page its padding (8 px): no outer padding or heading of this
+   module's own on top of that. The row below follows core's rules for a tab. */
 
 .tabBar {
   display: flex;
-  border-bottom: 1px solid #ddd;
+  background-color: var(--surface-alt);
+  border-bottom: 1px solid var(--line);
 }
 
 .tabButton {
-  padding: 15px 25px;
+  padding: 6px 14px;
   cursor: pointer;
   border: none;
   background-color: transparent;
-  border-bottom: none;
+  border-bottom: 2px solid transparent;
   font-weight: normal;
   font-size: 13px;
-  color: #333;
+  color: var(--ink);
 }
 
-.tabButtonActive {
-  background-color: #f8f9fa;
-  border-bottom: 2px solid #007bff;
-  font-weight: bold;
+.tabButton:hover {
+  background-color: var(--surface-hover);
+}
+
+.tabButtonActive,
+.tabButtonActive:hover {
+  background-color: var(--surface);
+  border-bottom: 2px solid var(--brand);
+  color: var(--brand);
+  font-weight: 600;
 }
 
 .content {
-  padding-top: 20px;
+  padding-top: 8px;
 }
 
 .loading {
@@ -38,13 +43,13 @@
 
 .empty {
   padding: 20px;
-  color: #999;
+  color: var(--ink-muted);
   font-style: italic;
-  border: 1px solid #ddd;
+  border: 1px solid var(--line);
   border-radius: 4px;
 }
 
 .error {
-  color: #dc3545;
+  color: var(--danger);
   font-size: 13px;
 }
