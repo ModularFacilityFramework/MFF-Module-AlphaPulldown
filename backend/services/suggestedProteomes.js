@@ -1,4 +1,4 @@
-// The proteomes the Library tab suggests before any search, in two groups:
+// The proteomes the Library tab always lists, from two sources:
 // model organisms the facility's users ask for, and the 16 organisms EMBL
 // offers precomputed AlphaPulldown features for
 // (https://s3.embl.de/alphapulldown/index.html, input_features/). The ids were
@@ -37,6 +37,9 @@ const EMBL_MODELS = [
   ['UP000007305', 'Zea mays']
 ].map(([upid, name]) => ({ upid, name, emblFeatures: true }));
 
-const hasEmblFeatures = upid => [...SUGGESTED, ...EMBL_MODELS].some(s => s.upid === upid && s.emblFeatures);
+// Both as one list, an organism in both only once.
+const LISTED = [...SUGGESTED, ...EMBL_MODELS.filter(e => !SUGGESTED.some(s => s.upid === e.upid))];
 
-module.exports = { SUGGESTED, EMBL_MODELS, hasEmblFeatures };
+const hasEmblFeatures = upid => LISTED.some(s => s.upid === upid && s.emblFeatures);
+
+module.exports = { SUGGESTED, EMBL_MODELS, LISTED, hasEmblFeatures };

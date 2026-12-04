@@ -27,6 +27,26 @@ export function heldReleases(proteomes, upid) {
     .map(p => p.release);
 }
 
+// What the library has of one proteome, for the table's status column.
+// proteomes: the library listing; tone picks the colour of the mark.
+export function libraryStatus({ proteomes, upid, current, isoforms, downloading }) {
+  if (downloading) return { text: 'Downloading…', tone: 'busy' };
+  const releases = heldReleases(proteomes, upid);
+  const named = (list) => list.map(r => r.replace(/i$/, '')).sort().pop();
+  if (releases.length === 0) {
+    const partial = (proteomes || []).filter(p => p.upid === upid).map(p => p.release);
+    if (partial.length === 0) return { text: 'Not downloaded', tone: '' };
+    return { text: `Reviewed entries only (${named(partial)})`, tone: 'warn' };
+  }
+  const same = releases.filter(r => r.endsWith('i') === !!isoforms);
+  if (same.length === 0) return { text: `Downloaded ${isoforms ? 'without' : 'with'} isoforms (${named(releases)})`, tone: 'warn' };
+  const newest = named(same);
+  const have = `${newest}${isoforms ? ', with isoforms' : ''}`;
+  if (!current) return { text: `Downloaded (${have})`, tone: 'ok' };
+  if (newest >= current) return { text: `Up to date (${have})`, tone: 'ok' };
+  return { text: `New release available (have ${have})`, tone: 'warn' };
+}
+
 // The download that speaks for one proteome and variant: the running one,
 // otherwise the newest.
 export function latestDownload(downloads, upid, isoforms) {

@@ -8,10 +8,10 @@ const path = require('path');
 function releaseState() {
   const source = fs.readFileSync(path.join(__dirname, '../../frontend/utils/releaseState.js'), 'utf8').replace(/^export /gm, '');
   // eslint-disable-next-line no-new-func
-  return new Function(`${source}\nreturn { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState };`)();
+  return new Function(`${source}\nreturn { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState, libraryStatus };`)();
 }
 
-const { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState } = releaseState();
+const { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState, libraryStatus } = releaseState();
 
 test('nothing held: Download', () => {
   assert.deepStrictEqual(downloadChoice([], '2026_04', false), { label: 'Download', disabled: false });
@@ -69,4 +69,20 @@ test('after success: up to date; after a failure: Download again, with the error
     { label: 'Download', disabled: false, error: 'UniProt answered 500' });
   assert.deepStrictEqual(buttonState({ releases: [], current: '2026_04', isoforms: false, download: null, start: { id: null, error: 'You need a project first' } }),
     { label: 'Download', disabled: false, error: 'You need a project first' });
+});
+
+test('the status column says what the library has of a proteome', () => {
+  const proteomes = [
+    { upid: 'UP000000625', release: '2026_03', files: [{ subset: 'all' }] },
+    { upid: 'UP000000625', release: '2026_04', files: [{ subset: 'all' }] },
+    { upid: 'UP000000757', release: '2025_01', files: [{ subset: 'reviewed' }] }
+  ];
+  const of = more => libraryStatus({ proteomes, upid: 'UP000000625', current: '2026_04', isoforms: false, downloading: false, ...more }).text;
+  assert.strictEqual(of({ upid: 'UP000005640' }), 'Not downloaded');
+  assert.strictEqual(of({ downloading: true }), 'Downloading…');
+  assert.strictEqual(of({}), 'Up to date (2026_04)');
+  assert.strictEqual(of({ current: '2026_05' }), 'New release available (have 2026_04)');
+  assert.strictEqual(of({ current: '' }), 'Downloaded (2026_04)');
+  assert.strictEqual(of({ isoforms: true }), 'Downloaded without isoforms (2026_04)');
+  assert.strictEqual(of({ upid: 'UP000000757' }), 'Reviewed entries only (2025_01)');
 });
