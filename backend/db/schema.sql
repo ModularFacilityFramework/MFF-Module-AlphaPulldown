@@ -40,8 +40,8 @@ CREATE TABLE IF NOT EXISTS alphapulldown_settings (
   -- for them (data_dir, pdb_seqres_path); nothing reads or writes them any more.
   max_template_date VARCHAR(10) NOT NULL DEFAULT '2050-01-01',
   -- Resource request of ONE MSA array task (one protein).
-  -- Empty = omit --partition and let the cluster pick its default.
-  msa_partition VARCHAR(100) NOT NULL DEFAULT '',
+  -- The searches use CPUs only. An empty value (older rows) is read as 'cpu'.
+  msa_partition VARCHAR(100) NOT NULL DEFAULT 'cpu',
   msa_cpus_per_task INT NOT NULL DEFAULT 8,
   msa_mem VARCHAR(20) NOT NULL DEFAULT '64G',
   msa_time VARCHAR(20) NOT NULL DEFAULT '10:00:00',
