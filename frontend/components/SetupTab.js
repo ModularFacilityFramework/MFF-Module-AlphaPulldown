@@ -6,26 +6,27 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useCoreApi, usePageDraft } from '../utils/pageState';
 import { formatDate, typedDateToIso } from '../utils/dates';
 import styles from '../styles/SetupTab.module.css';
+import { HelpIcon, HelpTip } from '../utils/help';
 
 // type 'number' values are sent as numbers; the backend validates every
 // field again (they end up inside generated sbatch scripts).
 const ENVIRONMENT_FIELDS = [
-  { key: 'env_name', label: 'Environment name', type: 'text' },
-  { key: 'max_template_date', label: 'Template cut-off date (DD/MM/YYYY)', type: 'day' },
-  { key: 'slurm_mail_type', label: 'Mail type (optional, e.g. END,FAIL)', type: 'text' }
+  { key: 'env_name', tip: 'env_name', label: 'Environment name', type: 'text' },
+  { key: 'max_template_date', tip: 'max_template_date', label: 'Template cut-off date (DD/MM/YYYY)', type: 'day' },
+  { key: 'slurm_mail_type', tip: 'mail_type', label: 'Mail type (optional, e.g. END,FAIL)', type: 'text' }
 ];
 
 const RESOURCE_FIELDS = [
-  { key: 'msa_partition', label: 'Partition (blank = cluster default)', type: 'text' },
-  { key: 'msa_cpus_per_task', label: 'CPUs per protein', type: 'number' },
-  { key: 'msa_mem', label: 'Memory per protein (e.g. 64G)', type: 'text' },
-  { key: 'msa_time', label: 'Wall time per protein (e.g. 10:00:00)', type: 'text' },
-  { key: 'msa_array_throttle', label: 'Proteins searched at once (one search job holds this many times the resources above)', type: 'number' }
+  { key: 'msa_partition', tip: 'partition', label: 'Partition (blank = cluster default)', type: 'text' },
+  { key: 'msa_cpus_per_task', tip: 'cpus', label: 'CPUs per protein', type: 'number' },
+  { key: 'msa_mem', tip: 'memory', label: 'Memory per protein (e.g. 64G)', type: 'text' },
+  { key: 'msa_time', tip: 'wall_time', label: 'Wall time per protein (e.g. 10:00:00)', type: 'text' },
+  { key: 'msa_array_throttle', tip: 'at_once', label: 'Proteins searched at once (one search job holds this many times the resources above)', type: 'number' }
 ];
 
 const LIMIT_FIELDS = [
-  { key: 'cofold_max_parallel', label: 'Prediction jobs in flight at once', type: 'number' },
-  { key: 'warn_max_complex_aa', label: 'Warn when a complex is longer than (aa)', type: 'number' }
+  { key: 'cofold_max_parallel', tip: 'cofold_parallel', label: 'Prediction jobs in flight at once', type: 'number' },
+  { key: 'warn_max_complex_aa', tip: 'warn_length', label: 'Warn when a complex is longer than (aa)', type: 'number' }
 ];
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -42,7 +43,7 @@ function DayField({ field, value, onChange }) {
   const iso = ISO_DAY.test(value || '') ? value : '';
   return (
     <div className={styles.field}>
-      <label htmlFor={id}>{field.label}</label>
+      <label htmlFor={id}><HelpTip tab="setup" tipKey={field.tip}>{field.label}</HelpTip></label>
       {CoreDateInput ? (
         <CoreDateInput id={id} aria-label={field.label} value={iso} onChange={next => onChange(next)} />
       ) : (
@@ -68,7 +69,7 @@ function renderField(field, form, updateField) {
   }
   return (
     <label key={field.key} className={styles.field}>
-      <span>{field.label}</span>
+      <span><HelpTip tab="setup" tipKey={field.tip}>{field.label}</HelpTip></span>
       <input
         type={field.type}
         value={form[field.key] ?? ''}
@@ -155,10 +156,10 @@ function SetupTab({ coreApi, canAdminister }) {
         </p>
       )}
 
-      <h4 className={styles.sectionTitle}>Environment</h4>
+      <h4 className={styles.sectionTitle}>Environment <HelpIcon page="setup" anchor="environment" label="Help on the environment" /></h4>
       <div className={styles.grid}>
         <label className={styles.field}>
-          <span>Environment manager</span>
+          <span><HelpTip tab="setup" tipKey="env_manager">Environment manager</HelpTip></span>
           <select value={form.env_manager} onChange={e => updateField('env_manager', e.target.value)}>
             <option value="micromamba">micromamba</option>
             <option value="conda">conda</option>
@@ -172,17 +173,17 @@ function SetupTab({ coreApi, canAdminister }) {
         template cut-off date starts a separate feature set in the shared library; the old one is kept.
       </p>
 
-      <h4 className={styles.sectionTitle}>Resources per protein searched</h4>
+      <h4 className={styles.sectionTitle}>Resources per protein searched <HelpIcon page="setup" anchor="resources" label="Help on resources" /></h4>
       <div className={styles.grid}>
         {RESOURCE_FIELDS.map(field => renderField(field, form, updateField))}
       </div>
 
-      <h4 className={styles.sectionTitle}>Limits</h4>
+      <h4 className={styles.sectionTitle}>Limits <HelpIcon page="setup" anchor="limits" label="Help on limits" /></h4>
       <div className={styles.grid}>
         {LIMIT_FIELDS.map(field => renderField(field, form, updateField))}
       </div>
 
-      <h4 className={styles.sectionTitle}>From your core account</h4>
+      <h4 className={styles.sectionTitle}>From your core account <HelpIcon page="setup" anchor="account" label="Help on your account details" /></h4>
       <div className={styles.grid}>
         <label className={styles.field}>
           <span>Account</span>
@@ -255,7 +256,7 @@ function LibrarySettings({ api }) {
   if (!config) return null;
   return (
     <form className={styles.form} onSubmit={save}>
-      <h4 className={styles.sectionTitle}>Shared library (administrators)</h4>
+      <h4 className={styles.sectionTitle}>Shared library (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the shared library" /></h4>
       <p className={styles.hint}>
         One folder holds every UniProt proteome and every feature set, one copy for all users. Where it is
         belongs to the site: it is set in core&apos;s .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR) and the folder must
@@ -266,7 +267,7 @@ function LibrarySettings({ api }) {
       </p>
       <div className={styles.grid}>
         <label className={styles.field}>
-          <span>Feature set tag</span>
+          <span><HelpTip tab="setup" tipKey="feature_set_tag">Feature set tag</HelpTip></span>
           <input type="text" value={tag} onChange={e => { setTag(e.target.value); setSaved(false); }} />
         </label>
       </div>

@@ -7,6 +7,7 @@ import { formatBytes, count, percentText, splitText, releaseText } from '../util
 import DownloadButton from './DownloadButton';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
+import { HelpTip } from '../utils/help';
 
 function bytesNumber(p) {
   return p.estimatedBytes || 0;
@@ -34,13 +35,13 @@ function ProteomeList({ rows, tableKey, suggested, held, buttonFor, openUpid, on
           <tr>
             <SortHeader table={table} column="organism">Organism</SortHeader>
             <SortHeader table={table} column="upid">Proteome</SortHeader>
-            <SortHeader table={table} column="reference">Status</SortHeader>
-            <SortHeader table={table} column="proteins" className={styles.numeric}>Proteins</SortHeader>
-            <SortHeader table={table} column="reviewed" className={styles.numeric}>Reviewed, unreviewed</SortHeader>
-            <SortHeader table={table} column="busco" className={styles.numeric}>BUSCO</SortHeader>
-            <SortHeader table={table} column="assembly">Assembly</SortHeader>
-            <SortHeader table={table} column="size" className={styles.numeric}>Download</SortHeader>
-            <SortHeader table={table} column="library">In the library</SortHeader>
+            <SortHeader table={table} column="reference" label="Status"><HelpTip tab="library" tipKey="status">Status</HelpTip></SortHeader>
+            <SortHeader table={table} column="proteins" label="Proteins" className={styles.numeric}><HelpTip tab="library" tipKey="proteins">Proteins</HelpTip></SortHeader>
+            <SortHeader table={table} column="reviewed" label="Reviewed, unreviewed" className={styles.numeric}><HelpTip tab="library" tipKey="reviewed_unreviewed">Reviewed, unreviewed</HelpTip></SortHeader>
+            <SortHeader table={table} column="busco" label="BUSCO" className={styles.numeric}><HelpTip tab="library" tipKey="busco">BUSCO</HelpTip></SortHeader>
+            <SortHeader table={table} column="assembly" label="Assembly"><HelpTip tab="library" tipKey="assembly">Assembly</HelpTip></SortHeader>
+            <SortHeader table={table} column="size" label="Download" className={styles.numeric}><HelpTip tab="library" tipKey="size" anchor="download">Download</HelpTip></SortHeader>
+            <SortHeader table={table} column="library" label="In the library"><HelpTip tab="library" tipKey="in_library">In the library</HelpTip></SortHeader>
             <th />
           </tr>
         </thead>

@@ -6,6 +6,7 @@ import { formatDateTime } from '../utils/dates';
 import { formatBytes, count, splitText, releaseText } from '../utils/libraryFormat';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
+import { HelpIcon } from '../utils/help';
 
 const SHOWN_FINISHED = 4;
 
@@ -39,7 +40,7 @@ function DownloadsPanel({ downloads, held, startFor, onRestart, forAnyProject })
   if (downloads.length === 0) return null;
   return (
     <div>
-      <h4 className={styles.sectionTitle}>Downloads</h4>
+      <h4 className={styles.sectionTitle}>Downloads <HelpIcon page="library" anchor="download" label="Help on downloading" /></h4>
       {[...running, ...finished].map(d => {
         const { value, max } = progressOf(d);
         const again = startFor(d);

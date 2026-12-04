@@ -9,6 +9,7 @@ import DownloadButton from './DownloadButton';
 import FeatureSets from './FeatureSets';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
+import { HelpIcon, HelpTip } from '../utils/help';
 
 const EXISTENCE = [['protein', 'Protein level'], ['transcript', 'Transcript level'], ['homology', 'Homology'], ['predicted', 'Predicted'], ['uncertain', 'Uncertain']];
 
@@ -153,6 +154,8 @@ function LocalState({ h, canRemove, onRemove, removing }) {
           <button type="button" className={styles.btnGray} onClick={() => onRemove(h)} disabled={removing || h.projectProteins > 0} title={h.projectProteins > 0 ? `${h.projectProteins} protein(s) in projects use it` : 'Remove this release from the library'}>
             Remove this release
           </button>
+          {' '}
+          <HelpTip tab="library" tipKey="remove_release" anchor="for-staff" />
         </p>
       )}
     </div>
@@ -182,7 +185,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, o
   const scores = latestStats ? latestStats.stats.annotationScore : (facets && facets.annotationScore);
   return (
     <div className={own.cardPanel}>
-      <h4 className={styles.sectionTitle}>{`${c.organism} - ${c.upid}`}</h4>
+      <h4 className={styles.sectionTitle}>{`${c.organism} - ${c.upid}`} <HelpIcon page="library" anchor="id-card" label="Help on the ID card" /></h4>
       {data.offline && <p className={styles.warningBanner}>{data.offline}</p>}
       <Warnings warnings={data.warnings} />
       <ProteinSetHelp proteome={c} advice={data.advice} />
@@ -254,7 +257,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, o
       </div>
       {!latestStats && <p className={styles.hint}>Location, keyword and GO counts are made when the proteome is downloaded.</p>}
 
-      <h4 className={styles.sectionTitle}>Take it into the library</h4>
+      <h4 className={styles.sectionTitle}>Take it into the library <HelpIcon page="library" anchor="download" label="Help on downloading" /></h4>
       <p className={styles.hint}>
         {'The download keeps all entries and, when there are any, the reviewed ones as a separate file, so you do not have to choose between them now. '}
         {c.reviewedCount === null || c.reviewedCount === undefined ? '' : `This one: ${splitText(c.reviewedCount, c.unreviewedCount)}. `}
@@ -268,6 +271,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, o
         <input type="checkbox" checked={isoforms} onChange={e => onIsoforms(e.target.checked)} />
         <span>Include isoforms (extra alternative sequences of the same genes; by default only the canonical sequence of each gene is taken)</span>
       </label>
+      <HelpTip tab="library" tipKey="isoforms" anchor="download" />
       <DownloadButton choice={buttonFor(c.upid)} onClick={() => onDownload(c.upid)} forAnyProject={forAnyProject} />
       {held.length > 0 && <p className={styles.hint}>A release the library already holds is kept as it is, never overwritten or downloaded again.</p>}
       {held.map(h => <LocalState key={h.release} h={h} canRemove={canManage} onRemove={onRemove} removing={false} />)}

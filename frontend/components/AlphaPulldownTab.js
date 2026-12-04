@@ -38,6 +38,7 @@ import PageAccessTab from './PageAccessTab';
 import { PageStateProvider, usePageState } from '../utils/pageState';
 import styles from '../styles/AlphaPulldownTab.module.css';
 import targetStyles from '../styles/TargetTab.module.css';
+import { HelpIcon } from '../utils/help';
 
 const never = () => false;
 const NO_TARGETS = { projectId: null, project: null, list: [], readOnly: false, readOnlyReason: '', error: '' };
@@ -190,6 +191,7 @@ function ProjectPage({ coreApi, selection, access, canManageUsers, canAdminister
             </button>
           );
         })}
+        <HelpIcon page={currentTab.key} label={`Help on ${currentTab.label}`} />
       </div>
 
       <div className={styles.content}>

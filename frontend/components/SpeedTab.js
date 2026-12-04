@@ -9,6 +9,7 @@ import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { formatDate } from '../utils/dates';
 import styles from '../styles/SpeedTab.module.css';
+import { HelpTip } from '../utils/help';
 
 const STAGE_TITLES = { msa: 'MSA search (CPU)', fold: 'Structure prediction (GPU)' };
 const LEVEL_TEXT = {
@@ -183,7 +184,7 @@ function StageTable({ stage, groups }) {
             <thead>
               <tr>
                 <th />
-                <SortHeader table={table} column="what">What was run</SortHeader><SortHeader table={table} column="where">Where</SortHeader><SortHeader table={table} column="samples" className={styles.numeric}>Samples</SortHeader><SortHeader table={table} column="finished" className={styles.numeric}>Finished</SortHeader><SortHeader table={table} column="notFinished" className={styles.numeric}>Did not</SortHeader><SortHeader table={table} column="confidence">Confidence</SortHeader><SortHeader table={table} column="typical" className={styles.numeric}>Typical</SortHeader><SortHeader table={table} column="slow" className={styles.numeric}>Slow</SortHeader><SortHeader table={table} column="queue" className={styles.numeric}>Queue</SortHeader><SortHeader table={table} column="sizes" className={styles.numeric}>Sizes (aa)</SortHeader>
+                <SortHeader table={table} column="what">What was run</SortHeader><SortHeader table={table} column="where">Where</SortHeader><SortHeader table={table} column="samples" className={styles.numeric}>Samples</SortHeader><SortHeader table={table} column="finished" className={styles.numeric}>Finished</SortHeader><SortHeader table={table} column="notFinished" className={styles.numeric}>Did not</SortHeader><SortHeader table={table} column="confidence" label="Confidence"><HelpTip tab="speed" tipKey="confidence">Confidence</HelpTip></SortHeader><SortHeader table={table} column="typical" className={styles.numeric}>Typical</SortHeader><SortHeader table={table} column="slow" className={styles.numeric}>Slow</SortHeader><SortHeader table={table} column="queue" className={styles.numeric}>Queue</SortHeader><SortHeader table={table} column="sizes" className={styles.numeric}>Sizes (aa)</SortHeader>
               </tr>
             </thead>
             <tbody>

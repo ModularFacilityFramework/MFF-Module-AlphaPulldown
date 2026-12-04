@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
+import { HelpTip } from '../utils/help';
 
 export const NEW_TARGET = 'new';
 
@@ -24,7 +25,7 @@ function TargetBar({ targets, targetId, readOnly, canCreate, onSelect, onDelete 
 
   return (
     <div className={`${shared.controls} ${styles.targetBar}`}>
-      <label className={shared.checkboxField} htmlFor="alphapulldown-target">Bait</label>
+      <label className={shared.checkboxField} htmlFor="alphapulldown-target"><HelpTip tab="target" tipKey="bait" anchor="choosing-a-bait">Bait</HelpTip></label>
       <select
         id="alphapulldown-target"
         className={shared.select}

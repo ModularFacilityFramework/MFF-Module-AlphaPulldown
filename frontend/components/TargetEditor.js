@@ -15,6 +15,7 @@ import { usePageDraft, usePageState } from '../utils/pageState';
 import { formatDateTime } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
+import { HelpIcon, HelpTip } from '../utils/help';
 
 const EVENT_WORDS = {
   saved: 'Bait saved',
@@ -246,6 +247,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
               {target.status === 'confirmed' ? `confirmed ${formatDateTime(target.confirmedAt)}` : 'draft - saved, not confirmed'}
             </span>
           ) : <span className={`${shared.chip} ${shared.chipAmber}`}>not saved yet</span>}
+          <HelpIcon page="target" anchor="chains" label="Help on chains" />
         </h3>
         <p className={shared.hint}>
           The protein or complex you are interested in: one chain or several. Start each chain from a UniProt ID or from your own sequence.
@@ -253,7 +255,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
         </p>
         <div className={shared.controls}>
           <label className={shared.checkboxField}>
-            <span>Bait name</span>
+            <span><HelpTip tab="target" tipKey="bait_name">Bait name</HelpTip></span>
             <input className={shared.inputWide} type="text" value={draft.name} maxLength={255} disabled={readOnly} onChange={e => setDraft(prev => ({ ...prev, name: e.target.value }))} />
           </label>
         </div>
@@ -283,7 +285,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
       </div>
 
       <div className={shared.panel}>
-        <h3 className={shared.panelTitle}>Genome (source organism)</h3>
+        <h3 className={shared.panelTitle}>Genome (source organism) <HelpIcon page="target" anchor="genome" label="Help on the genome" /></h3>
         <p className={shared.hint}>
           The proteome the bait comes from, taken by itself from the first chain started from a UniProt ID; you can change it by hand. Each chain is
           checked against it, and the candidates will be picked from it. A chain that cannot be confirmed in this genome is flagged.
@@ -305,7 +307,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
         {draft.genome && <GenomeStatus key={draft.genome.upid} api={api} genome={draft.genome} readOnly={readOnly} onReady={genomeReady} />}
         {unconfirmedNow.length > 0 && (
           <div className={styles.chimera}>
-            <p><strong>Chimeric complex.</strong></p>
+            <p><strong><HelpTip tab="target" tipKey="chimera" anchor="chimera">Chimeric complex.</HelpTip></strong></p>
             <p>{payload.chimeraWarning}</p>
             <p>{`Not confirmed in the genome: ${unconfirmedNow.join(', ')}.`}</p>
           </div>
@@ -336,7 +338,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
       {error && <p className={shared.errorText}>{error}</p>}
 
       <div className={shared.panel}>
-        <h3 className={shared.panelTitle}>3D model of the bait (optional)</h3>
+        <h3 className={shared.panelTitle}>3D model of the bait (optional) <HelpIcon page="target" anchor="model" label="Help on the model" /></h3>
         <p className={shared.hint}>
           A PDB entry, an AlphaFold database model, a model you ran with ABCFold, or your own file. It is checked against the chains and kept with the
           bait, but it is not used for folding: the bait and the candidates will be folded together.
@@ -354,7 +356,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
       </div>
 
       <div className={shared.panel}>
-        <h3 className={shared.panelTitle}>Confirm the bait</h3>
+        <h3 className={shared.panelTitle}>Confirm the bait <HelpIcon page="target" anchor="confirm" label="Help on confirming" /></h3>
         {target && target.status === 'confirmed' && (
           <p className={shared.hint}>
             {'The bait is confirmed and the Candidates tab is open. Changing its chains or genome and saving reopens it for confirmation.'}
@@ -365,7 +367,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
         )}
         {target && chimera.flagged && (
           <div className={styles.chimera}>
-            <p><strong>Chimeric complex.</strong></p>
+            <p><strong><HelpTip tab="target" tipKey="chimera" anchor="chimera">Chimeric complex.</HelpTip></strong></p>
             <p>{payload.chimeraWarning}</p>
             <p>{`Not confirmed in the genome: ${chimera.chains.join(', ')}.`}</p>
             {chimera.acknowledged ? (
@@ -396,7 +398,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
 
       {target && (
         <div className={shared.panel}>
-          <h3 className={shared.panelTitle}>Record for the methods</h3>
+          <h3 className={shared.panelTitle}>Record for the methods <HelpIcon page="target" anchor="methods" label="Help on the methods text" /></h3>
           <p className={styles.recordText}>{target.methods}</p>
           <details>
             <summary className={shared.muted}>{`History (${target.events.length})`}</summary>

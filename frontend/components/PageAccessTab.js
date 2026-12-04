@@ -5,6 +5,7 @@
 import React, { useEffect, useState } from 'react';
 import { usePageDraft } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
+import { HelpTip } from '../utils/help';
 
 const wrapperStyle = { border: '1px solid var(--line)', borderRadius: '4px', overflow: 'auto' };
 const tableStyle = { width: '100%', borderCollapse: 'collapse' };
@@ -89,7 +90,7 @@ function PageAccessTab({ coreApi }) {
       {!canSave && <p style={hintStyle}>Read-only - you cannot change page access.</p>}
       <div style={wrapperStyle}>
         <table style={tableStyle}>
-          <thead style={theadStyle}><tr><SortHeader table={table} column="page" style={thStyle}>Page</SortHeader>{roles.map(role => <SortHeader key={role} table={table} column={`role:${role}`} label={role} style={thStyle}>{role}</SortHeader>)}</tr></thead>
+          <thead style={theadStyle}><tr><SortHeader table={table} column="page" label="Page" style={thStyle}><HelpTip tab="page-access" tipKey="roles">Page</HelpTip></SortHeader>{roles.map(role => <SortHeader key={role} table={table} column={`role:${role}`} label={role} style={thStyle}>{role}</SortHeader>)}</tr></thead>
           <tbody>
             {table.rows.map(page => (
               <tr key={page.key}>

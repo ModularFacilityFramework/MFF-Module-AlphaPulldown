@@ -5,6 +5,7 @@
 import React from 'react';
 import styles from '../styles/TargetTab.module.css';
 import shared from '../styles/SequencesTab.module.css';
+import { HelpTip } from '../utils/help';
 
 function CandidatesTab({ target, onNavigate }) {
   if (!target || target.status !== 'confirmed') {
@@ -19,7 +20,7 @@ function CandidatesTab({ target, onNavigate }) {
     <div className={shared.panel}>
       <h3 className={shared.panelTitle}>{`Candidates for ${target.name}`}</h3>
       <p className={shared.hint}>{`The bait is confirmed${target.genome ? ` (genome ${target.genome})` : ''}. Picking the candidates from its genome comes next.`}</p>
-      {target.genome && target.genomeSplit && <p className={shared.hint}>{`Starting proteome: ${target.genomeSplit}.`}</p>}
+      {target.genome && target.genomeSplit && <p className={shared.hint}>{`Starting proteome: ${target.genomeSplit}. `}<HelpTip tab="baits" tipKey="starting_proteome" anchor="what-you-see" /></p>}
     </div>
   );
 }

@@ -26,6 +26,10 @@ docs/                       # symlink to mff-core's own docs/ - a shared space c
                             # files in that shared folder, not duplicated here.
 ```
 
+## User help
+
+The help text is in the shared documentation, `help/alphapulldown/`: one page per tab key (`library`, `target`, `baits`, ...), `tips.md`, `faq.md`, `whats-new.md`; change it through `mff-docs`. The screens point into it with core's `HelpIcon` and `HelpTip` (core 0.1.303 on) through `frontend/utils/help.js`; on an older core nothing is drawn. A new tab, field or column needs its help written and wired the same way.
+
 ## Page state
 
 Every page keeps what the user was doing across leaving it, coming back and reloading, per user: the selected tab, the project tab (core's ProjectTabs) and the target (per project), the Library search text, filter, results and opened proteome, the expanded Speed statistics row, and **unsaved drafts** - the Target editor (name, chains, genome, search boxes, model inputs), the Setup forms and the Page Access ticks. A draft comes back only while what was saved underneath it is unchanged, and is forgotten when saved or reverted; a remembered item that no longer exists falls back to the first one with no error. All of it goes through `frontend/utils/pageState.js`, which uses core's shared `coreApi.usePageState` (keys `alphapulldown.<what>`; per user, saved in the browser and on the server) and falls back to the browser's localStorage on a core that does not have it.
