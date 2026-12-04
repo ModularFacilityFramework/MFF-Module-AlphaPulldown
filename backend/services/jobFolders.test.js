@@ -117,3 +117,11 @@ test('a refused job shows the message the Slurm module sent, unchanged', async (
   const bare = await slurm.submitJob(core({ ok: false, status: 403, error: 'No Slurm access', data: null }), 't', { workDir: '/w', jobName: 'j' });
   assert.match(slurm.refusalText(bare), /not a registered Slurm user/);
 });
+
+test('a job that may be queued is told apart from a refused one', async () => {
+  const submit = answer => slurm.submitJob({ callModule: async () => answer }, 't', { workDir: '/w', jobName: 'j' });
+  assert.strictEqual((await submit({ ok: false, status: 409, error: 'x', data: { reason: 'slurm_timeout', message: 'x' } })).mayBeQueued, true);
+  assert.strictEqual((await submit({ ok: false, status: 0, error: 'timeout', data: null })).mayBeQueued, true);
+  assert.strictEqual((await submit({ ok: false, status: 403, error: 'x', data: { reason: 'account_not_linked' } })).mayBeQueued, false);
+  assert.strictEqual((await submit({ ok: false, status: 503, error: 'x', data: { reason: 'launcher_unavailable' } })).mayBeQueued, false);
+});

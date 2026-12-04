@@ -27,6 +27,9 @@ const manifest = require('../../module.manifest.json');
 
 const FEATURES_DIRNAME = 'features';
 const MAX_LISTED_RUNS = 50;
+// A run whose job Slurm may or may not have taken: kept, never sent again.
+const UNKNOWN_STATE = 'UNKNOWN';
+const UNKNOWN_TEXT = 'It is not known whether Slurm queued this job. Check your Slurm jobs; delete the run only when its job is not queued or running.';
 const MAX_FAILED_LISTED = 200;
 const LOG_TAIL_BYTES = 64 * 1024;
 // The run's own files are small; a job could leave anything in their place.
@@ -210,7 +213,8 @@ module.exports = function buildRouter(coreApi) {
     const info = await evaluate(req, conn, project, { redo });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     if (info.toDo === 0) throw httpError(400, 'Every protein already has its features. Tick "search again" to redo them.');
-    if (await activeRunOf(conn, project.id)) throw httpError(409, 'A run for this project is still going. Wait for it or cancel it first.');
+    const active = await activeRunOf(conn, project.id);
+    if (active) throw httpError(409, active.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'A run for this project is still going. Wait for it or cancel it first.');
 
     const { email } = await getRequestContext(coreApi, req);
     const resources = plan.msaResources(info.settings, info.toDo);
@@ -221,6 +225,8 @@ module.exports = function buildRouter(coreApi) {
       [project.id, req.user.id, info.proteins.length, info.toDo, resources.parallel, redo ? 1 : 0, profile.method, profile.hardware]
     );
     const runId = Number(insert.insertId);
+    let jobId = null;
+    let unknown = '';
     const run = { run_dir: path.join('msa', `run-${runId}`) };
     const dir = runPath(info.workspace, project, run);
 
@@ -248,25 +254,26 @@ module.exports = function buildRouter(coreApi) {
         await workspaceFiles.writeFile(info.workspace.path, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644 });
       }
       const submitted = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: dir, jobName: `ap-msa-P${project.project_number}` });
-      if (!submitted.success) {
-        throw httpError(502, slurm.refusalText(submitted));
-      }
-      await conn.query(
-        "UPDATE alphapulldown_msa_runs SET run_dir = ?, slurm_job_id = ?, state = 'PENDING' WHERE id = ?",
-        [run.run_dir, String(submitted.jobId), runId]
-      );
+      if (submitted.success) jobId = String(submitted.jobId);
+      else if (submitted.mayBeQueued) unknown = slurm.refusalText(submitted);
+      else throw httpError(502, slurm.refusalText(submitted));
     } catch (err) {
       await conn.query('DELETE FROM alphapulldown_msa_runs WHERE id = ?', [runId]);
       await workspaceFiles.remove(info.workspace.path, dir, { recursive: true, force: true }).catch(() => {});
       throw err;
     }
-    const itemWarning = await listRun(req, project, runId, 'PENDING');
+    // From here on the job may exist: the record and its folder stay.
+    const state = jobId ? 'PENDING' : UNKNOWN_STATE;
+    await conn.query('UPDATE alphapulldown_msa_runs SET run_dir = ?, slurm_job_id = ?, state = ? WHERE id = ?', [run.run_dir, jobId, state, runId]);
+    const itemWarning = await listRun(req, project, runId, state);
+    if (!jobId) return res.status(502).json({ error: `${unknown}\n${UNKNOWN_TEXT}`, id: runId });
     res.status(201).json(itemWarning ? { id: runId, itemWarning } : { id: runId });
   }));
 
   // Asks Slurm where an unfinished run is and stores the answer. A Slurm
   // module that cannot be reached leaves the stored state alone and says so.
   async function refreshRun(conn, req, run, project) {
+    if (run.state === UNKNOWN_STATE && !run.slurm_job_id) return { run, statusError: UNKNOWN_TEXT };
     if (plan.isTerminalState(run.state) || !run.slurm_job_id) return { run };
     const status = await slurm.getJobStatus(coreApi, req.headers.authorization, run.slurm_job_id);
     if (!status.success) return { run, statusError: status.error || 'Slurm status unavailable' };
@@ -442,7 +449,7 @@ module.exports = function buildRouter(coreApi) {
     const project = await requireProject(conn, req);
     const run = await requireRun(conn, req, project);
     if (plan.isTerminalState(run.state)) throw httpError(409, 'This run has already finished.');
-    if (!run.slurm_job_id) throw httpError(409, 'This run was never submitted.');
+    if (!run.slurm_job_id) throw httpError(409, run.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'This run was never submitted.');
     const result = await slurm.cancelJob(coreApi, req.headers.authorization, run.slurm_job_id);
     if (!result.success) throw httpError(502, `The Slurm module could not cancel the job: ${result.error}`);
     res.json({ success: true, alreadyFinished: !!result.alreadyFinished });

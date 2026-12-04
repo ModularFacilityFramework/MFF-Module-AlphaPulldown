@@ -15,9 +15,17 @@
 // registered Slurm user" (403, a per-user rejection documented in
 // docs/MFF-Module-SLURM_slurm-config.md's "Access gate") apart from "the
 // Slurm module is unreachable" - the two need different messages.
+const SUBMIT_TIMEOUT_MS = 60000;
+
 async function listGpuPartitions(coreApi, token) {
   const r = await coreApi.callModule(token, 'slurm', 'GET', '/external/gpu-partitions');
   return r.ok ? { data: r.data, status: 200, error: null } : { data: [], status: r.status, error: r.error };
+}
+
+// The job may be queued although no yes came back: no answer at all, or the
+// Slurm module saying it timed out. Such a job is never sent again by itself.
+function mayBeQueued(r) {
+  return r.status === 0 || !!(r.data && r.data.reason === 'slurm_timeout');
 }
 
 // workDir must already exist on disk and already contain a submit.sh
@@ -26,12 +34,14 @@ async function listGpuPartitions(coreApi, token) {
 // as an opaque string, passed straight to `sbatch --chdir` - it never
 // creates, writes into, or reads it itself (docs/MFF-Module-SLURM_slurm-config.md).
 async function submitJob(coreApi, token, { workDir, jobName }) {
+  // Longer than core's default: giving up early leaves the job's fate unknown.
   const r = await coreApi.callModule(token, 'slurm', 'POST', '/external/jobs', {
-    body: { workDir, jobName }
+    body: { workDir, jobName },
+    timeoutMs: SUBMIT_TIMEOUT_MS
   });
   if (!r.ok) {
     const data = r.data && typeof r.data === 'object' ? r.data : {};
-    return { success: false, error: r.error, status: r.status, message: typeof data.message === 'string' ? data.message : '' };
+    return { success: false, error: r.error, status: r.status, message: typeof data.message === 'string' ? data.message : '', mayBeQueued: mayBeQueued(r) };
   }
   return { success: true, jobId: r.data.jobId };
 }
@@ -64,4 +74,4 @@ async function cancelJob(coreApi, token, jobId) {
 // it can't serve them back). This module wrote workDir in the first place,
 // so it reads its own files straight off disk itself.
 
-module.exports = { listGpuPartitions, submitJob, refusalText, getJobStatus, cancelJob };
+module.exports = { listGpuPartitions, mayBeQueued, submitJob, refusalText, getJobStatus, cancelJob };
