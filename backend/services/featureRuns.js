@@ -1,8 +1,9 @@
 // The disk, database and Slurm side of precomputing a proteome's features. It
-// is a service of the facility: the job folders are in the feature set itself,
-// in the shared library, and the jobs run as the facility's service account
-// (the Slurm module's "precompute" kind), whoever pressed the button. Who that
-// was is in the run's events.
+// is a service of the facility: the job folders are in the shared library's
+// precompute-runs/, which only the backend writes, apart from the shared
+// features they publish into, and the jobs run as the facility's service
+// account (the Slurm module's "precompute" kind), whoever pressed the button.
+// Who that was is in the run's events.
 // Nothing here waits in the background for jobs: where a run stands is worked
 // out from Slurm, the job folders and the feature files whenever somebody
 // looks. Only the sending of a run's jobs goes on after the request; what a
@@ -15,15 +16,19 @@ const files = require('./workspaceFiles');
 const slurm = require('./slurmClient');
 const provenance = require('./provenance');
 const paths = require('./libraryPaths');
+const store = require('./libraryStore');
 const siteConfig = require('./siteConfig');
 const { recordSamples } = require('./speedRecorder');
 const manifest = require('../../module.manifest.json');
 const { httpError } = require('./httpError');
 
-// The Slurm module takes a job of this kind only from features/<set>/runs/<one folder>.
+// The Slurm module takes a job of this kind only from precompute-runs/<one folder>.
 const JOB_KIND = 'precompute';
-const RUNS_DIRNAME = 'runs';
-const runsPrefix = `features${path.sep}`;
+const runsPrefix = `${store.RUNS_DIRNAME}${path.sep}`;
+// Where earlier versions put a job's folder: in the library, or in the
+// workspace of whoever sent it. Their jobs are still followed there.
+const EARLIER_IN_LIBRARY = `features${path.sep}`;
+const EARLIER_IN_WORKSPACE = `module-AlphaPulldown${path.sep}`;
 const MAX_TIMINGS_BYTES = 8 * 1024 * 1024;
 const ERROR_TAIL = 500;
 
@@ -72,16 +77,21 @@ module.exports = function createFeatureRuns(coreApi, db) {
     ? conn.query('UPDATE alphapulldown_feature_jobs SET state = ?, message = ? WHERE id = ?', [state, String(message).slice(0, 600), jobId])
     : conn.query('UPDATE alphapulldown_feature_jobs SET state = ?, message = ?, slurm_job_id = ? WHERE id = ?', [state, String(message).slice(0, 600), slurmId, jobId])));
 
-  // A folder only the backend's account writes, as the Slurm module requires.
-  async function folder(libraryDir, dir) {
-    await files.mkdir(libraryDir, dir);
-    await files.chmodDir(libraryDir, dir, 0o2755);
+  // What a job's run_dir is relative to; null when that cannot be reached.
+  async function rootOf(job, libraryDir) {
+    const dir = String(job.run_dir || '');
+    if (dir.startsWith(runsPrefix) || dir.startsWith(EARLIER_IN_LIBRARY)) return libraryDir || null;
+    if (!dir.startsWith(EARLIER_IN_WORKSPACE)) return null;
+    const workspace = await coreApi.getUserWorkspacePathForUserId(job.user_id);
+    return workspace && workspace.active ? workspace.path : null;
   }
 
-  // Writes one folder per batch into the feature set's runs/ and a WAITING row
-  // for each. Nothing is sent yet. Returns the new job rows' ids.
+  // Writes one folder per batch into precompute-runs/ and a WAITING row for
+  // each. Nothing is sent yet. Returns the new job rows' ids.
   async function prepareJobs({ run, proteins, libraryDir, setDir, settings, user, method, hardware }) {
     const ids = [];
+    const runsDir = path.join(libraryDir, store.RUNS_DIRNAME);
+    for (const made of [libraryDir, runsDir]) await store.keepToBackend(libraryDir, made);
     for (const batch of runPlan.batches(proteins)) {
       const resources = runPlan.batchResources(settings, batch.length);
       const insert = await db(conn => conn.query(
@@ -90,7 +100,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
       ));
       const jobId = Number(insert.insertId);
       ids.push(jobId);
-      const dir = path.join(setDir, RUNS_DIRNAME, `run-${run.id}-batch-${jobId}`);
+      const dir = path.join(runsDir, `run-${run.id}-batch-${jobId}`);
       const written = plan.buildRunFiles({
         slug: `ap-features-${run.id}`,
         settings,
@@ -102,7 +112,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
         service: true
       });
       written['provenance.json'] = `${JSON.stringify({ schema: 1, kind: 'proteome-features', module: { id: manifest.id, version: manifest.version }, featureSet: path.basename(setDir), createdAt: new Date().toISOString() }, null, 2)}\n`;
-      for (const made of [path.join(setDir, RUNS_DIRNAME), dir, path.join(dir, 'logs'), path.join(dir, 'index')]) await folder(libraryDir, made);
+      for (const made of [dir, path.join(dir, 'logs'), path.join(dir, 'index')]) await store.keepToBackend(libraryDir, made);
       for (const [name, content] of Object.entries(written)) {
         await files.writeFile(libraryDir, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644, exact: true });
       }
@@ -193,11 +203,11 @@ module.exports = function createFeatureRuns(coreApi, db) {
   }
 
   // Reads what a job wrote about its proteins into the database.
-  async function readJob(job, libraryDir, ended) {
-    const dir = path.join(libraryDir, job.run_dir);
+  async function readJob(job, root, ended) {
+    const dir = path.join(root, job.run_dir);
     let text = '';
     try {
-      text = await files.readFile(libraryDir, path.join(dir, 'timings.tsv'), 'utf8', { maxBytes: MAX_TIMINGS_BYTES });
+      text = await files.readFile(root, path.join(dir, 'timings.tsv'), 'utf8', { maxBytes: MAX_TIMINGS_BYTES });
     } catch (err) {
       if (err.code !== 'ENOENT' && !err.outsideWorkspace) throw err;
     }
@@ -212,7 +222,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
       const status = t.status === 'running' && ended ? 'interrupted' : t.status;
       if (before.get(name) === status) continue;
       const failed = status === 'failed' || status === 'oom';
-      const error = failed ? (t.exit === 124 ? 'It ran longer than the time limit for one protein.' : await tail(libraryDir, path.join(dir, 'logs', `${t.index}.log`))) : '';
+      const error = failed ? (t.exit === 124 ? 'It ran longer than the time limit for one protein.' : await tail(root, path.join(dir, 'logs', `${t.index}.log`))) : '';
       const when = t.when || {};
       await db(conn => conn.query(
         `INSERT INTO alphapulldown_feature_results (run_id, job_id, name, length, status, seconds, exit_code, node, started_at, ended_at, error)
@@ -244,8 +254,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
     const libraryDir = siteConfig.libraryDir();
     for (const job of (await jobsOf(runId)).filter(j => !j.ingested)) {
       if (job.state === 'WAITING') continue;
-      // (a job of an earlier layout has nothing to read here)
-      const readable = !!libraryDir && String(job.run_dir || '').startsWith(runsPrefix);
+      const root = await rootOf(job, libraryDir);
       let { state } = job;
       if (job.slurm_job_id && !plan.isTerminalState(state)) {
         const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'GET', `/external/jobs/${job.slurm_job_id}`);
@@ -253,10 +262,10 @@ module.exports = function createFeatureRuns(coreApi, db) {
         else statusError = `The Slurm module could not say how the jobs are doing: ${answer.error}`;
       }
       const ended = state !== 'UNKNOWN' && (plan.isTerminalState(state) || !job.slurm_job_id);
-      if (readable && state !== 'NOT_SENT') await readJob(job, libraryDir, ended);
+      if (root && state !== 'NOT_SENT') await readJob(job, root, ended);
       let { message } = job;
-      if (state !== job.state && state !== 'COMPLETED' && ended && readable) {
-        message = (await tail(libraryDir, path.join(libraryDir, job.run_dir, 'slurm.err'))) || message;
+      if (state !== job.state && state !== 'COMPLETED' && ended && root) {
+        message = (await tail(root, path.join(root, job.run_dir, 'slurm.err'))) || message;
       }
       await db(conn => conn.query('UPDATE alphapulldown_feature_jobs SET state = ?, message = ?, ingested = ? WHERE id = ?', [state, message.slice(-600), ended ? 1 : 0, job.id]));
     }

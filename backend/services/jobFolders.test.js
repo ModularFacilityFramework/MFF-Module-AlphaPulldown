@@ -88,6 +88,37 @@ test('a job writes nothing through a link left in a shared set', { skip: process
   assert.deepStrictEqual(plan.parseTimings(fs.readFileSync(path.join(run, 'timings.tsv'), 'utf8')).map(r => r.status), ['failed']);
 });
 
+test('the precompute service publishes into a shared set without opening anything there', { skip: process.platform === 'win32' }, t => {
+  const { base } = layout(t);
+  const [bin, set, run] = ['bin', 'set', 'run'].map(n => path.join(base, n));
+  [bin, run, path.join(run, 'logs'), path.join(run, 'index'), path.join(set, 'index'), path.join(set, '.locks')].forEach(d => fs.mkdirSync(d, { recursive: true }));
+  fs.writeFileSync(path.join(bin, 'create_individual_features.py'), [
+    '#!/bin/bash',
+    // eslint-disable-next-line no-template-curly-in-string
+    'for a in "$@"; do case "$a" in --output_dir=*) out="${a#--output_dir=}";; esac; done',
+    'echo features > "$out/P1_af3_input.json.xz"',
+    ''
+  ].join('\n'), { mode: 0o755 });
+  const settings = { env_manager: 'micromamba', env_name: 'e', data_dir: '/data/db', max_template_date: '2050-01-01', msa_cpus_per_task: 1, msa_mem: '1G', msa_time: '1:00:00', msa_array_throttle: 1 };
+  const proteins = [{ name: 'P1', length: 3, sequence: 'MKT', outDir: set }];
+  const written = plan.buildRunFiles({ slug: 'x', settings, email: '', resources: plan.msaResources(settings, 1), proteins, featuresDir: '', redo: false, service: true });
+  Object.entries(written).forEach(([name, content]) => fs.writeFileSync(path.join(run, name), content));
+  const check = written['submit.sh'].split('\n');
+  const preflight = check.slice(check.findIndex(l => l.startsWith('for set in')), check.findIndex(l => l.startsWith('# Record the software'))).join('\n');
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  assert.strictEqual(spawnSync('bash', ['-c', preflight], { cwd: run, env }).status, 0);
+  const result = spawnSync('bash', ['run_one.sh', '1'], { cwd: run, env });
+  assert.strictEqual(result.status, 0, String(result.stderr));
+  assert.strictEqual(fs.readFileSync(path.join(set, 'P1_af3_input.json.xz'), 'utf8'), 'features\n');
+  assert.strictEqual(fs.statSync(path.join(set, 'P1_af3_input.json.xz')).mode & 0o777, 0o644);
+  assert.strictEqual(fs.readdirSync(path.join(set, 'index')).length, 1);
+  assert.deepStrictEqual(fs.readdirSync(path.join(set, '.locks')), []);
+  // a link where the set was: refused before any search
+  fs.renameSync(set, `${set}.real`);
+  fs.symlinkSync(`${set}.real`, set);
+  assert.strictEqual(spawnSync('bash', ['-c', preflight], { cwd: run, env }).status, 4);
+});
+
 test('the environment capture records into a set, and not through a link', { skip: spawnSync('python3', ['--version']).status !== 0 }, t => {
   const { base, outside } = layout(t);
   const site = path.join(base, 'site', 'alphapulldown-1.0.dist-info');
@@ -99,8 +130,15 @@ test('the environment capture records into a set, and not through a link', { ski
   fs.writeFileSync(path.join(base, 'capture_env.py'), provenance.CAPTURE_SCRIPT);
   const capture = () => spawnSync('python3', ['capture_env.py', 'environment.json', base, '-', set], { cwd: base, env: { ...process.env, PYTHONPATH: path.join(base, 'site') } });
   fs.symlinkSync(path.join(outside, 'private.json'), path.join(set, 'set.json.tmp'));
+  fs.mkdirSync(path.join(base, 'pdb_seqres'));
+  fs.writeFileSync(path.join(base, 'uniref90_2022_05.fa'), 'ab');
+  fs.writeFileSync(path.join(base, 'pdb_seqres', 'pdb_seqres.txt'), 'abc');
   const first = capture();
   assert.strictEqual(first.status, 0, String(first.stderr));
+  // the databases' fingerprint both modules that share features/ compute
+  const text = '{"search":"database","alphafold3":null,"databases":[["pdb_seqres.txt",3],["uniref90_2022_05.fa",2]]}';
+  const recorded = provenance.cleanEnvironment(JSON.parse(fs.readFileSync(path.join(set, 'environment.json'), 'utf8')));
+  assert.strictEqual(recorded.msaFingerprint, require('crypto').createHash('sha256').update(text).digest('hex'));
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(set, 'environment.json'), 'utf8')).software.alphapulldown, '1.0');
   assert.strictEqual(fs.statSync(path.join(set, 'environment.json')).mode & 0o777, 0o644);
   assert.strictEqual(capture().status, 0, 'the same environment passes again');

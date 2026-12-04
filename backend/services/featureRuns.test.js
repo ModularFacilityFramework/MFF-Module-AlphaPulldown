@@ -1,5 +1,5 @@
-// The precompute service's job folders and sets: in the shared library, in the
-// feature set's own runs/ folder, written by the backend's account only.
+// The precompute service's job folders (the shared library's precompute-runs/,
+// the backend's alone) and the sets they publish into (shared by everyone).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -22,7 +22,10 @@ function everything(dir) {
   return [{ path: dir, info }, ...(info.isDirectory() ? fs.readdirSync(dir).flatMap(n => everything(path.join(dir, n))) : [])];
 }
 
-test('a job folder is in the set\'s runs/ folder, nothing in it writable by others, and is sent as a precompute job', async () => {
+// features/ and the sets in it are the only places others write
+const shared = (library, file) => file === path.join(library, 'features') || file.startsWith(path.join(library, 'features') + path.sep);
+
+test('a job folder is in precompute-runs/, only features/ is writable by others, and it is sent as a precompute job', async () => {
   const before = process.umask(0o002);
   const library = fs.mkdtempSync(path.join(os.tmpdir(), 'apfeat-'));
   siteConfig.init({ getModuleConfig: () => ({ LIBRARY_DIR: library, GENETIC_DB_DIR: '/db' }) });
@@ -42,21 +45,36 @@ test('a job folder is in the set\'s runs/ folder, nothing in it writable by othe
   const runs = createFeatureRuns(coreApi, fn => fn(conn));
   try {
     await store.ensureLayout(library);
+    fs.chmodSync(path.join(library, 'features'), 0o2775); // as a site may have left it
     const setDir = await store.ensureFeatureSet(library, KEY, { proteome: {}, config: {} }, { service: true });
     const settings = await load({ query: async () => [] }, '2026-12-04');
     assert.strictEqual(settings.msa_partition, 'cpu');
     const ids = await runs.prepareJobs({
-      run: { id: 3, set_key: KEY }, proteins: [{ name: 'P1', sequence: 'MKT', length: 3 }], libraryDir: library, setDir, settings, user: { id: 1 }, method: 'af3', hardware: 'cpu/8cpu'
+      run: { id: 3, set_key: KEY }, proteins: [{ name: 'P1', sequence: 'mkt', length: 3 }], libraryDir: library, setDir, settings, user: { id: 1 }, method: 'af3', hardware: 'cpu/8cpu'
     });
     assert.deepStrictEqual(ids, [7]);
-    assert.strictEqual(rows[0].run_dir, path.join('features', KEY, 'runs', 'run-3-batch-7'));
+    assert.strictEqual(rows[0].run_dir, path.join('precompute-runs', 'run-3-batch-7'));
     const dir = path.join(library, rows[0].run_dir);
     const script = fs.readFileSync(path.join(dir, 'submit.sh'), 'utf8');
     assert.match(script, /#SBATCH --partition=cpu/);
     assert.match(script, /umask 022/);
+    assert.match(script, /! -O "\$dir"/);
     assert.ok(!script.includes('--mail-user'));
-    assert.match(fs.readFileSync(path.join(dir, 'run_one.sh'), 'utf8'), /umask 022/);
-    for (const { path: file, info } of everything(library)) assert.strictEqual(info.mode & 0o022, 0, `${file} is writable by others`);
+    const one = fs.readFileSync(path.join(dir, 'run_one.sh'), 'utf8');
+    assert.match(one, /ln -T -- /);
+    assert.match(one, /mine\(\) .*-O "\$1"/);
+    assert.ok(!one.includes('flock') && !one.includes('.lock"; then\n    echo "Your account'));
+    const index = JSON.parse(fs.readFileSync(path.join(dir, 'index', '1.json'), 'utf8'));
+    assert.deepStrictEqual([index.sequence, index.search, index.templates], ['MKT', 'database', true]);
+
+    for (const { path: file, info } of everything(library)) {
+      if (!shared(library, file)) assert.strictEqual(info.mode & 0o022, 0, `${file} is writable by others`);
+    }
+    const mode = (...parts) => fs.statSync(path.join(...parts)).mode & 0o7777;
+    assert.deepStrictEqual(
+      [mode(library, 'features'), mode(setDir), mode(setDir, 'index'), mode(setDir, '.locks'), mode(setDir, '.locks', 'set.lock'), mode(setDir, 'set.json')],
+      [0o3775, 0o3775, 0o3775, 0o2775, 0o664, 0o644]
+    );
 
     assert.deepStrictEqual(await runs.launch(3), { refused: 'No such job kind here.' });
     const [userId, moduleId, method, route, options] = sent[0];
@@ -70,9 +88,67 @@ test('a job folder is in the set\'s runs/ folder, nothing in it writable by othe
   }
 });
 
-test('the service has its own sets, and users\' sets stay open to their jobs', () => {
+test('the service writes into no set that is a link', async () => {
+  const library = fs.mkdtempSync(path.join(os.tmpdir(), 'apfeat-'));
+  try {
+    await store.ensureLayout(library);
+    const elsewhere = path.join(library, 'features', 'other');
+    fs.mkdirSync(elsewhere);
+    fs.symlinkSync(elsewhere, path.join(library, 'features', KEY));
+    await assert.rejects(store.ensureFeatureSet(library, KEY, {}, { service: true }), /was not made by MFF/);
+  } finally {
+    fs.rmSync(library, { recursive: true, force: true });
+  }
+});
+
+test('a job an earlier version sent from a workspace is still followed there', async () => {
+  const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'apws-'));
+  const runDir = path.join('module-AlphaPulldown', 'features-runs', 'run-1', 'batch-412');
+  fs.mkdirSync(path.join(workspace, runDir), { recursive: true });
+  fs.writeFileSync(path.join(workspace, runDir, 'timings.tsv'), '1\t300\t0\t0\trunning\t1\t0\tnode1\t12660\n');
+  const row = { id: 412, run_id: 1, user_id: 1, state: 'PENDING', slurm_job_id: '12660', run_dir: runDir, names_json: '["P1"]', message: '', ingested: 0 };
+  const results = [];
+  const conn = {
+    query: async (sql, values) => {
+      if (sql.startsWith('SELECT * FROM alphapulldown_feature_jobs')) return [row];
+      if (sql.includes('INSERT INTO alphapulldown_feature_results')) results.push([values[2], values[4]]);
+      if (sql.startsWith('SELECT name, status')) return [];
+      return [];
+    }
+  };
+  const coreApi = {
+    callModuleAsUser: async () => ({ ok: true, data: { state: 'RUNNING' } }),
+    getUserWorkspacePathForUserId: async () => ({ active: true, path: workspace })
+  };
+  try {
+    await createFeatureRuns(coreApi, fn => fn(conn)).refresh(1);
+    assert.deepStrictEqual(results, [['P1', 'running']]);
+  } finally {
+    fs.rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
+test('the progress line counts each protein once, and the jobs apart', () => {
+  const read = name => fs.readFileSync(path.join(__dirname, '../../frontend/utils', name), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  // eslint-disable-next-line no-new-func
+  const { progressText } = new Function(`const count = n => Number(n).toLocaleString('en-GB');\n${read('featureRuns.js')}\nreturn { progressText };`)();
+  const live = Array.from({ length: 196 }, (_, i) => ({
+    state: i < 41 ? 'RUNNING' : 'PENDING', slurm_job_id: String(i + 1), names_json: JSON.stringify(Array(28).fill('P'))
+  }));
+  const jobs = runPlan.jobCounts([...live, { state: 'NOT_SENT', slurm_job_id: null, names_json: '["P"]' }]);
+  assert.deepStrictEqual(jobs, { total: 197, waiting: 0, running: 41, queued: 155, perJob: 28 });
+  // 16 jobs have named their protein, the other running ones are starting up
+  const run = { state: 'running', counts: { total: 5462, done: 0, running: 16, failed: 0, left: 5446 }, jobs };
+  assert.strictEqual(progressText(run),
+    'Features running. Proteins: 0 done, 41 in progress, 5,421 waiting, 0 failed · SLURM jobs: 41 running, 155 queued (each job does about 28 proteins)');
+  const stopped = { state: 'stopped', counts: { total: 20, done: 5, running: 0, failed: 1, left: 14 }, jobs: runPlan.jobCounts([]) };
+  assert.strictEqual(progressText(stopped), 'Features stopped. Proteins: 5 done, 14 left, 1 failed');
+});
+
+test('the service and users\' jobs fill the same set', () => {
   const build = { upid: 'UP000000625', release: '2026_04', subset: 'all', tag: 'v1', format: 'af3_json', maxTemplateDate: '2026-12-04', dataDir: '/db' };
-  assert.notStrictEqual(paths.featureSetKey({ ...build, service: true }), paths.featureSetKey(build));
+  // (the name 0.1.64's runs gave their sets, so they can be resumed)
+  assert.match(paths.featureSetKey(build), /^UP000000625_2026_04_all_v1_[0-9a-f]{8}$/);
 });
 
 test('a run whose jobs were all turned down never started', () => {

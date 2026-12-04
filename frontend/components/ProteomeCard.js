@@ -155,7 +155,7 @@ function LocalState({ h, canRemove, onRemove, removing, api, runs, onRunsChanged
       )}
       {canRemove && (
         <p>
-          <button type="button" className={styles.btnGray} onClick={() => onRemove(h)} disabled={removing || h.projectProteins > 0} title={h.projectProteins > 0 ? `${h.projectProteins} protein(s) in projects use it` : 'Remove this release from the library'}>
+          <button type="button" className={styles.btnGray} onClick={() => onRemove(h)} disabled={removing || h.projectProteins > 0} title={h.projectProteins > 0 ? `${h.projectProteins} protein(s) in projects use it` : 'Remove this release from the library. Features already computed from it are kept.'}>
             Remove this release
           </button>
           {' '}

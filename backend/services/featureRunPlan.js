@@ -46,6 +46,20 @@ function batchResources(settings, count) {
 
 const isLive = job => job.state === 'WAITING' || (!!job.slurm_job_id && !plan.isTerminalState(job.state));
 
+// The run's Slurm jobs: how many run, are queued or are still to be sent, and
+// about how many proteins each of the live ones holds.
+function jobCounts(jobs) {
+  const live = jobs.filter(isLive);
+  const proteins = live.reduce((n, job) => n + JSON.parse(job.names_json || '[]').length, 0);
+  return {
+    total: jobs.length,
+    waiting: jobs.filter(j => j.state === 'WAITING').length,
+    running: live.filter(j => ['CONFIGURING', 'RUNNING', 'COMPLETING'].includes(j.state)).length,
+    queued: live.filter(j => j.state === 'PENDING').length,
+    perJob: live.length ? Math.round(proteins / live.length) : 0
+  };
+}
+
 // What the run is doing: 'running', 'stopping', 'stopped', 'finished' or
 // 'interrupted' (nothing is going on and proteins are left).
 function runState(run, jobs, counts, submitting) {
@@ -156,5 +170,5 @@ function logCsv({ events, results, jobs, who, showNodes }) {
 
 module.exports = {
   MAX_JOBS, GUESS_SECONDS, GUESS_BYTES, NAME,
-  chooseProteins, batches, batchResources, isLive, runState, neverStarted, counts, stats, estimate, logCsv
+  chooseProteins, batches, batchResources, isLive, jobCounts, runState, neverStarted, counts, stats, estimate, logCsv
 };

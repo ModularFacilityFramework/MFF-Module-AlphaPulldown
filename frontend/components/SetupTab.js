@@ -241,9 +241,9 @@ function LibrarySettings({ api }) {
       <h4 className={styles.sectionTitle}>Shared library (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the shared library" /></h4>
       <p className={styles.hint}>
         One folder holds every UniProt proteome and every feature set, one copy for all users. Where it is
-        belongs to the site: it is set in core&apos;s .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR) and the folder must
-        be writable by the account that runs mff-core and by the accounts that run users&apos; Slurm jobs
-        (group-writable, ideally with the group bit inherited). The feature set tag is part of every
+        belongs to the site: it is set in core&apos;s .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR). The folder belongs
+        to the account that runs mff-core, which alone writes there, except in features/: the accounts that run
+        users&apos; Slurm jobs write there too (group-writable, with the group bit inherited). The feature set tag is part of every
         feature set&apos;s name: change it whenever the genetic databases or the AlphaPulldown software are
         updated, so features built the old way and the new way never share a folder.
       </p>

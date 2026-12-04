@@ -6,9 +6,29 @@ export const STATE_WORDS = {
 };
 export const isGoing = run => !!run && (run.state === 'running' || run.state === 'stopping');
 
-export function progressText(run) {
+// Each protein once: done, in progress, waiting (or left) and failed. A running
+// job works on one protein, also while it is still starting up and has not
+// said which, so the running jobs count too.
+export function proteinsLine(run) {
   const c = run.counts;
-  return `Features ${STATE_WORDS[run.state] || run.state}: ${count(c.done)} done, ${count(c.running)} running, ${count(c.failed)} failed, ${count(c.left)} left`;
+  const open = c.total - c.done - c.failed;
+  const busy = isGoing(run) ? Math.min(open, Math.max(c.running, run.jobs.running)) : 0;
+  const inProgress = isGoing(run) ? `${count(busy)} in progress, ` : '';
+  return `Proteins: ${count(c.done)} done, ${inProgress}${count(open - busy)} ${run.state === 'running' ? 'waiting' : 'left'}, ${count(c.failed)} failed`;
+}
+
+// The Slurm jobs of a run that is going; '' otherwise.
+export function jobsLine(run) {
+  if (!isGoing(run)) return '';
+  const j = run.jobs;
+  const unsent = j.waiting ? `, ${count(j.waiting)} still to send` : '';
+  const each = j.perJob ? ` (each job does ${j.perJob === 1 ? '1 protein' : `about ${count(j.perJob)} proteins`})` : '';
+  return `SLURM jobs: ${count(j.running)} running, ${count(j.queued)} queued${unsent}${each}`;
+}
+
+export function progressText(run) {
+  const jobs = jobsLine(run);
+  return `Features ${STATE_WORDS[run.state] || run.state}. ${proteinsLine(run)}${jobs ? ` · ${jobs}` : ''}`;
 }
 
 // About how long, in the two largest units.
