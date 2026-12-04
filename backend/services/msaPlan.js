@@ -226,6 +226,8 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     'out=$(sed -n -e "$i p" msa_targets.txt)',
     `link=${shellQuote(featuresDir)}`,
     `redo=${redo ? 1 : 0}`,
+    // a real folder, never a link; for the service also one of its own account
+    `mine() { [ -d "$1" ] && [ ! -L "$1" ]${service ? ' && [ -O "$1" ]' : ''}; }`,
     // one protein may not run longer than the time limit of one protein
     `limit=${parseSlurmTime(settings.msa_time) || 0}`,
     'node=$(hostname -s 2>/dev/null || echo unknown)',
@@ -233,7 +235,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     // one line per event: index length seconds exit status start end node job
     'note() { printf \'%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\' "$i" "$len" "$1" "$2" "$3" "$4" "$5" "$node" "$job" >> timings.tsv; }',
     // Users' jobs add to a set together, so what they make is group-writable;
-    // what the precompute service makes is its own account's alone.
+    // the precompute service's run folder is its own account's alone.
     `umask ${service ? '022' : '002'}`,
     '[ -z "$link" ] || mkdir -p "$link"',
     '',
@@ -260,7 +262,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     'publish() {',
     '  tmp=$(mktemp "$(dirname -- "$2")/.new.XXXXXXXX") || return 1',
     '  cp -- "$1" "$tmp" && chmod 644 "$tmp" || return 1',
-    '  ln -- "$tmp" "$2" 2>/dev/null || [ -e "$2" ] || mv -n -- "$tmp" "$2"',
+    '  ln -T -- "$tmp" "$2" 2>/dev/null || [ -e "$2" ] || mv -n -T -- "$tmp" "$2"',
     '  rm -f -- "$tmp"',
     '  tmp=',
     '  [ -f "$2" ] && [ ! -L "$2" ]',
@@ -285,15 +287,19 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '# A shared protein is searched in the run folder, then published whole.',
     'dest="$out"',
     'if [ "$out" != "$link" ]; then',
-    '  mkdir -p "$out/.locks"',
-    '  if ! exec 9>>"$out/.locks/$name.lock"; then',
-    '    echo "Your account cannot write to the shared library, so nothing was done." > "logs/$i.log"',
-    '    now=$(date +%s)',
-    '    note 0 1 failed "$now" "$now"',
-    '    exit 1',
-    '  fi',
-    '  flock 9',
-    '  have && skipped',
+    // The service opens nothing in a folder that others write, lock files
+    // included: at worst a protein is then searched twice and kept once.
+    ...(service ? [] : [
+      '  mkdir -p "$out/.locks"',
+      '  if ! exec 9>>"$out/.locks/$name.lock"; then',
+      '    echo "Your account cannot write to the shared library, so nothing was done." > "logs/$i.log"',
+      '    now=$(date +%s)',
+      '    note 0 1 failed "$now" "$now"',
+      '    exit 1',
+      '  fi',
+      '  flock 9',
+      '  have && skipped'
+    ]),
     '  dest="$PWD/work/$i"',
     '  rm -rf -- "$dest"',
     '  mkdir -p "$dest"',
@@ -305,6 +311,10 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     `"\${run[@]}" create_individual_features.py ${featuresArgs(settings, { redo }).join(' ')} > "logs/$i.log" 2>&1`,
     'code=$?',
     'end=$(date +%s)',
+    'if [ "$code" -eq 0 ] && [ "$dest" != "$out" ] && ! mine "$out"; then',
+    '  echo "The shared folder is no longer the one the search started with, so nothing was put there." >> "logs/$i.log"',
+    '  code=1',
+    'fi',
     'if [ "$code" -eq 0 ] && [ "$dest" != "$out" ]; then',
     '  made=',
     '  for ext in json.xz json; do',
@@ -317,7 +327,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '  if [ -z "$made" ]; then',
     '    echo "The search ended but no feature file could be put into the shared library." >> "logs/$i.log"',
     '    code=1',
-    '  elif [ -s "index/$i.json" ] && [ -d "$out/index" ] && [ ! -L "$out/index" ]; then',
+    '  elif [ -s "index/$i.json" ] && mine "$out/index"; then',
     '    sha=$(sed -n -e "$i p" msa_sha.txt)',
     '    sed -e "s/@FILE@/$made/" "index/$i.json" > "$dest/index.json"',
     '    [ -e "$out/index/$sha.json" ] || publish "$dest/index.json" "$out/index/$sha.json" || true',
@@ -340,10 +350,12 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
 const MAIL_ADDRESS = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+$/;
 
 // What a shared set's index/ holds for one protein, under the SHA-256 of its
-// sequence, so features can be found by sequence whoever made them. The job
-// fills in the file's name.
+// upper-case sequence, so features can be found by sequence whoever made them
+// (the same layout as the ABCFold module's sets). The job fills in the file's
+// name.
 function indexRecord(sequence) {
-  return { sha256: crypto.createHash('sha256').update(sequence).digest('hex'), length: sequence.length, sequence, file: '@FILE@' };
+  const upper = sequence.toUpperCase();
+  return { sha256: crypto.createHash('sha256').update(upper).digest('hex'), length: upper.length, sequence: upper, file: '@FILE@', templates: true, search: 'database' };
 }
 
 // slug: a single dash-separated token (sbatch splits directive values on
@@ -378,6 +390,14 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
     '',
     `umask ${service ? '022' : '002'}`,
     'mkdir -p logs',
+    ...(service ? [
+      '# The precompute service builds only into folders the module itself made.',
+      'for set in $(cat sets.txt); do',
+      '  for dir in "$set" "$set/index" "$set/.locks"; do',
+      '    if [ -L "$dir" ] || [ ! -d "$dir" ] || [ ! -O "$dir" ]; then echo "Stopped before searching: a shared folder is not the one the module made." >&2; exit 4; fi',
+      '  done',
+      'done'
+    ] : []),
     '# Record the software and databases this job really runs with, and check',
     '# them against the shared feature sets it builds into (stops on a mismatch).',
     `python capture_env.py environment.json ${shellQuote(settings.data_dir)} ${shellQuote(settings.pdb_seqres_path || '-')} $(cat sets.txt)`,

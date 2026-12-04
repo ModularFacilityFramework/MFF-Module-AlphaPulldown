@@ -5,7 +5,7 @@ import own from '../../styles/LibraryTab.module.css';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { count, formatBytes } from '../../utils/libraryFormat';
 import { formatDateTime } from '../../utils/dates';
-import { duration } from '../../utils/featureRuns';
+import { duration, jobsLine, proteinsLine } from '../../utils/featureRuns';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 
@@ -84,12 +84,13 @@ function Proteins({ proteins, attempts }) {
 function FeatureDetail({ run, onDownload }) {
   const c = run.counts;
   const s = run.stats;
+  const progress = [proteinsLine(run), jobsLine(run)].filter(Boolean).join(' · ');
   return (
     <div data-run>
       <p>
         <strong>{`${c.total ? Math.floor((100 * c.done) / c.total) : 0}%`}</strong>
-        {` — ${count(c.done)} done, ${count(c.running)} running, ${count(c.failed)} failed, ${count(c.left)} left, of ${count(c.total)}${run.sample ? ' (timing test)' : run.scope === 'reviewed' ? ' reviewed proteins' : ' proteins'}. `}
-        {`Jobs: ${count(run.jobs.running)} running, ${count(run.jobs.queued)} queued${run.jobs.waiting ? `, ${count(run.jobs.waiting)} still to send` : ''}.`}
+        {` of ${count(c.total)}${run.sample ? ' proteins (timing test)' : run.scope === 'reviewed' ? ' reviewed proteins' : ' proteins'} done. `}
+        {progress}
       </p>
       <progress className={own.progress} max={c.total || 1} value={c.done} />
       {run.problem && <div className={shared.warningBanner}>{run.problem}</div>}

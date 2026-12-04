@@ -70,6 +70,20 @@ fingerprint = hashlib.sha256(json.dumps({
     'databases': sorted((d['name'], d['bytes']) for d in databases if d['bytes'] is not None),
 }, sort_keys=True).encode()).hexdigest()
 
+# The fingerprint of the searched databases that the modules sharing features/
+# agree on: compact JSON of the search, the AlphaFold 3 version and the name
+# and size of every database file, templates' sequence files included.
+def searched_files(folder):
+    base = glob.escape(folder)
+    patterns = [os.path.join(base, pattern) for pattern in USED]
+    for where in (base, os.path.join(base, 'pdb_seqres')):
+        patterns += [os.path.join(where, 'pdb_seqres*.txt'), os.path.join(where, 'pdb_seqres*.fasta')]
+    return sorted([os.path.basename(path), os.stat(path).st_size] for pattern in patterns for path in glob.glob(pattern) if os.path.isfile(path))
+
+msa_fingerprint = hashlib.sha256(json.dumps(
+    {'search': 'database', 'alphafold3': software['alphafold3'], 'databases': searched_files(data_dir)},
+    separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
+
 env = {
     'schema': 1,
     'capturedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
@@ -77,6 +91,7 @@ env = {
     'software': software,
     'databases': databases,
     'fingerprint': fingerprint,
+    'msaFingerprint': msa_fingerprint,
 }
 with open(out_path, 'w') as handle:
     json.dump(env, handle, indent=2)
@@ -248,7 +263,8 @@ function cleanEnvironment(raw) {
     host: text(raw.host, 100),
     software: Object.fromEntries(['alphapulldown', 'alphafold3', 'alphafold', 'jax', 'python'].map(name => [name, text(software[name], 50)])),
     databases,
-    fingerprint: text(raw.fingerprint, 64)
+    fingerprint: text(raw.fingerprint, 64),
+    ...(text(raw.msaFingerprint, 64) ? { msaFingerprint: text(raw.msaFingerprint, 64) } : {})
   };
 }
 

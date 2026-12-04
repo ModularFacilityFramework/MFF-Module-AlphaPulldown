@@ -52,7 +52,7 @@ module.exports = function buildRouter(coreApi) {
     return list.map(e => ({ accession: e.accession, length: e.length || e.sequence.length, sequence: e.sequence, reviewed: !!e.reviewed }));
   }
 
-  const setKeyFor = (config, proteome, settings) => library.setKeyOf(config, proteome, settings, { service: true });
+  const setKeyFor = (config, proteome, settings) => library.setKeyOf(config, proteome, settings);
 
   // The template date a set was made with; '' when the set is not known.
   async function dateOfSet(key) {
@@ -98,7 +98,7 @@ module.exports = function buildRouter(coreApi) {
       sample: run.sample_size,
       state,
       counts,
-      jobs: { total: jobs.length, waiting: jobs.filter(j => j.state === 'WAITING').length, running: jobs.filter(j => j.state === 'RUNNING').length, queued: jobs.filter(j => j.state === 'PENDING').length },
+      jobs: runPlan.jobCounts(jobs),
       problem: troubled.length ? troubled[troubled.length - 1].message : (statusError || ''),
       updatedAt: run.updated_at
     };
@@ -106,7 +106,7 @@ module.exports = function buildRouter(coreApi) {
     const remaining = proteins.filter(p => !done.has(p.name)).map(p => p.length);
     const cpus = new Map(jobs.map(j => [Number(j.id), j.cpus]));
     const size = await runs.sizeOf(config.libraryDir, run.set_key, proteins.filter(p => done.has(p.name)).map(p => p.name));
-    return { run, jobs, results, summary, failed, stats: { ...runPlan.stats(results, cpus, remaining, counts.running || summary.jobs.running || 1), bytes: size.bytes } };
+    return { run, jobs, results, summary, failed, stats: { ...runPlan.stats(results, cpus, remaining, summary.jobs.running || counts.running || 1), bytes: size.bytes } };
   }
 
   async function findRun(id) {

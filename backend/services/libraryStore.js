@@ -18,14 +18,15 @@ const { cleanEnvironment } = require('./provenance');
 
 const MAX_CACHED_INDEXES = 2;
 const FEATURE_FILE = /_af3_input\.json(\.xz)?$/;
-// A set of the precompute service is written by the backend's account only (its
-// jobs run as that account). The other sets are added to by users' jobs: in
-// their sticky folders an account can add files but not rename or remove
-// another's; their lock folders are not sticky, since every job opens the same
-// lock files. Everything else only the backend writes.
+// features/ and its sets are one data store that users' jobs, the precompute
+// service and the other modules all add to: in these sticky folders an account
+// can add files but not rename or remove another's. Lock folders are not
+// sticky, since every job opens the same lock files. Everything else, the
+// precompute service's job folders included, only the backend writes.
 const GROUP_WRITABLE = 0o2775;
 const ADD_ONLY = 0o3775;
 const OWNER_WRITABLE = 0o2755;
+const RUNS_DIRNAME = 'precompute-runs';
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_PROTEOME_BYTES = 500 * 1024 * 1024;
 
@@ -43,15 +44,16 @@ proteomes/<Genus_species>_<strain>_<UPID>/<UniProt release>/
     uniprot_annotation.tsv.gz UniProt's annotation of the entries
     annotation.json           source, date and checksum of those three files,
                               fetched when the Candidates tab first needs them
+precompute-runs/<run>/           the job folders of the precompute service
 features/<feature set>/
-    runs/                        the job folders of the precompute service
     set.json                     the build configuration, software and databases
     environment.json             what the first job found (copied into set.json)
     <name>_af3_input.json.xz     AlphaPulldown input features, one per protein
     index/<sha256>.json          {sha256, length, sequence, file} of a protein,
                                  named by the SHA-256 of its sequence
-A feature file appears whole and is never replaced (written under a hidden
-.new.* name, then linked into place).
+A feature file appears whole and is never replaced or removed (written under a
+hidden .new.* name, then linked into place). Treat what is in features/ as data
+written by others.
 
 Folders are immutable: a newer UniProt release or a new software/database
 configuration is a new folder, never an edit. A release downloaded with
@@ -64,9 +66,10 @@ proteomes/<UPID>/<release>/<all|reviewed>/proteome.fasta are still read.)
 async function ensureLayout(libraryDir) {
   if (!paths.isValidLibraryDir(libraryDir)) throw new Error('The library folder must be an absolute path of plain characters.');
   await fs.mkdir(libraryDir, { recursive: true });
-  const folders = [[libraryDir, OWNER_WRITABLE], [path.join(libraryDir, 'proteomes'), OWNER_WRITABLE], [path.join(libraryDir, 'features'), OWNER_WRITABLE]];
+  const folders = [[libraryDir, OWNER_WRITABLE], [path.join(libraryDir, 'proteomes'), OWNER_WRITABLE], [path.join(libraryDir, 'features'), ADD_ONLY]];
   for (const [dir, mode] of folders) {
     await files.mkdir(libraryDir, dir);
+    // (fails, harmlessly, for a folder another account owns)
     await files.chmodDir(libraryDir, dir, mode).catch(() => {});
   }
   const probe = path.join(libraryDir, `.write-test-${crypto.randomBytes(8).toString('hex')}`);
@@ -152,9 +155,6 @@ async function removeProteome(libraryDir, version) {
   }
 }
 
-// Creates the folder of one feature set and its set.json (the immutable part:
-// which proteome version and which build configuration). The software and
-// database record is added by the first job that builds into the set.
 // Makes a folder the backend's alone to write, and says so when it cannot: the
 // precompute service's jobs are refused from anything another account could
 // write.
@@ -169,25 +169,55 @@ async function keepToBackend(libraryDir, dir) {
   }
 }
 
-// service: the set the precompute service fills (see libraryPaths.configHash).
+// The precompute service writes only into a set folder the module itself made:
+// a real folder (not a link) of the backend's account.
+async function mustBeOurs(dir) {
+  const info = await fs.lstat(dir);
+  if (!info.isDirectory() || info.uid !== process.getuid()) {
+    throw httpError(409, `The shared folder of this feature set (${path.basename(dir)}) was not made by MFF, so the precompute service will not write into it. Tell whoever runs the server.`);
+  }
+}
+
+// An empty file every account of the group can lock, made once and never
+// through a link.
+async function lockFile(file) {
+  let handle;
+  try {
+    handle = await fs.open(file, 'wx', 0o664);
+  } catch (err) {
+    // there already, or in a folder another account made
+    if (['EEXIST', 'EACCES', 'EPERM'].includes(err.code)) return;
+    throw err;
+  }
+  try {
+    await handle.chmod(0o664);
+  } finally {
+    await handle.close();
+  }
+}
+
+// Creates the folder of one feature set and its set.json (the immutable part:
+// which proteome version and which build configuration). The software and
+// database record is added by the first job that builds into the set.
+// service: the precompute service is going to build into it.
 async function ensureFeatureSet(libraryDir, key, description, { service = false } = {}) {
   const dir = paths.featureSetDir(libraryDir, key);
   const locks = path.join(dir, paths.LOCKS_DIRNAME);
   const index = path.join(dir, 'index');
+  await files.mkdir(libraryDir, locks);
+  await files.mkdir(libraryDir, index);
+  // (fails, harmlessly, for a folder another account made)
+  await files.chmodDir(libraryDir, path.join(libraryDir, 'features'), ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
+  await files.chmodDir(libraryDir, index, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
+  await files.chmodDir(libraryDir, dir, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
+  await files.chmodDir(libraryDir, locks, GROUP_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
   if (service) {
-    const chain = [libraryDir, path.join(libraryDir, 'features'), dir, locks, index, path.join(dir, 'runs')];
-    for (const folder of chain) await keepToBackend(libraryDir, folder);
-  } else {
-    await files.mkdir(libraryDir, locks);
-    await files.mkdir(libraryDir, index);
-    // (fails, harmlessly, for a folder another account made)
-    await files.chmodDir(libraryDir, index, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
-    await files.chmodDir(libraryDir, dir, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
-    await files.chmodDir(libraryDir, locks, GROUP_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
+    for (const folder of [dir, index, locks]) await mustBeOurs(folder);
   }
+  await lockFile(path.join(locks, 'set.lock'));
   const file = path.join(dir, paths.SET_FILE);
   const body = { schema: 1, key, ...description, createdAt: new Date().toISOString(), environment: null };
-  await fs.writeFile(file, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: service ? 0o644 : 0o664 }).catch(err => {
+  await fs.writeFile(file, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: 0o644 }).catch(err => {
     if (err.code !== 'EEXIST') throw err;
   });
   return dir;
@@ -225,12 +255,10 @@ async function countFeatures(libraryDir, key) {
   }
 }
 
-async function removeFeatureSet(libraryDir, key) {
-  await files.remove(libraryDir, paths.featureSetDir(libraryDir, key), { recursive: true, force: true });
-}
-
 module.exports = {
   OWNER_WRITABLE,
+  RUNS_DIRNAME,
+  keepToBackend,
   ensureLayout,
   readJson,
   findProteomeFolder,
@@ -240,6 +268,5 @@ module.exports = {
   removeProteome,
   ensureFeatureSet,
   readFeatureSet,
-  countFeatures,
-  removeFeatureSet
+  countFeatures
 };

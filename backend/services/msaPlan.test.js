@@ -290,7 +290,7 @@ test('library proteins are built once into the shared folder and linked into the
     assert.strictEqual(fs.statSync(made).nlink, 1);
     const { sha256 } = plan.indexRecord('M'.repeat(10));
     const index = JSON.parse(fs.readFileSync(path.join(shared, 'index', `${sha256}.json`), 'utf8'));
-    assert.deepStrictEqual(index, { sha256, length: 10, sequence: 'M'.repeat(10), file: 'LIB1_af3_input.json.xz' });
+    assert.deepStrictEqual(index, { sha256, length: 10, sequence: 'M'.repeat(10), file: 'LIB1_af3_input.json.xz', templates: true, search: 'database' });
     const hidden = [shared, path.join(shared, 'index')].flatMap(d => fs.readdirSync(d)).filter(n => n.startsWith('.new.'));
     assert.deepStrictEqual(hidden, []);
 

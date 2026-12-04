@@ -94,10 +94,11 @@ Every UniProt proteome used here lives **once**, in one folder shared by all MFF
   README.txt
   proteomes/<Genus_species>_<strain>_<UPID>/<UniProt release>/
       proteome_all.fasta  proteome_reviewed.fasta (when there are reviewed entries)  metadata.json
+  precompute-runs/run-<id>-batch-<job>/   job folders of the precompute service
   features/<UPID>_<release>_<subset>_<tag>_<config hash>/set.json, <name>_af3_input.json.xz, .locks/
 ```
 
-**Permissions.** The backend alone writes at the top of the library and in `proteomes/`; jobs write in `features/` (group-writable), so the account a job runs as needs to be in the library's group. The backend reads and changes only what is really inside the folder it belongs to (library or workspace): it does not follow links that lead out of it.
+**Permissions.** The backend alone writes at the top of the library, in `proteomes/` and in `precompute-runs/`; jobs write in `features/` (group-writable, sticky), so the account a job runs as needs to be in the library's group. The backend reads and changes only what is really inside the folder it belongs to (library or workspace): it does not follow links that lead out of it.
 
 Example: `proteomes/Escherichia_coli_K12_UP000000625/2026_04/`. Names are ASCII with spaces and symbols turned into `_`. A proteome downloaded with isoforms is its own release folder, `2026_04_isoforms` (release label `2026_04i`). Proteomes stored in the earlier layout (`proteomes/<UPID>/<release>/<all|reviewed>/proteome.fasta`) are still read, so the Bait tab's proteome check and existing projects keep working; they have no ID-card data.
 
@@ -118,13 +119,15 @@ Example: `proteomes/Escherichia_coli_K12_UP000000625/2026_04/`. Names are ASCII 
 
 A facility service, started from the Library tab per downloaded proteome (`routes/featureRunRoutes.js`, `services/featureRunPlan.js`, `services/featureRuns.js`, `services/serviceSettings.js`; tables `alphapulldown_feature_*`). Stop, resume, log, statistics and estimates. Page Access key `precompute`: staff and the roles granted it may start, stop and resume any run; the run records who did.
 
-- Jobs are the Slurm module's `precompute` kind (slurm 0.1.67 or later): they run as the facility's service account, from `<library>/features/<set>/runs/run-<id>-batch-<job>/`. The Slurm module needs the library folder in its own setting. Only the module's route decides who may start one.
+- Jobs are the Slurm module's `precompute` kind (slurm 0.1.68 or later): they run as the facility's service account, from `<library>/precompute-runs/run-<id>-batch-<job>/`. The Slurm module needs the library folder in its own setting. Only the module's route decides who may start one.
 - Job settings are site-wide, saved by developers and administrators in Setup (partition, default `cpu`; CPUs; memory; wall time; environment), never anyone's own Setup.
 - Template cut-off date: today, or the date of the features that proteome already has; editable before starting. Resume uses the run's date.
 - A start the cluster turns down answers with its reason and leaves no run behind.
-- The service's sets have their own names and are written by the backend's account only (folders and files without group or other write), as the Slurm module requires.
+- The job folders are written by the backend's account only. The features go into the same sets as everyone else's. The job builds each protein in its own folder, publishes it whole, loads nothing from `features/`, and only builds into a set folder the module made.
+- Runs started by an earlier version are still followed in the folders they were sent from.
+- The progress line counts proteins (done, in progress, waiting or left, failed) and the run's Slurm jobs; a running job counts as one protein in progress also while it is starting up.
 
-Shared sets: a feature file is built in the job folder, then published whole under its final name and never replaced; `index/<sha256 of sequence>.json` finds it by sequence; the first job's software and database record is `environment.json`, copied into `set.json` by the backend.
+Shared sets: `features/` is one data store for this module and the ABCFold module. A feature file is built in the job folder, then published whole under its final name and never replaced or removed (removing a proteome release keeps its sets); `index/<sha256 of the upper-case sequence>.json` finds it by sequence; the first job's software and database record is `environment.json`, copied into `set.json` by the backend. It holds `msaFingerprint`, the searched-databases fingerprint both modules compute alike. This module does not yet read the ABCFold module's sets.
 
 ## Candidates tab
 

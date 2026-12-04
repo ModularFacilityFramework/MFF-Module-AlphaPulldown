@@ -75,19 +75,20 @@ async function findProteome(conn, id) {
 }
 
 // The name of the feature set of one proteome version built with `settings`.
-function setKeyOf(config, proteome, settings, { service = false } = {}) {
+function setKeyOf(config, proteome, settings) {
   return paths.featureSetKey({
     ...versionOf(proteome), tag: config.featureSetTag, format: paths.FEATURE_FORMAT,
-    maxTemplateDate: settings.max_template_date, dataDir: settings.data_dir, envName: settings.env_name, service
+    maxTemplateDate: settings.max_template_date, dataDir: settings.data_dir, envName: settings.env_name
   });
 }
 
 // The feature set of one proteome version under one build configuration,
 // created (row and folder) when it does not exist yet. settings: the values it
-// is built with. service: the precompute service's own set. Returns { row, dir }.
+// is built with. service: the precompute service is going to build into it, so
+// the folder must be one the module made. Returns { row, dir }.
 async function ensureSet(conn, config, proteome, settings, userId, { service = false } = {}) {
   const build = { format: paths.FEATURE_FORMAT, maxTemplateDate: settings.max_template_date, dataDir: settings.data_dir };
-  const key = setKeyOf(config, proteome, settings, { service });
+  const key = setKeyOf(config, proteome, settings);
   const dir = await store.ensureFeatureSet(config.libraryDir, key, {
     proteome: {
       upid: proteome.upid, organism: proteome.organism, taxId: proteome.tax_id, release: proteome.release_name,

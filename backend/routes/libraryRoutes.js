@@ -336,7 +336,8 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // DELETE /api/alphapulldown/library/proteomes/:id - staff. Removes the whole
-  // release (its all and reviewed files). A proteome that a project still
+  // release (its all and reviewed files); features computed from it stay, since
+  // a finished entry of the shared store is never removed. A proteome that a project still
   // points at is not removed: those projects' records (and their runs'
   // provenance) must stay true.
   router.delete('/library/proteomes/:id', auth, staff, withConn('Failed to remove the proteome', async (req, res, conn) => {
@@ -353,8 +354,6 @@ module.exports = function buildRouter(coreApi) {
       ids
     );
     if (Number(busy) > 0) throw httpError(409, 'Features of this proteome are being computed. Stop that run first.');
-    const sets = await conn.query(`SELECT set_key FROM alphapulldown_library_feature_sets WHERE proteome_id IN (${ids.map(() => '?').join(', ')})`, ids);
-    for (const set of sets) await store.removeFeatureSet(config.libraryDir, set.set_key);
     for (const r of rows) await store.removeProteome(config.libraryDir, library.versionOf(r));
     await conn.query(`DELETE FROM alphapulldown_library_feature_sets WHERE proteome_id IN (${ids.map(() => '?').join(', ')})`, ids);
     await conn.query(`DELETE FROM alphapulldown_library_proteomes WHERE id IN (${ids.map(() => '?').join(', ')})`, ids);
