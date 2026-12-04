@@ -2,6 +2,7 @@
 // themselves are Science's: they are listed, created and shared there and
 // picked with core's project picker; this module has no routes for them.
 const express = require('express');
+const { sendFailure } = require('../services/httpError');
 const { computeStats, describeComplexes, describeProteins } = require('../services/sequenceStats');
 const { estimateRun } = require('../services/speedEstimator');
 const { loadSamples } = require('../services/speedRecorder');
@@ -58,7 +59,7 @@ module.exports = function buildRouter(coreApi) {
       const project = await science.openOwnLink(coreApi, conn, req);
       res.json(await statsFor(conn, project, req.user.id));
     } catch (err) {
-      res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to compute project stats', message: err.message });
+      sendFailure(res, 'Failed to compute project stats', err);
     } finally {
       conn.release();
     }
@@ -87,7 +88,7 @@ module.exports = function buildRouter(coreApi) {
           .map(item => ({ kind: item.type, id: item.id, title: item.title, state: item.status, ownerName: name(item.ownerId), createdAt: item.createdAt }))
       });
     } catch (err) {
-      res.status(err.status || 500).json({ error: err.status ? err.message : 'Failed to list the runs', message: err.message });
+      sendFailure(res, 'Failed to list the runs', err);
     } finally {
       if (conn) conn.release();
     }

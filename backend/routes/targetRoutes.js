@@ -23,7 +23,7 @@ const workspaceFiles = require('../services/workspaceFiles');
 const science = require('../services/scienceProjects');
 const items = require('../services/projectItems');
 const genomePick = require('../services/genomePick');
-const { httpError } = require('../services/httpError');
+const { httpError, sendFailure } = require('../services/httpError');
 const { nameLookup } = require('../services/people');
 
 const TARGETS_DIRNAME = 'targets';
@@ -100,7 +100,7 @@ module.exports = function buildRouter(coreApi) {
       try {
         await fn(req, res);
       } catch (err) {
-        res.status(err.status || 500).json({ error: err.status ? err.message : failureMessage, message: err.message, details: err.details });
+        sendFailure(res, failureMessage, err);
       }
     };
   }
@@ -261,7 +261,7 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /api/alphapulldown/target/check - { genomeUpid, chains: [{ origin,
   // accession, sequence }] }: what saving would find, before anything is saved.
-  // A chain with no sequence yet gets null.
+  // A chain with no sequence yet, or one beyond the size limits, gets null.
   router.post('/target/check', auth, handle('Failed to check the chains', async (req, res) => {
     const body = req.body || {};
     const upid = String(body.genomeUpid || '');
@@ -289,7 +289,7 @@ module.exports = function buildRouter(coreApi) {
       }
       chains.push({ index: i, label: String(raw.label || `chain ${i + 1}`).slice(0, 100), origin, accession, sequence, uniprot: record });
     }
-    const ready = chains.filter(c => c.sequence && (c.origin !== 'uniprot' || c.uniprot));
+    const ready = rules.withinLimits(chains.filter(c => c.sequence && (c.origin !== 'uniprot' || c.uniprot)));
     const genome = { upid, organism: info.organism, taxId: info.taxId };
     const { results } = await db(conn => service.checkChains(conn, genome, ready));
     const checked = ready.map((c, i) => ({ ...c, validation: results[i] }));

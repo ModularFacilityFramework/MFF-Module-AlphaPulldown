@@ -1,23 +1,35 @@
-// Small helpers shared by the route files: a status-carrying error, a
-// handler wrapper that owns the database connection, and the two lookups
-// every project route starts with.
-const { httpError } = require('./httpError');
+// Small helpers shared by the route files: a status-carrying error, handler
+// wrappers with and without a database connection, and the two lookups every
+// project route starts with.
+const { httpError, sendFailure } = require('./httpError');
 const { openOwnLink } = require('./scienceProjects');
 
 function makeHelpers(coreApi) {
-  // Wraps a handler that needs a database connection: releases it, turns
-  // thrown httpError()s into their status and anything else into a 500.
-  function withConn(failureMessage, handler) {
+  // A connection for as long as `fn` needs one. Nothing slow that does not
+  // use it (UniProt, another service) belongs inside.
+  async function db(fn) {
+    const conn = await coreApi.pool.getConnection();
+    try {
+      return await fn(conn);
+    } finally {
+      conn.release();
+    }
+  }
+
+  // Wraps a handler: thrown httpError()s become their status, anything else a 500.
+  function handle(failureMessage, handler) {
     return async (req, res) => {
-      const conn = await coreApi.pool.getConnection();
       try {
-        await handler(req, res, conn);
+        await handler(req, res);
       } catch (err) {
-        res.status(err.status || 500).json({ error: err.status ? err.message : failureMessage, message: err.message });
-      } finally {
-        conn.release();
+        sendFailure(res, failureMessage, err);
       }
     };
+  }
+
+  // The same for a handler that uses one connection throughout.
+  function withConn(failureMessage, handler) {
+    return handle(failureMessage, (req, res) => db(conn => handler(req, res, conn)));
   }
 
   // :id is a Science project; returns the caller's link row in it (reading
@@ -32,7 +44,7 @@ function makeHelpers(coreApi) {
     return workspace;
   }
 
-  return { withConn, requireProject, requireWorkspace };
+  return { db, handle, withConn, requireProject, requireWorkspace };
 }
 
 module.exports = { httpError, makeHelpers };

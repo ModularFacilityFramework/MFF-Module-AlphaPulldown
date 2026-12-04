@@ -4,6 +4,7 @@
 // req.user.id. Everything this module needs from core comes through coreApi
 // (see docs/MFF-Core_module-core-api.md).
 const express = require('express');
+const { sendFailure } = require('../services/httpError');
 const path = require('path');
 const { rolesForMode } = require('../services/sequenceStats');
 const { projectDir } = require('../services/projectPaths');
@@ -79,7 +80,7 @@ module.exports = function buildRouter(coreApi) {
       try {
         await handler(req, res, conn);
       } catch (err) {
-        res.status(err.status || 500).json({ error: err.status ? err.message : failureMessage, message: err.message });
+        sendFailure(res, failureMessage, err);
       } finally {
         conn.release();
       }
@@ -92,7 +93,7 @@ module.exports = function buildRouter(coreApi) {
       try {
         await handler(req, res);
       } catch (err) {
-        res.status(err.status || 500).json({ error: err.status ? err.message : failureMessage, message: err.message });
+        sendFailure(res, failureMessage, err);
       }
     };
   }

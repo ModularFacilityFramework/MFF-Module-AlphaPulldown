@@ -8,6 +8,9 @@
 // protein name and nothing else (see formatFasta).
 
 const NAME_MAX = 100;
+// Typed text is cut to these before any pattern is run over it.
+const RAW_NAME_MAX = 1000;
+const HEADER_MAX = 2000;
 const MIN_LENGTH = 10;
 const MAX_LENGTH = 20000;
 const WRAP = 60;
@@ -20,6 +23,7 @@ const UNIPROT_HEADER = /^(?:sp|tr)\|([^|\s]+)\|\S*\s*(.*)$/;
 // characters that are safe in a file name and a list file.
 function sanitizeName(raw) {
   return String(raw || '')
+    .slice(0, RAW_NAME_MAX)
     .replace(/[^A-Za-z0-9_.-]/g, '_')
     .replace(/_+/g, '_')
     .replace(/^[_.-]+|[_.-]+$/g, '')
@@ -52,7 +56,8 @@ function parseFasta(text) {
 // UniProt headers (sp|P0A7Z4|RPOA_ECOLI Protein name OS=... OX=...) become
 // the accession plus the protein name; any other header becomes its first
 // word plus the rest as description.
-function describeHeader(header) {
+function describeHeader(fullHeader) {
+  const header = fullHeader.slice(0, HEADER_MAX);
   const uniprot = UNIPROT_HEADER.exec(header);
   if (uniprot) {
     return { name: sanitizeName(uniprot[1]), description: uniprot[2].replace(/\s+OS=.*$/, '').trim() };

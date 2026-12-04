@@ -79,7 +79,7 @@ async function findProteome(conn, id) {
 // settings: the caller's Setup values. Returns { row, dir }.
 async function ensureSet(conn, config, proteome, settings, userId) {
   const build = { format: paths.FEATURE_FORMAT, maxTemplateDate: settings.max_template_date, dataDir: settings.data_dir };
-  const key = paths.featureSetKey({ ...versionOf(proteome), tag: config.featureSetTag, ...build });
+  const key = paths.featureSetKey({ ...versionOf(proteome), tag: config.featureSetTag, ...build, envName: settings.env_name });
   const dir = await store.ensureFeatureSet(config.libraryDir, key, {
     proteome: {
       upid: proteome.upid, organism: proteome.organism, taxId: proteome.tax_id, release: proteome.release_name,

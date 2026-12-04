@@ -6,6 +6,7 @@
 // docs/MFF-Core_module-core-api.md); staff means the same roles as the
 // Page Access tab.
 const express = require('express');
+const { sendFailure } = require('../services/httpError');
 const { loadSamples, STAGES, OUTCOMES } = require('../services/speedRecorder');
 const { ADMIN_ROLES } = require('../services/adminRoles');
 const { ACTIVITY_DAYS, summariseSamples, describeLabels, lastDays } = require('../services/speedSummary');
@@ -60,7 +61,7 @@ module.exports = function buildRouter(coreApi) {
         activity: lastDays(activityRows.map(r => ({ day: r.day, stage: r.stage, n: Number(r.n) })), today)
       });
     } catch (err) {
-      res.status(500).json({ error: 'Failed to read the speed statistics', message: err.message });
+      sendFailure(res, 'Failed to read the speed statistics', err);
     } finally {
       conn.release();
     }

@@ -2,6 +2,7 @@
 // register() in ../index.js and down to here) - never via a relative require
 // into an mff-core checkout. See docs/MFF-Core_module-core-api.md for the full contract.
 const express = require('express');
+const { sendFailure } = require('../services/httpError');
 const { getRequestContext } = require('../services/requestContext');
 const siteConfig = require('../services/siteConfig');
 
@@ -92,7 +93,7 @@ function buildRouter(coreApi) {
     try {
       res.json(await buildResponse(req, await loadSettings(conn, req.user.id)));
     } catch (err) {
-      res.status(500).json({ error: 'Failed to fetch settings', message: err.message });
+      sendFailure(res, 'Failed to fetch settings', err);
     } finally {
       conn.release();
     }
@@ -115,7 +116,7 @@ function buildRouter(coreApi) {
       );
       res.json(await buildResponse(req, await loadSettings(conn, req.user.id)));
     } catch (err) {
-      res.status(500).json({ error: 'Failed to save settings', message: err.message });
+      sendFailure(res, 'Failed to save settings', err);
     } finally {
       conn.release();
     }

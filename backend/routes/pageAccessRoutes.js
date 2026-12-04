@@ -4,6 +4,7 @@
 // non-staff roles. Everything this module needs from core comes through
 // coreApi - see docs/MFF-Core_module-core-api.md for the full contract.
 const express = require('express');
+const { sendFailure } = require('../services/httpError');
 const { ADMIN_ROLES } = require('../services/adminRoles');
 
 const KNOWN_PAGES = [
@@ -37,7 +38,7 @@ module.exports = function buildRouter(coreApi) {
       }
       res.json({ pages: KNOWN_PAGES, roles, access });
     } catch (err) {
-      res.status(500).json({ error: 'Failed to fetch page access', message: err.message });
+      sendFailure(res, 'Failed to fetch page access', err);
     } finally {
       conn.release();
     }
@@ -76,7 +77,7 @@ module.exports = function buildRouter(coreApi) {
       res.json({ success: true });
     } catch (err) {
       await conn.rollback();
-      res.status(500).json({ error: 'Failed to update page access', message: err.message });
+      sendFailure(res, 'Failed to update page access', err);
     } finally {
       conn.release();
     }

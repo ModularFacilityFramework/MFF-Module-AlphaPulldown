@@ -29,11 +29,22 @@ const SOURCE = 'UniProt REST API (rest.uniprot.org): proteomes/{UPID}, uniprotkb
 const CITATION = 'The UniProt Consortium. UniProt: the Universal Protein Knowledgebase in 2025. Nucleic Acids Research 53(D1), D609-D617 (2025).';
 const PERSIST_EVERY_MS = 1000;
 const FINISHED = ['done', 'error', 'interrupted'];
+// Each download takes disk, memory and UniProt's bandwidth.
+const LIMITS = { running: 8, runningPerUser: 3, perUserPerDay: 40 };
 
 const live = new Map(); // `${upid}:${variant}` -> state of the running download
 const finishing = new Map(); // download id -> promise of its final state
+const owners = new Map(); // the key of a running download -> who started it
 
 const variantOf = isoforms => (isoforms ? 'isoforms' : 'canonical');
+
+// What a failed download says to everyone who sees the list: no server paths
+// or database statements.
+function failureWords(err) {
+  if (err.sql || err.sqlState) return 'The database did not take the record.';
+  if (err.syscall || err.path) return `The library folder could not be read or written${err.code ? ` (${err.code})` : ''}.`;
+  return err.message;
+}
 
 function describeRow(row) {
   return {
@@ -250,6 +261,10 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
   async function start({ upid, isoforms = false, userId }) {
     const key = `${upid}:${variantOf(isoforms)}`;
     if (live.has(key)) throw httpError(409, 'This download is already running.');
+    if (live.size >= LIMITS.running) throw httpError(429, `${LIMITS.running} downloads are already running, which is the most at one time. Try again when one has finished.`);
+    if (userId && [...owners.values()].filter(id => id === userId).length >= LIMITS.runningPerUser) {
+      throw httpError(429, `You already have ${LIMITS.runningPerUser} downloads running, which is the most at one time. Try again when one has finished.`);
+    }
     const s = {
       state: 'downloading', phase: 'starting', bytes: 0, estimatedBytes: 0, entries: 0, expectedEntries: 0,
       release: '', message: '', alreadyHeld: false, organism: ''
@@ -257,14 +272,26 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
     let id = null;
     s.public = () => ({ id, upid, isoforms, ...s, public: undefined });
     live.set(key, s); // before any await: a second request must find this one
+    owners.set(key, userId || null);
+    const forget = () => { live.delete(key); owners.delete(key); };
     try {
+      if (userId) {
+        const found = await withConn(conn => conn.query(
+          'SELECT COUNT(*) AS n FROM alphapulldown_library_downloads WHERE started_by = ? AND started_at > NOW() - INTERVAL 1 DAY',
+          [userId]
+        ));
+        const recent = Array.isArray(found) ? found[0] : null;
+        if (recent && Number(recent.n) >= LIMITS.perUserPerDay) {
+          throw httpError(429, `You have started ${LIMITS.perUserPerDay} downloads in the last 24 hours, which is the most allowed. Try again later.`);
+        }
+      }
       const result = await withConn(conn => conn.query(
         'INSERT INTO alphapulldown_library_downloads (upid, variant, state, phase, started_by) VALUES (?, ?, ?, ?, ?)',
         [upid, variantOf(isoforms), 'downloading', 'starting', userId || null]
       ));
       id = Number(result.insertId);
     } catch (err) {
-      live.delete(key);
+      forget();
       throw err;
     }
     let lastSaved = 0;
@@ -273,11 +300,16 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
     }, PERSIST_EVERY_MS);
     const done = run(s, id, { upid, isoforms, userId })
       .then(() => { s.state = 'done'; s.phase = s.alreadyHeld ? 'already in the library' : 'done'; })
-      .catch(err => { s.state = 'error'; s.phase = 'failed'; s.message = err.message; })
+      .catch(err => {
+        s.state = 'error';
+        s.phase = 'failed';
+        s.message = failureWords(err);
+        console.error(`[alphapulldown] download of ${upid} failed: ${err.stack || err.message}`);
+      })
       .finally(async () => {
         clearInterval(ticker);
         await persist(id, s);
-        live.delete(key);
+        forget();
       })
       .then(() => s.public());
     finishing.set(id, done);
@@ -320,4 +352,4 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
   return { start, list, find, wait, markInterrupted };
 }
 
-module.exports = { createDownloads, splitReviewed, citationText, describeRow };
+module.exports = { createDownloads, splitReviewed, citationText, describeRow, failureWords, LIMITS };

@@ -21,6 +21,7 @@
 const crypto = require('crypto');
 const path = require('path');
 
+const DEFAULT_ENV_NAME = 'alphafold3_alphapulldown';
 const UPID = /^UP\d{9}$/;
 // UniProt release names look like 2025_03; a trailing i marks the isoform variant.
 const RELEASE = /^\d{4}_\d{2}i?$/;
@@ -109,19 +110,23 @@ function proteomeMetaFile(libraryDir, version) {
 // The shortest text that tells two build configurations apart: what changes
 // the features (the pipeline format, the template cut-off, the database
 // folder) - not who asked for them. 8 hex characters of its hash.
-function configHash({ format, maxTemplateDate, dataDir }) {
-  const text = JSON.stringify([format, maxTemplateDate, dataDir]);
+// The software environment counts when it is not the default one, so sets made
+// with the default keep their names.
+function configHash({ format, maxTemplateDate, dataDir, envName }) {
+  const parts = [format, maxTemplateDate, dataDir];
+  if (envName && envName !== DEFAULT_ENV_NAME) parts.push(envName);
+  const text = JSON.stringify(parts);
   return crypto.createHash('sha256').update(text).digest('hex').slice(0, 8);
 }
 
 // <UPID>_<release>_<subset>_<tag>_<config hash>: readable in a directory
 // listing, unique per proteome version and configuration.
-function featureSetKey({ upid, release, subset, tag, format, maxTemplateDate, dataDir }) {
+function featureSetKey({ upid, release, subset, tag, format, maxTemplateDate, dataDir, envName }) {
   assertPart(upid, UPID, 'proteome id');
   assertPart(release, RELEASE, 'UniProt release');
   if (!SUBSETS.includes(subset)) throw new Error('Invalid proteome subset');
   assertPart(tag, TAG, 'feature set tag');
-  return `${upid}_${release}_${subset}_${tag}_${configHash({ format, maxTemplateDate, dataDir })}`;
+  return `${upid}_${release}_${subset}_${tag}_${configHash({ format, maxTemplateDate, dataDir, envName })}`;
 }
 
 function featureSetDir(libraryDir, key) {
@@ -149,6 +154,7 @@ function isInside(base, candidate) {
 }
 
 module.exports = {
+  DEFAULT_ENV_NAME,
   UPID,
   RELEASE,
   SUBSETS,
