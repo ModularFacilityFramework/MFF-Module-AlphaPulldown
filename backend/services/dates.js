@@ -45,10 +45,18 @@ function formatDate(value) {
   return /^\d{4}-\d{2}-\d{2}/.test(String(value)) ? '' : String(value);
 }
 
+// dd/MM/yyyy HH:mm, '' for what is not a moment.
+function formatDateTime(value) {
+  if (value === null || value === undefined || value === '') return '';
+  if (core && typeof core.formatDateTime === 'function') return core.formatDateTime(value);
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : `${ownFormatDate(date)} ${two(date.getHours())}:${two(date.getMinutes())}`;
+}
+
 // Today's calendar day here, as ISO yyyy-mm-dd, for storage and the API.
 function today(now = new Date()) {
   if (core && typeof core.toIsoDate === 'function') return core.toIsoDate(now);
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
-module.exports = { setCoreDates, formatDate, today, fromUniprot };
+module.exports = { setCoreDates, formatDate, formatDateTime, today, fromUniprot };

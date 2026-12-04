@@ -22,6 +22,7 @@
 // timings.tsv - index, length, seconds, exit code, status - never a name, so
 // the file can feed the anonymised speed database as it stands.
 
+const crypto = require('crypto');
 const { formatFasta } = require('./fastaTools');
 const { CAPTURE_SCRIPT } = require('./provenance');
 
@@ -129,15 +130,25 @@ function featureNameOf(fileName) {
 
 // timings.tsv -> [{ index, length, seconds, exit, status }]. Lines that do
 // not parse are ignored; a protein listed twice (a retry) keeps its last line.
-function parseTimings(text) {
+// A job adds a 'running' line when it starts a protein; keepRunning keeps the
+// ones with no later line. Newer lines also say when, where and in which job.
+function parseTimings(text, { keepRunning = false } = {}) {
   const byIndex = new Map();
   String(text || '').split('\n').forEach(line => {
-    const [index, length, seconds, exit, status] = line.split('\t');
+    const [index, length, seconds, exit, status, start, end, node, job] = line.split('\t');
     const row = { index: Number(index), length: Number(length), seconds: Number(seconds), exit: Number(exit), status };
     const valid = Number.isInteger(row.index) && row.index >= 1 && Number.isInteger(row.length) && row.length >= 1
       && Number.isInteger(row.seconds) && row.seconds >= 0 && Number.isInteger(row.exit)
-      && ['ok', 'skipped', 'failed', 'oom'].includes(status);
-    if (valid) byIndex.set(row.index, row);
+      && ['ok', 'skipped', 'failed', 'oom', ...(keepRunning ? ['running'] : [])].includes(status);
+    if (!valid) return;
+    const whole = text2 => (/^\d{1,12}$/.test(text2 || '') ? Number(text2) : 0);
+    if (start !== undefined) {
+      Object.defineProperty(row, 'when', {
+        value: { start: whole(start), end: whole(end), node: /^[\w.-]{1,100}$/.test(node || '') ? node : '', jobId: whole(job) },
+        enumerable: false
+      });
+    }
+    byIndex.set(row.index, row);
   });
   return [...byIndex.values()].sort((a, b) => a.index - b.index);
 }
@@ -186,7 +197,7 @@ function featuresArgs(settings, { redo }) {
   const args = [
     '--data_pipeline=alphafold3',
     '--fasta_paths=msa_input.fasta',
-    '--output_dir="$out"',
+    '--output_dir="$dest"',
     `--data_dir=${shellQuote(settings.data_dir)}`,
     `--max_template_date=${settings.max_template_date}`,
     '--compress_features=True',
@@ -215,12 +226,19 @@ function buildRunOneScript(settings, { featuresDir, redo }) {
     'out=$(sed -n -e "$i p" msa_targets.txt)',
     `link=${shellQuote(featuresDir)}`,
     `redo=${redo ? 1 : 0}`,
+    // one protein may not run longer than the time limit of one protein
+    `limit=${parseSlurmTime(settings.msa_time) || 0}`,
+    'node=$(hostname -s 2>/dev/null || echo unknown)',
+    'job=${SLURM_JOB_ID:-0}',
+    // one line per event: index length seconds exit status start end node job
+    'note() { printf \'%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\' "$i" "$len" "$1" "$2" "$3" "$4" "$5" "$node" "$job" >> timings.tsv; }',
     // Shared files are group-writable so every user's job can add to the set.
     'umask 002',
-    'mkdir -p "$link"',
+    '[ -z "$link" ] || mkdir -p "$link"',
     '',
     'have() { [ -e "$out/${name}_af3_input.json.xz" ] || [ -e "$out/${name}_af3_input.json" ]; }',
     'link_features() {',
+    '  [ -z "$link" ] && return 0',
     '  [ "$out" = "$link" ] && return 0',
     '  for ext in json.xz json; do',
     '    [ -e "$out/${name}_af3_input.$ext" ] && ln -sfn "$out/${name}_af3_input.$ext" "$link/${name}_af3_input.$ext"',
@@ -229,8 +247,22 @@ function buildRunOneScript(settings, { featuresDir, redo }) {
     '}',
     'skipped() {',
     '  link_features',
-    '  printf \'%s\\t%s\\t0\\t0\\tskipped\\n\' "$i" "$len" >> timings.tsv',
+    '  now=$(date +%s)',
+    '  note 0 0 skipped "$now" "$now"',
     '  exit 0',
+    '}',
+    // A shared file appears whole or not at all, and one that is there is
+    // never replaced: written under a hidden name, then linked into place.
+    'tmp=',
+    'trap \'[ -z "$tmp" ] || rm -f -- "$tmp"\' EXIT',
+    'trap \'exit 143\' TERM INT HUP',
+    'publish() {',
+    '  tmp=$(mktemp "$(dirname -- "$2")/.new.XXXXXXXX") || return 1',
+    '  cp -- "$1" "$tmp" && chmod 644 "$tmp" || return 1',
+    '  ln -- "$tmp" "$2" 2>/dev/null || [ -e "$2" ] || mv -n -- "$tmp" "$2"',
+    '  rm -f -- "$tmp"',
+    '  tmp=',
+    '  [ -f "$2" ] && [ ! -L "$2" ]',
     '}',
     '',
     '# Others write into a shared set too: never through a link left there.',
@@ -238,7 +270,8 @@ function buildRunOneScript(settings, { featuresDir, redo }) {
     '  for path in "$out" "$out/.locks" "$out/.locks/$name.lock" "$out/${name}_af3_input.json.xz" "$out/${name}_af3_input.json"; do',
     '    if [ -L "$path" ]; then',
     '      echo "A link is where a shared file belongs, so nothing was done." > "logs/$i.log"',
-    '      printf \'%s\\t%s\\t0\\t1\\tfailed\\n\' "$i" "$len" >> timings.tsv',
+    '      now=$(date +%s)',
+    '      note 0 1 failed "$now" "$now"',
     '      exit 1',
     '    fi',
     '  done',
@@ -248,21 +281,52 @@ function buildRunOneScript(settings, { featuresDir, redo }) {
     'if [ "$out" != "$link" ] || [ "$redo" -eq 0 ]; then',
     '  have && skipped',
     'fi',
+    '# A shared protein is searched in the run folder, then published whole.',
+    'dest="$out"',
     'if [ "$out" != "$link" ]; then',
     '  mkdir -p "$out/.locks"',
-    '  exec 9>>"$out/.locks/$name.lock"',
+    '  if ! exec 9>>"$out/.locks/$name.lock"; then',
+    '    echo "Your account cannot write to the shared library, so nothing was done." > "logs/$i.log"',
+    '    now=$(date +%s)',
+    '    note 0 1 failed "$now" "$now"',
+    '    exit 1',
+    '  fi',
     '  flock 9',
     '  have && skipped',
+    '  dest="$PWD/work/$i"',
+    '  rm -rf -- "$dest"',
+    '  mkdir -p "$dest"',
     'fi',
     '',
     'start=$(date +%s)',
-    `create_individual_features.py ${featuresArgs(settings, { redo }).join(' ')} > "logs/$i.log" 2>&1`,
+    'note 0 0 running "$start" 0',
+    `if [ "$limit" -gt 0 ]; then run=(timeout "$limit"); else run=(); fi`,
+    `"\${run[@]}" create_individual_features.py ${featuresArgs(settings, { redo }).join(' ')} > "logs/$i.log" 2>&1`,
     'code=$?',
     'end=$(date +%s)',
+    'if [ "$code" -eq 0 ] && [ "$dest" != "$out" ]; then',
+    '  made=',
+    '  for ext in json.xz json; do',
+    '    file="${name}_af3_input.$ext"',
+    '    if [ -f "$dest/$file" ]; then',
+    '      publish "$dest/$file" "$out/$file" && made=$file',
+    '      break',
+    '    fi',
+    '  done',
+    '  if [ -z "$made" ]; then',
+    '    echo "The search ended but no feature file could be put into the shared library." >> "logs/$i.log"',
+    '    code=1',
+    '  elif [ -s "index/$i.json" ] && [ -d "$out/index" ] && [ ! -L "$out/index" ]; then',
+    '    sha=$(sed -n -e "$i p" msa_sha.txt)',
+    '    sed -e "s/@FILE@/$made/" "index/$i.json" > "$dest/index.json"',
+    '    [ -e "$out/index/$sha.json" ] || publish "$dest/index.json" "$out/index/$sha.json" || true',
+    '  fi',
+    '  [ "$code" -eq 0 ] && rm -rf -- "$dest"',
+    'fi',
     'status=ok',
     'if [ "$code" -eq 137 ]; then status=oom; elif [ "$code" -ne 0 ]; then status=failed; fi',
     '[ "$code" -eq 0 ] && link_features',
-    'printf \'%s\\t%s\\t%s\\t%s\\t%s\\n\' "$i" "$len" "$((end - start))" "$code" "$status" >> timings.tsv',
+    'note "$((end - start))" "$code" "$status" "$start" "$end"',
     '[ "$code" -eq 0 ]',
     ''
   ];
@@ -273,6 +337,13 @@ function buildRunOneScript(settings, { featuresDir, redo }) {
 // address from core. A line break in it would add a command to the script, so
 // anything but one plain address is left out (the job then sends no mail).
 const MAIL_ADDRESS = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+$/;
+
+// What a shared set's index/ holds for one protein, under the SHA-256 of its
+// sequence, so features can be found by sequence whoever made them. The job
+// fills in the file's name.
+function indexRecord(sequence) {
+  return { sha256: crypto.createHash('sha256').update(sequence).digest('hex'), length: sequence.length, sequence, file: '@FILE@' };
+}
 
 // slug: a single dash-separated token (sbatch splits directive values on
 // whitespace). count: how many proteins msa_input.fasta holds.
@@ -324,7 +395,12 @@ function buildSubmitScript({ slug, settings, email, resources, count }) {
 function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir, redo }) {
   const targets = proteins.map(p => p.outDir || featuresDir);
   const sets = [...new Set(targets.filter(t => t !== featuresDir))];
+  const records = proteins.map(p => (p.outDir && p.sequence ? indexRecord(p.sequence) : null));
+  const index = {};
+  records.forEach((record, i) => { if (record) index[`index/${i + 1}.json`] = `${JSON.stringify(record)}\n`; });
   return {
+    ...index,
+    'msa_sha.txt': records.map(r => `${r ? r.sha256 : '-'}\n`).join(''),
     'submit.sh': buildSubmitScript({ slug, settings, email, resources, count: proteins.length }),
     'run_one.sh': buildRunOneScript(settings, { featuresDir, redo }),
     'capture_env.py': CAPTURE_SCRIPT,
@@ -351,6 +427,7 @@ module.exports = {
   featureNameOf,
   activationLines,
   shellQuote,
+  indexRecord,
   buildRunOneScript,
   buildSubmitScript,
   buildRunFiles

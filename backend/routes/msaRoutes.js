@@ -249,6 +249,7 @@ module.exports = function buildRouter(coreApi) {
       const files = { ...buildFiles(info, email, `ap-msa-P${project.project_number}`), 'provenance.json': `${JSON.stringify(record, null, 2)}\n` };
       await conn.query('UPDATE alphapulldown_msa_runs SET provenance_json = ? WHERE id = ?', [JSON.stringify(record), runId]);
       await workspaceFiles.mkdir(info.workspace.path, path.join(dir, 'logs'));
+      await workspaceFiles.mkdir(info.workspace.path, path.join(dir, 'index'));
       await workspaceFiles.mkdir(info.workspace.path, info.featuresDir);
       for (const [name, content] of Object.entries(files)) {
         await workspaceFiles.writeFile(info.workspace.path, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644 });

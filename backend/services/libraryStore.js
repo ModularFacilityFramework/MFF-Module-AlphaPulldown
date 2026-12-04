@@ -13,11 +13,16 @@ const path = require('path');
 const { parseUniprotFasta } = require('./proteomeIndex');
 const paths = require('./libraryPaths');
 const files = require('./workspaceFiles');
+const { cleanEnvironment } = require('./provenance');
 
 const MAX_CACHED_INDEXES = 2;
 const FEATURE_FILE = /_af3_input\.json(\.xz)?$/;
-// Jobs add to the feature sets; everything else only the backend writes.
+// Jobs add to the feature sets, each under the user's own account; everything
+// else only the backend writes. In the sticky folders an account can add files
+// but not rename or remove another's. The lock folders are not sticky: every
+// job opens the same lock files.
 const GROUP_WRITABLE = 0o2775;
+const ADD_ONLY = 0o3775;
 const OWNER_WRITABLE = 0o2755;
 const MAX_JSON_BYTES = 4 * 1024 * 1024;
 const MAX_PROTEOME_BYTES = 500 * 1024 * 1024;
@@ -38,7 +43,13 @@ proteomes/<Genus_species>_<strain>_<UPID>/<UniProt release>/
                               fetched when the Candidates tab first needs them
 features/<feature set>/
     set.json                     the build configuration, software and databases
+    environment.json             what the first job found (copied into set.json)
     <name>_af3_input.json.xz     AlphaPulldown input features, one per protein
+    index/<sha256>.json          {sha256, length, sequence, file} of a protein,
+                                 named by the SHA-256 of its sequence
+A feature file appears whole and is never replaced (written under a hidden
+.new.* name, then linked into place). The accounts that submit jobs need group
+write access to features/.
 
 Folders are immutable: a newer UniProt release or a new software/database
 configuration is a new folder, never an edit. A release downloaded with
@@ -51,7 +62,7 @@ proteomes/<UPID>/<release>/<all|reviewed>/proteome.fasta are still read.)
 async function ensureLayout(libraryDir) {
   if (!paths.isValidLibraryDir(libraryDir)) throw new Error('The library folder must be an absolute path of plain characters.');
   await fs.mkdir(libraryDir, { recursive: true });
-  const folders = [[libraryDir, OWNER_WRITABLE], [path.join(libraryDir, 'proteomes'), OWNER_WRITABLE], [path.join(libraryDir, 'features'), GROUP_WRITABLE]];
+  const folders = [[libraryDir, OWNER_WRITABLE], [path.join(libraryDir, 'proteomes'), OWNER_WRITABLE], [path.join(libraryDir, 'features'), ADD_ONLY]];
   for (const [dir, mode] of folders) {
     await files.mkdir(libraryDir, dir);
     await files.chmodDir(libraryDir, dir, mode).catch(() => {});
@@ -146,8 +157,11 @@ async function ensureFeatureSet(libraryDir, key, description) {
   const dir = paths.featureSetDir(libraryDir, key);
   const locks = path.join(dir, paths.LOCKS_DIRNAME);
   await files.mkdir(libraryDir, locks);
+  const index = path.join(dir, 'index');
+  await files.mkdir(libraryDir, index);
   // (fails, harmlessly, for a folder another account made)
-  await files.chmodDir(libraryDir, dir, GROUP_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
+  await files.chmodDir(libraryDir, index, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
+  await files.chmodDir(libraryDir, dir, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
   await files.chmodDir(libraryDir, locks, GROUP_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
   const file = path.join(dir, paths.SET_FILE);
   const body = { schema: 1, key, ...description, createdAt: new Date().toISOString(), environment: null };
@@ -157,8 +171,26 @@ async function ensureFeatureSet(libraryDir, key, description) {
   return dir;
 }
 
+// set.json, with the environment the first job recorded beside it copied in
+// (other readers of the library look for it there).
 async function readFeatureSet(libraryDir, key) {
-  return readJson(libraryDir, path.join(paths.featureSetDir(libraryDir, key), paths.SET_FILE));
+  const dir = paths.featureSetDir(libraryDir, key);
+  const file = path.join(dir, paths.SET_FILE);
+  const record = await readJson(libraryDir, file);
+  if (!record || record.environment) return record;
+  let environment = null;
+  try {
+    environment = cleanEnvironment(await readJson(libraryDir, path.join(dir, 'environment.json')));
+  } catch (err) {
+    environment = null;
+  }
+  if (!environment) return record;
+  const merged = { ...record, environment };
+  const tmp = path.join(dir, `.new.${crypto.randomBytes(8).toString('hex')}`);
+  await fs.writeFile(tmp, `${JSON.stringify(merged, null, 2)}\n`, { flag: 'wx', mode: 0o644 })
+    .then(() => fs.rename(tmp, file))
+    .catch(() => fs.rm(tmp, { force: true }));
+  return merged;
 }
 
 async function countFeatures(libraryDir, key) {

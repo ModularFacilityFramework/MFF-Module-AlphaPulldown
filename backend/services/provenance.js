@@ -17,8 +17,8 @@ const CITATION = 'Molodenskiy et al. 2025, Bioinformatics, doi:10.1093/bioinform
 
 // Runs inside the activated environment of the feature job, before any
 // search. Writes environment.json and, for every feature set the run will
-// build into, either records that environment in the set's set.json (the
-// first job to build into the set) or checks that it is the same one. A
+// build into, either records that environment in the set's environment.json
+// (the first job to build into the set) or checks that it is the same one. A
 // different AlphaPulldown/AlphaFold version or different database files
 // would put features built two ways into one set, so the job stops (exit 3)
 // and says what differs: staff then bump the feature set tag in Setup.
@@ -81,30 +81,48 @@ env = {
 with open(out_path, 'w') as handle:
     json.dump(env, handle, indent=2)
 
+def first_writer(set_dir, env):
+    # The first job to build into a set records its environment, in a file
+    # that appears whole and is never replaced. True when this job did.
+    target = os.path.join(set_dir, 'environment.json')
+    made, tmp = tempfile.mkstemp(dir=set_dir, prefix='.new.')
+    try:
+        with os.fdopen(made, 'w') as handle:
+            json.dump(env, handle, indent=2)
+        os.chmod(tmp, 0o644)
+        try:
+            os.link(tmp, target)
+            return True
+        except FileExistsError:
+            return False
+    finally:
+        os.unlink(tmp)
+
+def read_json(path):
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as handle:
+        return json.load(handle)
+
 for set_dir in set_dirs:
     set_file = os.path.join(set_dir, 'set.json')
     lock_path = os.path.join(set_dir, '.locks', 'set.lock')
     if not os.path.isfile(set_file) or not os.path.isdir(os.path.dirname(lock_path)):
         sys.stderr.write('The feature set folder %s is missing or incomplete; it is created by the module when the run starts.\\n' % set_dir)
         sys.exit(4)
+    if not os.access(set_dir, os.W_OK):
+        sys.stderr.write('Your account cannot write to the shared library (%s): ask staff.\\n' % set_dir)
+        sys.exit(6)
     # never through a link left in the shared folder
     with os.fdopen(os.open(lock_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o664), 'a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
-            with open(set_file) as handle:
-                record = json.load(handle)
+            record = read_json(set_file)
+            known = record.get('environment')
+            if known is None and not first_writer(set_dir, env):
+                known = read_json(os.path.join(set_dir, 'environment.json'))
         except Exception as err:
-            sys.stderr.write('Cannot read %s: %s\\n' % (set_file, err))
+            sys.stderr.write('Cannot read or write the record of %s: %s\\n' % (set_dir, err))
             sys.exit(4)
-        known = record.get('environment')
-        if known is None:
-            record['environment'] = env
-            made, tmp = tempfile.mkstemp(dir=set_dir, prefix='set.json.')
-            with os.fdopen(made, 'w') as handle:
-                json.dump(record, handle, indent=2)
-            os.chmod(tmp, 0o664)
-            os.replace(tmp, set_file)
-        elif known.get('fingerprint') != fingerprint:
+        if known is not None and known.get('fingerprint') != fingerprint:
             sys.stderr.write('Feature set %s was built with different software or databases.\\n' % record.get('key'))
             sys.stderr.write('  recorded: AlphaPulldown %s, AlphaFold 3 %s\\n' % (known['software'].get('alphapulldown'), known['software'].get('alphafold3')))
             sys.stderr.write('  here:     AlphaPulldown %s, AlphaFold 3 %s\\n' % (software['alphapulldown'], software['alphafold3']))
