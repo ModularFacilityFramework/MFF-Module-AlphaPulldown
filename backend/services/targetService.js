@@ -261,6 +261,7 @@ async function validateTarget(conn, targetRow, userId) {
 }
 
 async function deleteTarget(conn, targetId) {
+  await conn.query('DELETE FROM alphapulldown_candidate_lists WHERE target_id = ?', [targetId]);
   await conn.query('DELETE FROM alphapulldown_target_events WHERE target_id = ?', [targetId]);
   await conn.query('DELETE FROM alphapulldown_target_chains WHERE target_id = ?', [targetId]);
   await conn.query('DELETE FROM alphapulldown_targets WHERE id = ?', [targetId]);

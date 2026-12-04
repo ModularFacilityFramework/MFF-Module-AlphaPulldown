@@ -21,6 +21,7 @@ const service = require('../services/targetService');
 const { projectDir, isInside, MODULE_DIRNAME } = require('../services/projectPaths');
 const workspaceFiles = require('../services/workspaceFiles');
 const science = require('../services/scienceProjects');
+const makeAccessTarget = require('../services/targetAccess');
 const items = require('../services/projectItems');
 const genomePick = require('../services/genomePick');
 const { httpError, sendFailure } = require('../services/httpError');
@@ -119,25 +120,7 @@ module.exports = function buildRouter(coreApi) {
     return science.requireAccess(coreApi, req.user, req.params.id, { write });
   }
 
-  // The target named by :tid in the path, with its link row (whose work it
-  // is) and the caller's access to its project. A target of a project from
-  // before the move to Science can only be read, by its owner or staff.
-  async function accessTarget(conn, req, { write = false } = {}) {
-    const row = await service.findById(conn, req.params.tid);
-    if (!row) throw httpError(404, 'Bait not found');
-    const link = (await science.linkById(conn, row.project_id)) || { id: row.project_id, owner_id: row.owner_id, name: 'an old project', science_project_id: null };
-    if (!link.science_project_id) {
-      if (Number(link.owner_id) !== Number(req.user.id) && !science.isStaff(req.user)) throw httpError(404, 'Bait not found');
-      if (write) throw httpError(403, science.NOT_MOVED);
-      return { row, link, access: { id: null, number: '', title: link.name, archived: false, isTemplate: false, canRead: true, canWrite: false, reason: science.NOT_MOVED } };
-    }
-    try {
-      return { row, link, access: await science.requireAccess(coreApi, req.user, link.science_project_id, { write }) };
-    } catch (err) {
-      if (err.status === 404) throw httpError(404, 'Bait not found');
-      throw err;
-    }
-  }
+  const accessTarget = makeAccessTarget(coreApi);
 
   async function ownerName(ownerId) {
     return (await nameLookup(coreApi))(ownerId);

@@ -322,6 +322,39 @@ function textMatch(model, entry, wanted) {
   return phrase ? `"${phrase.text}"` : null;
 }
 
+// Proteins found by a few letters, for picking one by hand: an id or gene name
+// written in full first, then ids that start with it, then any mention.
+function searchProteins(model, q, limit = 25) {
+  const wanted = String(q || '').trim().toLowerCase();
+  const parts = wanted.split(/\s+/).filter(Boolean);
+  if (wanted.length < 2) return [];
+  const found = [];
+  for (const entry of model.entries) {
+    const a = model.annotation.get(entry.accession);
+    const genes = genesFor(model, entry.accession);
+    const ids = idsOf(model, entry).map(id => id.toLowerCase());
+    const name = (a && a.name) || (!a && genes[0] && genes[0].product) || entry.description;
+    let score = null;
+    if (ids.includes(wanted)) score = 0;
+    else if (ids.some(id => id.startsWith(wanted))) score = 1;
+    else {
+      const hay = `${ids.join(' ')} ${String(a ? a.allNames : name).toLowerCase()}`;
+      if (parts.every(w => hay.includes(w))) score = 2;
+    }
+    if (score === null) continue;
+    found.push({
+      score,
+      accession: entry.accession,
+      gene: (a && a.gene) || entry.gene || '',
+      locusTag: genes[0] ? genes[0].locusTag : (a && a.locusTags[0]) || '',
+      name,
+      reviewed: entry.reviewed,
+      length: entry.length
+    });
+  }
+  return found.sort((x, y) => x.score - y.score).slice(0, limit).map(({ score, ...protein }) => protein);
+}
+
 function plural(n, one, many) {
   return n === 1 ? one : many;
 }
@@ -525,5 +558,5 @@ function evaluate(model, definition, baitAccessions = []) {
 
 module.exports = {
   FUNCTION_FIELDS, TERM_TYPES, MAX_ROWS,
-  normalizeDefinition, evaluate, matchIds, parseIdText, suggestTerms, operonRanks, relations, distance, relationWords
+  normalizeDefinition, evaluate, matchIds, parseIdText, suggestTerms, searchProteins, operonRanks, relations, distance, relationWords
 };

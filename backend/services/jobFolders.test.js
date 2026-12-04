@@ -110,9 +110,9 @@ test('the environment capture records into a set, and not through a link', { ski
 });
 
 test('a refused job shows the message the Slurm module sent, unchanged', async () => {
-  const message = 'Link your account first. Run once on the server:\n    some command';
+  const message = 'This account may not run jobs.\n    Ask staff.';
   const core = answer => ({ callModule: async () => answer });
-  const refused = await slurm.submitJob(core({ ok: false, status: 403, error: 'Not allowed', data: { reason: 'account_not_linked', message } }), 't', { workDir: '/w', jobName: 'j' });
+  const refused = await slurm.submitJob(core({ ok: false, status: 403, error: 'Not allowed', data: { reason: 'account_not_allowed', message } }), 't', { workDir: '/w', jobName: 'j' });
   assert.strictEqual(slurm.refusalText(refused), message);
   const bare = await slurm.submitJob(core({ ok: false, status: 403, error: 'No Slurm access', data: null }), 't', { workDir: '/w', jobName: 'j' });
   assert.match(slurm.refusalText(bare), /not a registered Slurm user/);
@@ -122,6 +122,6 @@ test('a job that may be queued is told apart from a refused one', async () => {
   const submit = answer => slurm.submitJob({ callModule: async () => answer }, 't', { workDir: '/w', jobName: 'j' });
   assert.strictEqual((await submit({ ok: false, status: 409, error: 'x', data: { reason: 'slurm_timeout', message: 'x' } })).mayBeQueued, true);
   assert.strictEqual((await submit({ ok: false, status: 0, error: 'timeout', data: null })).mayBeQueued, true);
-  assert.strictEqual((await submit({ ok: false, status: 403, error: 'x', data: { reason: 'account_not_linked' } })).mayBeQueued, false);
+  assert.strictEqual((await submit({ ok: false, status: 403, error: 'x', data: { reason: 'account_not_allowed' } })).mayBeQueued, false);
   assert.strictEqual((await submit({ ok: false, status: 503, error: 'x', data: { reason: 'launcher_unavailable' } })).mayBeQueued, false);
 });
