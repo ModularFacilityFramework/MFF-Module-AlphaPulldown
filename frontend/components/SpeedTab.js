@@ -10,9 +10,9 @@ import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { formatDate } from '../utils/dates';
 import styles from '../styles/SpeedTab.module.css';
 
-const STAGE_TITLES = { msa: 'MSA search (CPU)', fold: 'Co-folding (GPU)' };
+const STAGE_TITLES = { msa: 'MSA search (CPU)', fold: 'Structure prediction (GPU)' };
 const LEVEL_TEXT = {
-  none: { text: 'No estimate', className: 'levelNone', hint: 'Fewer than 5 finished samples: the stats strip gives no estimate for this class.' },
+  none: { text: 'No estimate', className: 'levelNone', hint: 'Fewer than 5 finished samples: too few for an estimate.' },
   low: { text: 'Low', className: 'levelLow', hint: '5 to 29 finished samples.' },
   good: { text: 'Good', className: 'levelGood', hint: '30 or more finished samples.' }
 };
@@ -70,7 +70,7 @@ function Activity({ activity }) {
             <div
               key={d.day}
               className={styles.activityDay}
-              title={`${formatDate(d.day)}: ${d.msa} MSA, ${d.fold} co-folding`}
+              title={`${formatDate(d.day)}: ${d.msa} MSA search, ${d.fold} prediction`}
             >
               <div className={styles.activityFold} style={{ height: `${(d.fold / peak) * 100}%` }} />
               <div className={styles.activityMsa} style={{ height: `${(d.msa / peak) * 100}%` }} />
@@ -80,7 +80,7 @@ function Activity({ activity }) {
       )}
       <p className={styles.legend}>
         <span className={`${styles.swatch} ${styles.activityMsa}`} /> MSA
-        <span className={`${styles.swatch} ${styles.activityFold}`} /> Co-folding
+        <span className={`${styles.swatch} ${styles.activityFold}`} /> Prediction
       </p>
     </div>
   );
@@ -148,7 +148,7 @@ function GroupRow({ group, stage, open, onToggle }) {
           <td colSpan={10} className={styles.bandCell}>
             <Bands bands={group.bands} stage={stage} />
             <p className={styles.muted}>
-              Times are for finished jobs only. Queue time is the median wait before a job started (blank for MSA runs, which are timed per protein).
+              Times are for finished jobs only. Queue time is the median wait before a job started (blank for MSA searches, which are timed per protein).
             </p>
           </td>
         </tr>
@@ -176,7 +176,7 @@ function StageTable({ stage, groups }) {
     <div className={styles.panel}>
       <h4 className={styles.panelTitle}>{STAGE_TITLES[stage]}</h4>
       {groups.length === 0 ? (
-        <p className={styles.muted}>No samples yet. Each finished {stage === 'msa' ? 'MSA run' : 'co-folding pair'} adds one.</p>
+        <p className={styles.muted}>No samples yet. Each finished {stage === 'msa' ? 'MSA search' : 'structure prediction'} adds one.</p>
       ) : (
         <div className={styles.scroll}>
           <table className={styles.table}>
@@ -226,8 +226,8 @@ function SpeedTab({ coreApi }) {
   return (
     <div>
       <p className={styles.hint}>
-        Every finished MSA run and co-folding pair adds one anonymous sample: sizes, a method label, a hardware label, how long it took and how it ended.
-        No user, project, protein name or sequence is stored. These samples drive every estimate in the stats strip.
+        Every finished MSA search and structure prediction adds one anonymous sample: sizes, a method label, a hardware label, how long it took and how it ended.
+        No user, project, protein name or sequence is stored. New jobs cannot be started yet, so these come from earlier ones.
       </p>
       <div className={styles.controls}>
         <button type="button" className={styles.btnGray} onClick={load} disabled={loading}>{loading ? 'Refreshing...' : 'Refresh'}</button>

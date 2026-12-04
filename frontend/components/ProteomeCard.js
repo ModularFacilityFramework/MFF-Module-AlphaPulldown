@@ -262,7 +262,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, o
       </p>
       <p className={styles.hint}>
         {`The download is about ${formatBytes(data.estimatedBytes)} (an estimate: UniProt does not give the size). `}
-        {data.emblFeatures ? 'EMBL has precomputed AlphaPulldown features for this proteome; they are AlphaFold 2 features, not the AlphaFold 3 input built here.' : ''}
+        {data.emblFeatures ? 'EMBL has precomputed AlphaPulldown features for this proteome; they are AlphaFold 2 features, not the AlphaFold 3 ones this module will use.' : ''}
       </p>
       <label className={styles.checkboxField}>
         <input type="checkbox" checked={isoforms} onChange={e => onIsoforms(e.target.checked)} />

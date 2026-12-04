@@ -20,11 +20,11 @@ const RESOURCE_FIELDS = [
   { key: 'msa_cpus_per_task', label: 'CPUs per protein', type: 'number' },
   { key: 'msa_mem', label: 'Memory per protein (e.g. 64G)', type: 'text' },
   { key: 'msa_time', label: 'Wall time per protein (e.g. 10:00:00)', type: 'text' },
-  { key: 'msa_array_throttle', label: 'Proteins searched at once (one MSA job holds this many times the resources above)', type: 'number' }
+  { key: 'msa_array_throttle', label: 'Proteins searched at once (one search job holds this many times the resources above)', type: 'number' }
 ];
 
 const LIMIT_FIELDS = [
-  { key: 'cofold_max_parallel', label: 'Co-folding jobs in flight at once', type: 'number' },
+  { key: 'cofold_max_parallel', label: 'Prediction jobs in flight at once', type: 'number' },
   { key: 'warn_max_complex_aa', label: 'Warn when a complex is longer than (aa)', type: 'number' }
 ];
 
@@ -138,9 +138,9 @@ function SetupTab({ coreApi }) {
     {canManageUsers && <LibrarySettings api={api} />}
     <form className={styles.form} onSubmit={handleSubmit}>
       <p className={styles.hint}>
-        These are your own defaults for the Features (CPU) stage. Co-folding runs through the ABCFold module and
-        uses that module&apos;s own settings. Account, email and every project&apos;s files come from your
-        core account and core-provisioned workspace.
+        These are your own settings for the jobs of the AlphaPulldown step, which is not available yet: nothing here
+        starts a job today. Account, email and every project&apos;s files come from your core account and
+        core-provisioned workspace.
       </p>
 
       {!workspace.active && (
@@ -151,7 +151,7 @@ function SetupTab({ coreApi }) {
       )}
       {form.geneticDb && !form.geneticDb.configured && (
         <p className={styles.submissionNote}>
-          {`${form.geneticDb.problem} The Features stage will not run until it is set.`}
+          {`${form.geneticDb.problem} The AlphaPulldown step will need it.`}
         </p>
       )}
 
@@ -167,12 +167,12 @@ function SetupTab({ coreApi }) {
         {ENVIRONMENT_FIELDS.map(field => renderField(field, form, updateField))}
       </div>
       <p className={styles.hint}>
-        Features are built with AlphaPulldown&apos;s AlphaFold 3 data pipeline, which searches these local databases
+        The step will build features with AlphaPulldown&apos;s AlphaFold 3 data pipeline, which searches local databases
         (it has no MMseqs2 mode). The database folder is the site's, set in core&apos;s .env, not here. Changing the
         template cut-off date starts a separate feature set in the shared library; the old one is kept.
       </p>
 
-      <h4 className={styles.sectionTitle}>Feature resources (per protein searched)</h4>
+      <h4 className={styles.sectionTitle}>Resources per protein searched</h4>
       <div className={styles.grid}>
         {RESOURCE_FIELDS.map(field => renderField(field, form, updateField))}
       </div>

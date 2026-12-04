@@ -103,7 +103,7 @@ function describeLabels(stage, method, hardware) {
   let methodText = method || 'not recorded';
   let hardwareText = hardware || 'not recorded';
   if (stage === 'msa') {
-    if (method === 'af3') methodText = 'Feature search (AlphaFold 3 pipeline, local databases)';
+    if (method === 'af3') methodText = 'AlphaFold 3 pipeline search, local databases';
     else if (method === 'mmseqs2') methodText = 'MMseqs2 server search';
     else if (method === 'local') methodText = 'Local database search';
     const parts = /^(.+)\/(\d+)cpu$/.exec(hardware);
@@ -116,7 +116,7 @@ function describeLabels(stage, method, hardware) {
         `${parts[1]} seed${parts[1] === '1' ? '' : 's'}`,
         search,
         parts[3] ? 'templates' : 'no templates',
-        parts[4] ? 'MSAs from the MSA tab' : null
+        parts[4] ? 'MSAs from an earlier search' : null
       ].filter(Boolean).join(', ');
     }
     const gpus = /^gpu(\d+)$/.exec(hardware);
