@@ -82,7 +82,7 @@ The **Bait** tab defines the protein or complex a bait is about, saves it as a d
 
 ## Shared library
 
-Every UniProt proteome used here lives **once**, in one folder shared by all MFF-core users (`library_dir`, set by staff in Setup, e.g. `/path/to/alphapulldown_library/`), not once per user. The **Library** tab lists them and what each one is; anyone can add a proteome (a release the library already holds is not downloaded again), staff can remove one that no project uses.
+Every UniProt proteome used here lives **once**, in one folder shared by all MFF-core users (`library_dir`, set by staff in Setup, e.g. `/absolute/path/to/alphapulldown_library/`), not once per user. The **Library** tab lists them and what each one is; anyone can add a proteome (a release the library already holds is not downloaded again), staff can remove one that no project uses.
 
 ```
 <library_dir>/
