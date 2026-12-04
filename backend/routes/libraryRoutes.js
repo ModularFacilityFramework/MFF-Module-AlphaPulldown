@@ -15,7 +15,7 @@ const siteConfig = require('../services/siteConfig');
 const dates = require('../services/dates');
 const { adviseSet, splitOfRelease } = require('../services/proteinSets');
 const { warningsFor, estimateDownloadBytes } = require('../services/proteomeWarnings');
-const { SUGGESTED, EMBL_MODELS, hasEmblFeatures } = require('../services/suggestedProteomes');
+const { LISTED, hasEmblFeatures } = require('../services/suggestedProteomes');
 const { createDownloads } = require('../services/libraryDownloads');
 const { ADMIN_ROLES } = require('../services/adminRoles');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
@@ -157,7 +157,12 @@ module.exports = function buildRouter(coreApi) {
     for (const group of groups.values()) {
       let disk = 0;
       for (const row of group) disk += (await store.diskState(config.libraryDir, library.versionOf(row))).bytes;
-      out.push(describeHeld(group, { featureSets, usedBy, disk }));
+      const h = describeHeld(group, { featureSets, usedBy, disk });
+      // Its row in the proteome table, from what was recorded: no UniProt needed.
+      const recorded = h.card.reviewedCount === null || h.card.reviewedCount === undefined
+        ? { ...h.card, reviewedCount: h.reviewedCount, unreviewedCount: h.unreviewedCount }
+        : h.card;
+      out.push({ ...h, summary: summaryOf(recorded, new Map()) });
     }
     return out;
   }
@@ -171,7 +176,7 @@ module.exports = function buildRouter(coreApi) {
     return byUpid;
   }
 
-  // A search result or suggestion: the record, its warnings and the size.
+  // One row of the proteome table: the record, its warnings and the size.
   function summaryOf(card, held) {
     return {
       upid: card.upid,
@@ -188,6 +193,7 @@ module.exports = function buildRouter(coreApi) {
       assemblyId: card.genomeAssembly ? card.genomeAssembly.id : '',
       estimatedBytes: estimateDownloadBytes(card.proteinCount),
       sizeIsEstimate: true,
+      emblFeatures: hasEmblFeatures(card.upid),
       warnings: warningsFor(card),
       inLibrary: (held.get(card.upid) || []).map(h => h.release)
     };
@@ -216,7 +222,7 @@ module.exports = function buildRouter(coreApi) {
     res.json({ featureSetTag });
   }));
 
-  // The rows of one suggested group, with live sizes; UniProt is asked a few at
+  // The rows of the proteomes always listed, with live sizes; UniProt is asked a few at
   // a time and one that does not answer says so without losing the others.
   async function suggestions(group, held) {
     const out = [];
@@ -233,11 +239,11 @@ module.exports = function buildRouter(coreApi) {
     return out;
   }
 
-  // GET /api/alphapulldown/library/suggested - the suggested lists, with live sizes
+  // GET /api/alphapulldown/library/suggested - the proteomes always listed, with live sizes
   router.get('/library/suggested', auth, withConn('Failed to read the suggestions', async (req, res, conn) => {
     const config = await library.loadConfig(conn);
     const held = config.configured ? heldIndex(await heldProteomes(conn, config)) : new Map();
-    res.json({ results: await suggestions(SUGGESTED, held), emblModels: await suggestions(EMBL_MODELS, held) });
+    res.json({ results: await suggestions(LISTED, held) });
   }));
 
   // GET /api/alphapulldown/library/search?q= - UniProt proteomes by organism

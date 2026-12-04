@@ -1,6 +1,6 @@
 // The ID card of one proteome: everything UniProt says in general about it,
 // what the library holds of it and where, and the text for a methods section.
-// Opened from the suggested list, a search result or the library table.
+// Shown in the window a row of the proteome table opens.
 import React, { useEffect, useState } from 'react';
 import { formatDate, formatDateTime } from '../utils/dates';
 import { formatBytes, count, percentText, splitText, releaseText, safeUrl } from '../utils/libraryFormat';
@@ -167,8 +167,9 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, o
   const [error, setError] = useState('');
 
   useEffect(() => {
+    // Read again after a download or a removal, with the card kept on screen
+    // meanwhile (another proteome gets a card of its own).
     let alive = true;
-    setData(null);
     setError('');
     api.get(`/alphapulldown/library/card/${upid}`)
       .then(res => { if (alive) setData(res.data); })
@@ -184,7 +185,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, o
   const existence = latestStats ? latestStats.stats.existence : (facets && facets.existence);
   const scores = latestStats ? latestStats.stats.annotationScore : (facets && facets.annotationScore);
   return (
-    <div className={own.cardPanel}>
+    <div>
       <h4 className={styles.sectionTitle}>{`${c.organism} - ${c.upid}`} <HelpIcon page="library" anchor="id-card" label="Help on the ID card" /></h4>
       {data.offline && <p className={styles.warningBanner}>{data.offline}</p>}
       <Warnings warnings={data.warnings} />
