@@ -15,6 +15,7 @@ const buildMsaRouter = require('./routes/msaRoutes');
 const buildCofoldRouter = require('./routes/cofoldRoutes');
 const buildLibraryRouter = require('./routes/libraryRoutes');
 const buildTargetRouter = require('./routes/targetRoutes');
+const buildCandidateRouter = require('./routes/candidateRoutes');
 const buildProvenanceRouter = require('./routes/provenanceRoutes');
 const buildSpeedRouter = require('./routes/speedRoutes');
 const buildPageAccessRouter = require('./routes/pageAccessRoutes');
@@ -32,6 +33,7 @@ module.exports = function register(coreApi) {
   router.use(buildProjectRouter(moduleApi));
   router.use(buildLibraryRouter(moduleApi));
   router.use(buildTargetRouter(moduleApi));
+  router.use(buildCandidateRouter(moduleApi));
   router.use(buildProvenanceRouter(moduleApi));
   router.use(buildSequenceRouter(moduleApi));
   router.use(buildMsaRouter(moduleApi));

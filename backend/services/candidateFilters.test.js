@@ -133,3 +133,10 @@ test('a definition is cut to the known shape and ranges', () => {
   assert.deepStrictEqual(d.added, []);
   assert.strictEqual(d.extra, undefined);
 });
+
+test('proteins are found for picking by hand, an exact gene name first', () => {
+  assert.deepStrictEqual(filters.searchProteins(model(), 'gen3').map(p => p.accession), ['P3']);
+  assert.deepStrictEqual(filters.searchProteins(model(), 'protein 4').map(p => p.accession), ['P4']);
+  assert.deepStrictEqual(filters.searchProteins(model(), 't2').map(p => p.accession), ['P2']);
+  assert.deepStrictEqual(filters.searchProteins(model(), 'x'), []);
+});

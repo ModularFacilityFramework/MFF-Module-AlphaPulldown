@@ -426,3 +426,30 @@ CREATE TABLE IF NOT EXISTS alphapulldown_library_downloads (
   finished_at DATETIME NULL,
   KEY idx_download_upid (upid, variant)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Saved lists of candidate proteins to screen against a bait. definition_json
+-- is every filter and setting as the user left them; result_json is what they
+-- gave when the list was saved (the counts after each step, the proteome and
+-- annotation versions, the bait's own proteins and every row), so the list and
+-- its methods text stay as they were even if the library changes later.
+-- bait_signature tells whether the bait's chains or genome changed since.
+CREATE TABLE IF NOT EXISTS alphapulldown_candidate_lists (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  target_id BIGINT NOT NULL,
+  owner_id BIGINT NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  proteome_id BIGINT NOT NULL,
+  upid VARCHAR(12) NOT NULL,
+  release_name VARCHAR(10) NOT NULL,
+  subset VARCHAR(10) NOT NULL DEFAULT 'all',
+  entries INT NOT NULL DEFAULT 0,
+  reviewed INT NOT NULL DEFAULT 0,
+  unreviewed INT NOT NULL DEFAULT 0,
+  bait_signature CHAR(64) NOT NULL DEFAULT '',
+  definition_json MEDIUMTEXT NOT NULL,
+  result_json MEDIUMTEXT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_candidate_name (target_id, name),
+  KEY idx_candidate_target (target_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

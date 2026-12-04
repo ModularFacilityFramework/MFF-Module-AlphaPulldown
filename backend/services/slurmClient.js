@@ -47,7 +47,7 @@ async function submitJob(coreApi, token, { workDir, jobName }) {
 }
 
 // What the user reads when a job was refused: the Slurm module's own message,
-// unchanged (it can hold a command to run), when it sent one.
+// unchanged (it can run over several lines), when it sent one.
 function refusalText(refusal) {
   if (refusal.message) return refusal.message;
   if (refusal.status === 403) return 'You are not a registered Slurm user, so the job could not be submitted.';

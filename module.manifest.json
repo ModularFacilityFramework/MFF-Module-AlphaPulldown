@@ -1,12 +1,19 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.54",
+  "version": "0.1.55",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
   "frontendEntry": "frontend/index.js",
   "actsAsUsers": true,
+  "pages": [
+    {
+      "key": "baits",
+      "label": "Candidates",
+      "openByDefault": true
+    }
+  ],
   "requires": [
     "slurm",
     "abcfold",
