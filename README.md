@@ -114,13 +114,14 @@ Example: `proteomes/Escherichia_coli_K12_UP000000625/2026_04/`. Names are ASCII 
 
 **Rule:** wherever a set of proteins is shown or saved, it says "xx reviewed, yy unreviewed", and every protein row says whether it is reviewed. Done so far: the Library table, downloads and ID card; the Bait tab (genome card and genome search, each chain, the chain total, what an own sequence matched, and the chain's protein search, which lists reviewed matches first and then unreviewed ones, labels each, counts both and can be set to reviewed only); the starting proteome on the Candidates tab; and the bait's methods text, which also records the copy of the proteome own sequences were searched in (release, all or reviewed entries, canonical or with isoforms). A user's own sequence is neither reviewed nor unreviewed and is counted apart; sequences of a UniParc-only proteome count as unreviewed. The hidden Sequences, MSA and Co-folding tabs have not been changed.
 
-**Candidates tab (design, not built).** When it is built it must:
-- state "xx reviewed, yy unreviewed" for the starting proteome, after each filter, and for the final list;
-- show on each protein row whether it is reviewed, and let the list be filtered and sorted by it;
-- for every annotation filter (function, location, GO, keywords), say how many of the proteins it kept were matched on curated and how many on automatic annotation;
-- record which set each candidate list used (all or reviewed, canonical or isoforms, UniProt release) with its counts, and write it into the methods text.
+## Candidates tab
 
-The same counts carry on into the AlphaPulldown jobs, the results, the Summary and their methods text.
+Narrows the confirmed bait's proteome to a candidate list: gene neighbourhood, predicted operon, function terms, location, name/gene, reviewed only, pasted ids and hand picks. Counts (reviewed, unreviewed) are shown after every step.
+
+- Annotation is fetched into the proteome's library folder on first use: `genome.gff.gz`, `genome_proteins.faa.gz` (NCBI), `uniprot_annotation.tsv.gz`, `annotation.json`.
+- Saved lists: table `alphapulldown_candidate_lists`.
+- Routes: `routes/candidateRoutes.js`. Filter logic: `services/candidateFilters.js`.
+- Page `baits` is declared in `module.manifest.json`; routes use core's page check and the module's Page Access.
 
 ## Features stage
 
