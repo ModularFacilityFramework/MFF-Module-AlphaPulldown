@@ -32,12 +32,13 @@ async function request(url, { timeoutMs = 20000 } = {}) {
   return res;
 }
 
-function buildProteinQuery({ query, organism, reviewedOnly }) {
+function buildProteinQuery({ query, organism, reviewedOnly, unreviewedOnly = false }) {
   const parts = [`(${query})`];
   if (organism) {
     parts.push(/^\d+$/.test(organism) ? `(organism_id:${organism})` : `(organism_name:"${organism.replace(/"/g, '')}")`);
   }
   if (reviewedOnly) parts.push('(reviewed:true)');
+  else if (unreviewedOnly) parts.push('(reviewed:false)');
   return parts.join(' AND ');
 }
 
@@ -57,16 +58,36 @@ function toProteinResult(r) {
   };
 }
 
-async function searchProteins({ query, organism = '', reviewedOnly = true, size = 25 }) {
+async function proteinPage({ query, organism, reviewedOnly, unreviewedOnly, size }) {
   const params = new URLSearchParams({
-    query: buildProteinQuery({ query, organism, reviewedOnly }),
+    query: buildProteinQuery({ query, organism, reviewedOnly, unreviewedOnly }),
     format: 'json',
     size: String(size),
     fields: 'accession,id,gene_names,protein_name,organism_name,length'
   });
   const res = await request(`${BASE}/uniprotkb/search?${params}`);
   const body = await res.json();
-  return (body.results || []).map(toProteinResult);
+  const total = res.headers.get('x-total-results');
+  const results = (body.results || []).map(toProteinResult);
+  return { results, total: total === null ? results.length : Number(total) };
+}
+
+async function searchProteins({ query, organism = '', reviewedOnly = true, size = 25 }) {
+  return (await proteinPage({ query, organism, reviewedOnly, size })).results;
+}
+
+// Reviewed and unreviewed matches together, the reviewed ones first: each kind
+// is asked for separately, so a few curated entries are never buried under (or
+// missing for) the many automatic ones. `totals` counts all matches of each.
+async function searchProteinsBoth({ query, organism = '', size = 25 }) {
+  const [reviewed, unreviewed] = await Promise.all([
+    proteinPage({ query, organism, reviewedOnly: true, size }),
+    proteinPage({ query, organism, unreviewedOnly: true, size })
+  ]);
+  return {
+    results: [...reviewed.results, ...unreviewed.results],
+    totals: { reviewed: reviewed.total, unreviewed: unreviewed.total }
+  };
 }
 
 // What the person typed, as UniProt's proteome query: a proteome id (UP...),
@@ -335,6 +356,7 @@ module.exports = {
   UPID,
   ACCESSION,
   searchProteins,
+  searchProteinsBoth,
   searchProteomes,
   fetchFasta,
   fetchEntry,

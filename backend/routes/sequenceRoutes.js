@@ -126,6 +126,8 @@ module.exports = function buildRouter(coreApi) {
     const organism = String(req.query.organism || '').trim();
     if (!q) throw httpError(400, 'q is required');
     if (q.length > 200 || organism.length > 100) throw httpError(400, 'Search text is too long');
+    // reviewed=both (the bait's chain search): reviewed first, then unreviewed, with the totals of each
+    if (req.query.reviewed === 'both') return res.json(await fromUniprot(() => uniprot.searchProteinsBoth({ query: q, organism })));
     const results = await fromUniprot(() => uniprot.searchProteins({ query: q, organism, reviewedOnly: req.query.reviewed !== '0' }));
     res.json({ results });
   }));
