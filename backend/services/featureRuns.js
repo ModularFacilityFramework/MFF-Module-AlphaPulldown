@@ -11,11 +11,13 @@ const files = require('./workspaceFiles');
 const slurm = require('./slurmClient');
 const provenance = require('./provenance');
 const paths = require('./libraryPaths');
+const { MODULE_DIRNAME } = require('./projectPaths');
 const { recordSamples } = require('./speedRecorder');
 const manifest = require('../../module.manifest.json');
 const { httpError } = require('./httpError');
 
-const FOLDER = 'features-runs';
+// Under the module's own folder: the Slurm module takes a job from nowhere else.
+const FOLDER = path.join(MODULE_DIRNAME, 'features-runs');
 const MAX_TIMINGS_BYTES = 8 * 1024 * 1024;
 const ERROR_TAIL = 500;
 
