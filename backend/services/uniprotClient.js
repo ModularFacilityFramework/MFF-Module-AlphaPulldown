@@ -98,7 +98,7 @@ async function fetchFasta(accessions) {
   return text;
 }
 
-// One UniProtKB entry, with what the Target tab records about it: the
+// One UniProtKB entry, with what the Bait tab records about it: the
 // sequence, organism, the proteomes it belongs to, a signal peptide range
 // (so the user can remove it), and the UniProt release the answer came from.
 // An isoform accession (P04637-2) keeps its own sequence, read from FASTA.

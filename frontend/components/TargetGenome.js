@@ -1,5 +1,5 @@
-// The genome (source organism) of the target: the UniProt proteome the chains
-// should come from, and that the baits will later be picked from. The user
+// The genome (source organism) of the bait: the UniProt proteome the chains
+// should come from, and that the candidates will later be picked from. The user
 // may propose one (a name, a taxon id or a proteome id) and the app searches;
 // the app can also suggest the organisms of the chains' UniProt entries. The
 // user chooses.

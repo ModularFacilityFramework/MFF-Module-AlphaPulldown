@@ -1,4 +1,4 @@
-// The Target tab's backend. A target (one chain or several, the protein the
+// The Bait tab's backend (named "target" in the code, tables and routes). A bait (one chain or several, the protein the
 // user is interested in) belongs to a Science project; a project holds one or
 // many targets. Who may see or change a target is who may see or change its
 // project (coreApi.projects): read access reads, write access changes, and an
@@ -8,8 +8,8 @@
 //
 // Order of the work: save the chains (a draft, kept even when nothing is
 // validated yet) -> choose the genome -> the chains are checked against it ->
-// optionally load and accept a 3D model -> confirm. The Baits tab opens only
-// once the target is confirmed (status 'confirmed').
+// optionally load and accept a 3D model -> confirm. The Candidates tab opens only
+// once the bait is confirmed (status 'confirmed').
 const express = require('express');
 const path = require('path');
 const crypto = require('crypto');
@@ -98,17 +98,17 @@ module.exports = function buildRouter(coreApi) {
   // before the move to Science can only be read, by its owner or staff.
   async function accessTarget(conn, req, { write = false } = {}) {
     const row = await service.findById(conn, req.params.tid);
-    if (!row) throw httpError(404, 'Target not found');
+    if (!row) throw httpError(404, 'Bait not found');
     const link = (await science.linkById(conn, row.project_id)) || { id: row.project_id, owner_id: row.owner_id, name: 'an old project', science_project_id: null };
     if (!link.science_project_id) {
-      if (Number(link.owner_id) !== Number(req.user.id) && !science.isStaff(req.user)) throw httpError(404, 'Target not found');
+      if (Number(link.owner_id) !== Number(req.user.id) && !science.isStaff(req.user)) throw httpError(404, 'Bait not found');
       if (write) throw httpError(403, science.NOT_MOVED);
       return { row, link, access: { id: null, number: '', title: link.name, archived: false, isTemplate: false, canRead: true, canWrite: false, reason: science.NOT_MOVED } };
     }
     try {
       return { row, link, access: await science.requireAccess(coreApi, req.user, link.science_project_id, { write }) };
     } catch (err) {
-      if (err.status === 404) throw httpError(404, 'Target not found');
+      if (err.status === 404) throw httpError(404, 'Bait not found');
       throw err;
     }
   }
@@ -216,7 +216,7 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/projects/:id/targets - the targets of a Science
   // project in short (for the selector and the locks of the later tabs),
   // whoever made them.
-  router.get('/projects/:id/targets', auth, handle('Failed to list the targets', async (req, res) => {
+  router.get('/projects/:id/targets', auth, handle('Failed to list the baits', async (req, res) => {
     const access = await accessProject(req);
     res.json(await db(async conn => {
       let targets = [];
@@ -238,7 +238,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // GET /api/alphapulldown/targets/:tid
-  router.get('/targets/:tid', auth, handle('Failed to read the target', async (req, res) => {
+  router.get('/targets/:tid', auth, handle('Failed to read the bait', async (req, res) => {
     res.json(await db(async conn => {
       const { row, access } = await accessTarget(conn, req);
       return view(conn, req, access, row);
@@ -337,13 +337,13 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // POST /api/alphapulldown/projects/:id/targets - a new target in the project
-  router.post('/projects/:id/targets', auth, handle('Failed to save the target', async (req, res) => {
+  router.post('/projects/:id/targets', auth, handle('Failed to save the bait', async (req, res) => {
     const access = await accessProject(req, { write: true });
     res.status(201).json(await saveTarget(req, access, null));
   }));
 
   // PUT /api/alphapulldown/targets/:tid
-  router.put('/targets/:tid', auth, handle('Failed to save the target', async (req, res) => {
+  router.put('/targets/:tid', auth, handle('Failed to save the bait', async (req, res) => {
     const { row, access } = await db(conn => accessTarget(conn, req, { write: true }));
     res.json(await saveTarget(req, access, row));
   }));
@@ -351,7 +351,7 @@ module.exports = function buildRouter(coreApi) {
   // DELETE /api/alphapulldown/targets/:tid - the target, its history, its
   // line on the project's page and (when they are the caller's) its model
   // files.
-  router.delete('/targets/:tid', auth, handle('Failed to delete the target', async (req, res) => {
+  router.delete('/targets/:tid', auth, handle('Failed to delete the bait', async (req, res) => {
     const { row, access } = await db(conn => accessTarget(conn, req, { write: true }));
     await db(conn => service.deleteTarget(conn, row.id));
     await removeOwnModelFiles(req, access, row, { wholeFolder: true });
@@ -361,7 +361,7 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /api/alphapulldown/targets/:tid/validate - check again, for example
   // after the genome's proteome was added to the library.
-  router.post('/targets/:tid/validate', auth, handle('Failed to check the target', async (req, res) => {
+  router.post('/targets/:tid/validate', auth, handle('Failed to check the bait', async (req, res) => {
     res.json(await db(async conn => {
       const { row, access } = await accessTarget(conn, req, { write: true });
       await service.validateTarget(conn, row, req.user.id);
@@ -372,7 +372,7 @@ module.exports = function buildRouter(coreApi) {
   // POST /api/alphapulldown/targets/:tid/confirm - { acknowledgeChimera }
   // Checks the chains once more, then confirms. A chimeric complex is
   // confirmed only with the user's explicit acknowledgement of the warning.
-  router.post('/targets/:tid/confirm', auth, handle('Failed to confirm the target', async (req, res) => {
+  router.post('/targets/:tid/confirm', auth, handle('Failed to confirm the bait', async (req, res) => {
     const acknowledge = !!(req.body && req.body.acknowledgeChimera);
     let mine = null;
     const payload = await db(async conn => {

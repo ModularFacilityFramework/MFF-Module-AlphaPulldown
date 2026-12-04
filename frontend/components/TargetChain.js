@@ -1,4 +1,4 @@
-// One chain of the target: where it starts (a UniProt ID or the user's own
+// One chain of the bait: where it starts (a UniProt ID or the user's own
 // sequence), the sequence box (what is in it IS what is used - a sequence
 // pulled from UniProt lands here so it can be edited, e.g. to drop a signal
 // peptide), copies, and what the check against the genome said.

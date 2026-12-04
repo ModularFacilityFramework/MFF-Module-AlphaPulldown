@@ -1,4 +1,4 @@
-// Database side of the Target tab: turning the stored rows into the record
+// Database side of the Bait tab (code name: target): turning the stored rows into the record
 // the tab shows (and the rules in targetRules.js work on), saving a draft,
 // checking the chains against the chosen genome, and the event log. Every
 // target belongs to one project and one owner; who may see or change it is
