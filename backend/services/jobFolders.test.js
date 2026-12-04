@@ -80,6 +80,7 @@ test('a job writes nothing through a link left in a shared set', { skip: process
   const settings = { env_manager: 'micromamba', env_name: 'e', data_dir: '/data/db', max_template_date: '2050-01-01', msa_cpus_per_task: 1, msa_mem: '1G', msa_time: '1:00:00', msa_array_throttle: 1 };
   const proteins = [{ name: 'P1', length: 10, sequence: 'M'.repeat(10), outDir: shared }];
   const written = plan.buildRunFiles({ slug: 'x', settings, email: '', resources: plan.msaResources(settings, 1), proteins, featuresDir: features, redo: false });
+  fs.mkdirSync(path.join(run, 'index'));
   Object.entries(written).forEach(([name, content]) => fs.writeFileSync(path.join(run, name), content));
   const result = spawnSync('bash', ['run_one.sh', '1'], { cwd: run, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
   assert.strictEqual(result.status, 1);
@@ -100,8 +101,9 @@ test('the environment capture records into a set, and not through a link', { ski
   fs.symlinkSync(path.join(outside, 'private.json'), path.join(set, 'set.json.tmp'));
   const first = capture();
   assert.strictEqual(first.status, 0, String(first.stderr));
-  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(set, 'set.json'), 'utf8')).environment.software.alphapulldown, '1.0');
-  assert.strictEqual(fs.statSync(path.join(set, 'set.json')).mode & 0o777, 0o664);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(set, 'environment.json'), 'utf8')).software.alphapulldown, '1.0');
+  assert.strictEqual(fs.statSync(path.join(set, 'environment.json')).mode & 0o777, 0o644);
+  assert.strictEqual(capture().status, 0, 'the same environment passes again');
   assert.match(fs.readFileSync(path.join(outside, 'private.json'), 'utf8'), /private/);
   fs.rmSync(path.join(set, '.locks', 'set.lock'));
   fs.symlinkSync(path.join(outside, 'made-by-lock'), path.join(set, '.locks', 'set.lock'));

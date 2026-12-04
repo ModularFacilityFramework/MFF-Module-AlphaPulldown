@@ -83,5 +83,5 @@ test('the capture script refuses a wrong environment and checks feature sets und
   assert.match(prov.CAPTURE_SCRIPT, /sys\.exit\(5\)/);
   assert.match(prov.CAPTURE_SCRIPT, /fcntl\.flock\(lock, fcntl\.LOCK_EX\)/);
   assert.match(prov.CAPTURE_SCRIPT, /sys\.exit\(3\)/);
-  assert.match(prov.CAPTURE_SCRIPT, /os\.replace\(tmp, set_file\)/);
+  assert.match(prov.CAPTURE_SCRIPT, /os\.link\(tmp, target\)/);
 });

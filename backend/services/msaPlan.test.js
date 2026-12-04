@@ -149,7 +149,7 @@ test('only one plain address goes into the submit script', () => {
 
 test('the per-protein command is AlphaPulldown\'s AlphaFold 3 data pipeline against the local databases', () => {
   const script = plan.buildRunOneScript(SETTINGS, { featuresDir: '/ws/P1/features', redo: false });
-  assert.match(script, /create_individual_features\.py --data_pipeline=alphafold3 --fasta_paths=msa_input\.fasta --output_dir="\$out" --data_dir='\/data\/db'/);
+  assert.match(script, /create_individual_features\.py --data_pipeline=alphafold3 --fasta_paths=msa_input\.fasta --output_dir="\$dest" --data_dir='\/data\/db'/);
   assert.match(script, /--compress_features=True --seq_index="\$i" --pdb_seqres_database_path='\/data\/db\/pdb_seqres\/pdb_seqres\.txt' --skip_existing=True/);
   assert.ok(!script.includes('mmseqs'), 'the AlphaFold 3 pipeline has no MMseqs2 mode');
   const redo = plan.buildRunOneScript({ ...SETTINGS, pdb_seqres_path: '' }, { featuresDir: '/ws/P1/features', redo: true });
@@ -262,9 +262,11 @@ test('library proteins are built once into the shared folder and linked into the
       { name: 'LIB2', length: 10, sequence: 'M'.repeat(10), outDir: shared },
       { name: 'OWN', length: 10, sequence: 'M'.repeat(10) }
     ];
+    fs.mkdirSync(path.join(shared, 'index'));
     const resources = plan.msaResources(SETTINGS, 3);
     const execute = redo => {
       const files = plan.buildRunFiles({ slug: 'x', settings: SETTINGS, email: '', resources, proteins, featuresDir: features, redo });
+      fs.mkdirSync(path.join(run, 'index'), { recursive: true });
       Object.entries(files).forEach(([name, content]) => fs.writeFileSync(path.join(run, name), content));
       fs.rmSync(path.join(run, 'timings.tsv'), { force: true });
       fs.mkdirSync(path.join(run, 'logs'), { recursive: true });
@@ -283,6 +285,14 @@ test('library proteins are built once into the shared folder and linked into the
     });
     assert.ok(!fs.lstatSync(path.join(features, 'OWN_af3_input.json.xz')).isSymbolicLink(), 'own features stay in the project');
     assert.ok(fs.existsSync(path.join(shared, '.locks', 'LIB1.lock')));
+    const made = path.join(shared, 'LIB1_af3_input.json.xz');
+    assert.strictEqual(fs.statSync(made).mode & 0o777, 0o644, 'nobody else can change a published file');
+    assert.strictEqual(fs.statSync(made).nlink, 1);
+    const { sha256 } = plan.indexRecord('M'.repeat(10));
+    const index = JSON.parse(fs.readFileSync(path.join(shared, 'index', `${sha256}.json`), 'utf8'));
+    assert.deepStrictEqual(index, { sha256, length: 10, sequence: 'M'.repeat(10), file: 'LIB1_af3_input.json.xz' });
+    const hidden = [shared, path.join(shared, 'index')].flatMap(d => fs.readdirSync(d)).filter(n => n.startsWith('.new.'));
+    assert.deepStrictEqual(hidden, []);
 
     fs.rmSync(path.join(dir, 'calls.txt'));
     assert.strictEqual(execute(false).status, 0);
