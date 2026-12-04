@@ -339,7 +339,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
         <h3 className={shared.panelTitle}>3D model of the bait (optional)</h3>
         <p className={shared.hint}>
           A PDB entry, an AlphaFold database model, a model you ran with ABCFold, or your own file. It is checked against the chains and kept with the
-          bait, but it is not used for folding: the bait and the candidates are co-folded.
+          bait, but it is not used for folding: the bait and the candidates will be folded together.
         </p>
         <TargetModel
           api={api}

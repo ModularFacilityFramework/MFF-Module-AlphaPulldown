@@ -62,7 +62,7 @@ test('the list of groups is capped and the rest counted', () => {
 
 test('labels read in words, and an unknown label is shown as it is', () => {
   assert.deepStrictEqual(describeLabels('fold', 's3-mmseqs2-tpl-reuse', 'gpu2'), {
-    methodText: '3 seeds, MMseqs2 server, templates, MSAs from the MSA tab', hardwareText: '2 GPUs'
+    methodText: '3 seeds, MMseqs2 server, templates, MSAs from an earlier search', hardwareText: '2 GPUs'
   });
   assert.deepStrictEqual(describeLabels('fold', 's1-localdb', 'gpu1'), {
     methodText: '1 seed, local database, no templates', hardwareText: '1 GPU'

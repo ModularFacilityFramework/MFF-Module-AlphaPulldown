@@ -167,7 +167,7 @@ function LibraryTab({ coreApi, selection }) {
         </p>
       )}
       {library.geneticDb && !library.geneticDb.configured && (
-        <p className={styles.warningBanner}>{`${library.geneticDb.problem} Features cannot be built until it is set.`}</p>
+        <p className={styles.warningBanner}>{`${library.geneticDb.problem} The AlphaPulldown step will need it.`}</p>
       )}
       <p className={styles.hint}>
         {'One copy of each UniProt proteome, shared by everyone, with the features built from it. '}

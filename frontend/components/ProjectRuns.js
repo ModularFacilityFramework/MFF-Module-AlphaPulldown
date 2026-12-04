@@ -1,11 +1,11 @@
-// The selected project's feature and co-folding runs, whoever started them, as
-// last seen. Under the Project template: older runs that have no project.
+// The selected project's MSA search and structure prediction runs, whoever
+// started them, as last seen (from before those stages left the screens). Under the Project template: older runs that have no project.
 import React, { useEffect, useState } from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
 import { formatDateTime } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
 
-const KINDS = { msa_run: 'Feature (MSA)', cofold_run: 'Co-folding' };
+const KINDS = { msa_run: 'MSA search', cofold_run: 'Structure prediction' };
 
 function ProjectRuns({ api, projectId }) {
   const [runs, setRuns] = useState(null);
@@ -33,8 +33,9 @@ function ProjectRuns({ api, projectId }) {
   if (!runs) return null;
   return (
     <div className={shared.panel}>
-      <h3 className={shared.panelTitle}>{`Runs (${runs.length})`}</h3>
-      {runs.length === 0 ? <p className={shared.empty}>No run yet.</p> : (
+      <h3 className={shared.panelTitle}>{`Earlier runs (${runs.length})`}</h3>
+      <p className={shared.hint}>Jobs of an earlier version of this module, shown as last seen. New jobs cannot be started yet.</p>
+      {runs.length === 0 ? <p className={shared.empty}>No earlier run.</p> : (
         <div className={shared.tableWrapper}>
           <table className={shared.table}>
             <thead><tr><SortHeader table={table} column="kind">Kind</SortHeader><SortHeader table={table} column="number" className={shared.numeric}>Run</SortHeader><SortHeader table={table} column="state">State</SortHeader><SortHeader table={table} column="owner">Started by</SortHeader><SortHeader table={table} column="created">Started</SortHeader></tr></thead>

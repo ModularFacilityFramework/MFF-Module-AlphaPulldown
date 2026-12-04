@@ -53,7 +53,7 @@ function ProteomeList({ rows, tableKey, suggested, held, buttonFor, openUpid, on
                   {!p.suggestedName && p.strain ? <div className={styles.muted}>{`strain ${p.strain}`}</div> : null}
                   {suggested && (
                     <div className={styles.muted}>
-                      {p.emblFeatures ? 'EMBL has precomputed features for it (AlphaFold 2 features: they do not replace the AlphaFold 3 ones built here)' : 'No EMBL precomputed features'}
+                      {p.emblFeatures ? 'EMBL has precomputed features for it (AlphaFold 2 features: they do not replace the AlphaFold 3 ones this module will use)' : 'No EMBL precomputed features'}
                     </div>
                   )}
                 </td>
