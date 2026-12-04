@@ -1,0 +1,138 @@
+/* The Candidates tab. Buttons, inputs, tables and chips come from
+   SequencesTab.module.css; this file only holds what the tab adds. */
+
+.section {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  border-radius: 4px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background-color: var(--surface);
+  color: var(--ink);
+}
+
+.sectionOn {
+  border-left-color: var(--brand);
+}
+
+.sectionHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sectionToggle {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.sectionCount {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.sectionBody {
+  padding-top: 8px;
+  font-size: 13px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.checks label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.found {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.found li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.chipRemove {
+  background: none;
+  border: 0;
+  padding: 0 0 0 6px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.idsBox {
+  composes: textarea from './SequencesTab.module.css';
+  min-height: 70px;
+}
+
+.steps {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.wrap {
+  min-width: 160px;
+  max-width: 300px;
+  overflow-wrap: break-word;
+  font-size: 12px;
+}
+
+.methods {
+  white-space: pre-wrap;
+  font-size: 13px;
+  color: var(--ink);
+  background-color: var(--surface-alt);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 10px;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
