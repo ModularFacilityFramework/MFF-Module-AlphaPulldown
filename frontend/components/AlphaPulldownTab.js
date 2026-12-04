@@ -13,11 +13,12 @@
 // of the page (one tab per project the user can see, the Project template
 // first, + New project), and everything below shows the open project's items:
 // its targets (one or many, chosen in TargetBar) and its runs. The Project
-// template holds older work only. The tabs below follow the workflow: Bait
-// -> Candidates -> AlphaPulldown -> Modelling (ABCFold) -> Summary. Only Target
-// works so far; each later tab is visible but locked until the step before it
-// is confirmed (and until it is built). The Library tab is not tied to a
-// project: it is the proteomes and feature sets every user shares.
+// template holds older work only. The Library tab comes first and is not tied
+// to a project: it is the proteomes and feature sets every user shares. The
+// tabs after it follow the workflow: Bait -> Candidates -> AlphaPulldown ->
+// Modelling (ABCFold) -> Summary. Only Bait works so far; each later tab is
+// visible but locked until the step before it is confirmed (and until it is
+// built).
 //
 // Tab visibility is gated by GET /alphapulldown/page-access (see
 // backend/routes/pageAccessRoutes.js): staff (canManageUsers) always see
@@ -42,6 +43,7 @@ const NO_TARGETS = { projectId: null, project: null, list: [], readOnly: false, 
 // usesTarget: shows the target selector. isOpen({ project, target }): the tab
 // is greyed out (locked) until it returns true.
 const TABS = [
+  { key: 'library', label: 'Library', component: LibraryTab },
   { key: 'target', label: 'Bait', usesTarget: true, component: TargetTab },
   {
     key: 'baits',
@@ -55,7 +57,6 @@ const TABS = [
   { key: 'alphapulldown', label: 'AlphaPulldown', component: LockedStep, lockedMessage: 'Needs the confirmed candidates (not built yet)', isOpen: never },
   { key: 'modelling', label: 'Modelling (ABCFold)', component: LockedStep, lockedMessage: 'Needs the AlphaPulldown step (not built yet)', isOpen: never },
   { key: 'summary', label: 'Summary', component: LockedStep, lockedMessage: 'Needs the modelling step (not built yet)', isOpen: never },
-  { key: 'library', label: 'Library', component: LibraryTab },
   { key: 'setup', label: 'Setup', component: SetupTab }
 ];
 
@@ -155,9 +156,12 @@ function ProjectPage({ coreApi, selection, access, canManageUsers, userRoles }) 
   const targets = targetState.projectId === projectId ? targetState.list : [];
   const currentTarget = typeof targetId === 'number' ? targets.find(t => t.id === targetId) || null : null;
   const isLocked = tab => !!tab.isOpen && !tab.isOpen({ project: currentProject, target: currentTarget });
-  // A locked tab cannot be the current one: fall back to the first open tab.
+  // The saved tab wins; with none, the first tab (Library) opens. A locked tab
+  // cannot be the current one: it falls back to Bait, so choosing a bait that
+  // is not confirmed yet does not throw the user out of the workflow.
   const requested = visibleTabs.find(t => t.key === activeTab);
-  const currentTab = (requested && !isLocked(requested) ? requested : visibleTabs.find(t => !isLocked(t))) || visibleTabs[0];
+  const fallback = (requested && visibleTabs.find(t => t.key === 'target')) || visibleTabs.find(t => !isLocked(t)) || visibleTabs[0];
+  const currentTab = requested && !isLocked(requested) ? requested : fallback;
   if (!currentTab) return <div className={styles.loading}>You don&apos;t have access to any tab in this module.</div>;
 
   const ActiveComponent = currentTab.component;

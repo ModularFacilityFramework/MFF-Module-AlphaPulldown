@@ -6,12 +6,12 @@
 const express = require('express');
 
 const KNOWN_PAGES = [
+  { key: 'library', label: 'Library' },
   { key: 'target', label: 'Bait' },
   { key: 'baits', label: 'Candidates' },
   { key: 'alphapulldown', label: 'AlphaPulldown' },
   { key: 'modelling', label: 'Modelling (ABCFold)' },
   { key: 'summary', label: 'Summary' },
-  { key: 'library', label: 'Library' },
   { key: 'setup', label: 'Setup' }
 ];
 
