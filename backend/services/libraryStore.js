@@ -48,8 +48,7 @@ features/<feature set>/
     index/<sha256>.json          {sha256, length, sequence, file} of a protein,
                                  named by the SHA-256 of its sequence
 A feature file appears whole and is never replaced (written under a hidden
-.new.* name, then linked into place). The accounts that submit jobs need group
-write access to features/.
+.new.* name, then linked into place).
 
 Folders are immutable: a newer UniProt release or a new software/database
 configuration is a new folder, never an edit. A release downloaded with
