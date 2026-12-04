@@ -187,6 +187,8 @@ function describeProteomeRecord(p) {
   const assembly = p.genomeAssembly;
   const type = p.proteomeType || '';
   const redundantTo = p.redundantTo || '';
+  // UniProt keeps no protein entries (UniProtKB) for it, only UniParc sequences.
+  const uniparcOnly = stats.reviewedProteinCount === 0 && stats.unreviewedProteinCount === 0 && (p.proteinCount || 0) > 0;
   const exclusionReasons = Array.isArray(p.exclusionReasons) ? p.exclusionReasons : [];
   return {
     upid: p.id,
@@ -216,10 +218,10 @@ function describeProteomeRecord(p) {
     geneCount: p.geneCount || 0,
     proteinCount: p.proteinCount || 0,
     reviewedCount: stats.reviewedProteinCount === undefined ? null : stats.reviewedProteinCount,
-    unreviewedCount: stats.unreviewedProteinCount === undefined ? null : stats.unreviewedProteinCount,
+    // sequences no curator has seen count as unreviewed, UniParc-only ones too
+    unreviewedCount: stats.unreviewedProteinCount === undefined ? null : (uniparcOnly ? p.proteinCount : stats.unreviewedProteinCount),
     isoformCount: stats.isoformProteinCount === undefined ? null : stats.isoformProteinCount,
-    // UniProt keeps no protein entries (UniProtKB) for it, only UniParc sequences
-    uniparcOnly: stats.reviewedProteinCount === 0 && stats.unreviewedProteinCount === 0 && (p.proteinCount || 0) > 0,
+    uniparcOnly,
     annotationScore: p.annotationScore === undefined ? null : p.annotationScore,
     busco: busco
       ? {
@@ -242,11 +244,12 @@ async function proteomeInfo(upid) {
 }
 
 // Counts that UniProt itself computes for a proteome's entries, without
-// downloading them: protein existence level and annotation score.
+// downloading them: protein existence level, annotation score and how many are
+// named "uncharacterized".
 async function proteomeFacets(upid) {
   const params = new URLSearchParams({ query: `proteome:${upid}`, size: '0', facets: 'existence,annotation_score' });
   const body = await (await request(`${BASE}/uniprotkb/search?${params}`)).json();
-  const out = { existence: {}, annotationScore: {} };
+  const out = { existence: {}, annotationScore: {}, uncharacterized: null };
   const EXISTENCE = { 1: 'protein', 2: 'transcript', 3: 'homology', 4: 'predicted', 5: 'uncertain' };
   for (const facet of body.facets || []) {
     for (const v of facet.values || []) {
@@ -254,6 +257,11 @@ async function proteomeFacets(upid) {
       if (facet.name === 'annotation_score') out.annotationScore[v.value] = v.count;
     }
   }
+  const named = new URLSearchParams({ query: `(proteome:${upid}) AND (protein_name:uncharacterized)`, format: 'list', size: '1' });
+  const res = await request(`${BASE}/uniprotkb/search?${named}`);
+  await res.arrayBuffer();
+  const total = res.headers.get('x-total-results');
+  if (total !== null) out.uncharacterized = Number(total);
   return out;
 }
 
@@ -305,7 +313,7 @@ async function downloadProteome({ upid, reviewedOnly, isoforms = false, database
 // keywords, GO terms), streamed line by line to onLine. Returns the release
 // the answer came from so the caller can tell it matches the FASTA's.
 async function streamProteomeTable({ upid, isoforms = false, onLine }) {
-  const fields = 'accession,reviewed,protein_existence,annotation_score,keyword,go_p,go_c,go_f';
+  const fields = 'accession,reviewed,protein_name,protein_existence,annotation_score,keyword,go_p,go_c,go_f';
   const res = await request(
     `${BASE}/uniprotkb/stream?query=${encodeURIComponent(proteomeQuery(upid, false))}&format=tsv&fields=${fields}${isoforms ? '&includeIsoform=true' : ''}`,
     { timeoutMs: 15 * 60 * 1000 }

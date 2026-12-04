@@ -13,6 +13,7 @@ const paths = require('../services/libraryPaths');
 const library = require('../services/libraryService');
 const siteConfig = require('../services/siteConfig');
 const dates = require('../services/dates');
+const { adviseSet, splitOfRelease } = require('../services/proteinSets');
 const { warningsFor, estimateDownloadBytes } = require('../services/proteomeWarnings');
 const { SUGGESTED } = require('../services/suggestedProteomes');
 const { createDownloads } = require('../services/libraryDownloads');
@@ -75,6 +76,8 @@ function describeHeld(rows, { featureSets, usedBy, disk }) {
     legacy: !meta.folder,
     path: meta.folder ? `proteomes/${meta.folder}/${paths.releaseDirName(release)}` : `proteomes/${first.upid}/${release}`,
     files: rows.map(r => ({ id: Number(r.id), subset: r.subset, entries: r.entries, bytes: Number(r.bytes), sha256: r.sha256 })),
+    // reviewed and unreviewed proteins held; null where the release does not say
+    ...(({ reviewed, unreviewed }) => ({ reviewedCount: reviewed, unreviewedCount: unreviewed }))(splitOfRelease(rows, meta)),
     bytesOnDisk: disk,
     downloadedAt: first.downloaded_at,
     source: first.source,
@@ -167,6 +170,8 @@ module.exports = function buildRouter(coreApi) {
       isReference: card.isReference,
       proteinCount: card.proteinCount,
       reviewedCount: card.reviewedCount,
+      unreviewedCount: card.unreviewedCount,
+      advice: adviseSet(card),
       busco: card.busco ? { score: card.busco.score, duplicated: card.busco.duplicated, total: card.busco.total } : null,
       assemblyId: card.genomeAssembly ? card.genomeAssembly.id : '',
       estimatedBytes: estimateDownloadBytes(card.proteinCount),
@@ -255,6 +260,7 @@ module.exports = function buildRouter(coreApi) {
     res.json({
       card,
       warnings: warningsFor(card),
+      advice: adviseSet(card),
       facets,
       estimatedBytes: estimateDownloadBytes(card.proteinCount),
       sizeIsEstimate: true,

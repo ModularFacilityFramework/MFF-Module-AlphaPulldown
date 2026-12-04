@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const rules = require('./targetRules');
 const library = require('./libraryService');
 const libraryStore = require('./libraryStore');
+const { splitText, splitOfEntries } = require('./proteinSets');
 
 function parseJson(text, fallback = null) {
   if (!text) return fallback;
@@ -209,7 +210,10 @@ async function validateTarget(conn, targetRow, userId) {
     if (row) {
       try {
         entries = await libraryStore.loadIndex(config.libraryDir, library.versionOf(row));
-        used = { release: row.release_name, releaseDate: row.release_date, subset: row.subset, sha256: row.sha256, entries: row.entries };
+        used = {
+          release: row.release_name, releaseDate: row.release_date, subset: row.subset, sha256: row.sha256, entries: row.entries,
+          isoforms: row.release_name.endsWith('i'), ...splitOfEntries(entries)
+        };
       } catch (err) {
         entries = null;
       }
@@ -246,7 +250,7 @@ async function deleteTarget(conn, targetId) {
 // under the Project template.
 async function listTargets(conn, where, params) {
   const rows = await conn.query(
-    `SELECT t.id, t.name, t.status, t.genome_organism, t.genome_upid, t.updated_at, t.confirmed_at,
+    `SELECT t.id, t.name, t.status, t.genome_organism, t.genome_upid, t.genome_json, t.updated_at, t.confirmed_at,
             (SELECT COUNT(*) FROM alphapulldown_target_chains c WHERE c.target_id = t.id) AS chain_count
      FROM alphapulldown_targets t WHERE ${where} ORDER BY t.id`,
     params
@@ -256,6 +260,7 @@ async function listTargets(conn, where, params) {
     name: r.name,
     status: r.status,
     genome: r.genome_upid ? `${r.genome_organism || ''} (${r.genome_upid})`.trim() : '',
+    genomeSplit: (({ reviewedCount, unreviewedCount }) => splitText(reviewedCount, unreviewedCount))(parseJson(r.genome_json, {})),
     chains: Number(r.chain_count),
     updatedAt: r.updated_at,
     confirmedAt: r.confirmed_at

@@ -35,12 +35,31 @@ test('subcellular location groups count an entry once however many keywords it h
 test('the top keywords leave out the one every entry carries', () => {
   const kws = countTable(TABLE).topKeywords;
   assert.ok(!kws.some(k => k.keyword === 'Reference proteome'));
-  assert.deepStrictEqual(kws[0], { keyword: 'Membrane', count: 2 });
+  assert.deepStrictEqual(kws[0], { keyword: 'Membrane', count: 2, reviewed: 1 });
 });
 
 test('GO terms are counted per aspect with their ids', () => {
   const go = countTable(TABLE).go;
-  assert.deepStrictEqual(go.process[0], { term: 'transport', id: 'GO:0006810', count: 2 });
-  assert.deepStrictEqual(go.component, [{ term: 'plasma membrane', id: 'GO:0005886', count: 1 }]);
-  assert.deepStrictEqual(go.function, [{ term: 'transferase activity', id: 'GO:0016740', count: 1 }]);
+  assert.deepStrictEqual(go.process[0], { term: 'transport', id: 'GO:0006810', count: 2, reviewed: 2 });
+  assert.deepStrictEqual(go.component, [{ term: 'plasma membrane', id: 'GO:0005886', count: 1, reviewed: 1 }]);
+  assert.deepStrictEqual(go.function, [{ term: 'transferase activity', id: 'GO:0016740', count: 1, reviewed: 1 }]);
+});
+
+test('every classification count says how much comes from curated entries', () => {
+  const r = countTable(TABLE);
+  assert.strictEqual(r.reviewedEntries, 2);
+  const membrane = r.locationGroups.find(g => g.group === 'Membrane');
+  assert.deepStrictEqual(membrane, { group: 'Membrane', count: 2, reviewed: 1 }); // P5 is automatic
+});
+
+test('proteins named Uncharacterized are counted, curated and not', () => {
+  const header = ['Entry', 'Reviewed', 'Protein names'].join('\t');
+  const r = countTable([
+    header,
+    row('A', 'unreviewed', 'Uncharacterized protein'),
+    row('B', 'reviewed', 'Uncharacterized protein YifB'),
+    row('C', 'unreviewed', 'Uncharacterised MFS transporter'),
+    row('D', 'reviewed', 'Kinase (Uncharacterized protein p1)')
+  ].join('\n'));
+  assert.deepStrictEqual(r.uncharacterized, { count: 3, reviewed: 1 });
 });

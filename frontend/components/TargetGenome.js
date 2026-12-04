@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { formatDate } from '../utils/dates';
+import { splitText } from '../utils/libraryFormat';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 
@@ -27,6 +28,7 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, o
     organism: item => item.organism,
     taxon: { value: item => item.taxId, type: 'number' },
     proteins: { value: item => item.proteinCount, type: 'number' },
+    reviewed: { value: item => item.reviewedCount, type: 'number' },
     library: item => describeLibrary(item.inLibrary)
   }, { rememberAs: 'alphapulldown.target.genome-search' });
 
@@ -53,7 +55,10 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, o
   }
 
   function choose(item) {
-    onChoose({ upid: item.upid, organism: item.organism, taxId: item.taxId, input: text.trim(), via });
+    onChoose({
+      upid: item.upid, organism: item.organism, taxId: item.taxId, input: text.trim(), via,
+      proteinCount: item.proteinCount, reviewedCount: item.reviewedCount, unreviewedCount: item.unreviewedCount
+    });
     setResults(null);
   }
 
@@ -66,6 +71,11 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, o
           {genome.proteomeType ? `, ${genome.proteomeType.toLowerCase()}` : ''}
           {genome.genomeAssembly && genome.genomeAssembly.id ? `, genome assembly ${genome.genomeAssembly.id}` : ''}
           {genome.chosenAt ? ` (chosen ${formatDate(genome.chosenAt)})` : ''}
+          <div>
+            {splitText(genome.reviewedCount, genome.unreviewedCount)
+              ? `Its proteins: ${splitText(genome.reviewedCount, genome.unreviewedCount)}. Reviewed (Swiss-Prot) entries are curator-checked; the annotation of unreviewed (TrEMBL) ones is automatic.`
+              : 'Reviewed and unreviewed numbers were not recorded for this choice yet; saving the bait records them.'}
+          </div>
         </div>
       ) : (
         <p className={shared.hint}>No genome chosen yet. Chains can only be confirmed as coming from a genome once you choose one.</p>
@@ -92,7 +102,7 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, o
               <p className={shared.muted}>{results.label}</p>
               {results.items.length === 0 ? <p className={shared.empty}>No proteome found.</p> : (
                 <table className={shared.table}>
-                  <thead><tr><th /><SortHeader table={found} column="upid">Proteome</SortHeader><SortHeader table={found} column="organism">Organism</SortHeader><SortHeader table={found} column="taxon">Taxon</SortHeader><SortHeader table={found} column="proteins" className={shared.numeric}>Proteins</SortHeader><SortHeader table={found} column="library">Shared library</SortHeader></tr></thead>
+                  <thead><tr><th /><SortHeader table={found} column="upid">Proteome</SortHeader><SortHeader table={found} column="organism">Organism</SortHeader><SortHeader table={found} column="taxon">Taxon</SortHeader><SortHeader table={found} column="proteins" className={shared.numeric}>Proteins</SortHeader><SortHeader table={found} column="reviewed">Reviewed, unreviewed</SortHeader><SortHeader table={found} column="library">Shared library</SortHeader></tr></thead>
                   <tbody>
                     {found.rows.map(item => (
                       <tr key={item.upid}>
@@ -101,6 +111,7 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, o
                         <td>{item.organism}</td>
                         <td>{item.taxId}</td>
                         <td className={shared.numeric}>{item.proteinCount.toLocaleString('en-GB')}</td>
+                        <td>{splitText(item.reviewedCount, item.unreviewedCount)}</td>
                         <td>{describeLibrary(item.inLibrary)}</td>
                       </tr>
                     ))}
@@ -115,7 +126,7 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, o
       {needsLibrary && genome && (
         <div className={shared.warningBanner}>
           <span>
-            {`Your own sequences can only be checked against ${genome.upid} once that proteome is in the shared library.`}
+            {`Your own sequences can only be checked against ${genome.upid} once that proteome is in the shared library. Adding it takes all its entries (reviewed and unreviewed), canonical sequences only.`}
           </span>
           {!readOnly && (
             <div className={shared.controls}>

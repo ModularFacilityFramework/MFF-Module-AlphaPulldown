@@ -14,10 +14,18 @@ export function percentText(part, whole) {
   return whole > 0 && part !== null && part !== undefined ? `${((100 * part) / whole).toFixed(1)}%` : '';
 }
 
-// "Reviewed 4,403 (100.0%)" in a table cell; '' when UniProt gives no count.
-export function reviewedText(p) {
-  if (p.reviewedCount === null || p.reviewedCount === undefined) return '';
-  return `${count(p.reviewedCount)} (${percentText(p.reviewedCount, p.proteinCount)})`;
+// "340 reviewed, 3,519 unreviewed" - how every set of proteins is described;
+// '' when that was never recorded.
+export function splitText(reviewed, unreviewed) {
+  if (reviewed === null || reviewed === undefined || unreviewed === null || unreviewed === undefined) return '';
+  return `${count(reviewed)} reviewed, ${count(unreviewed)} unreviewed`;
+}
+
+// One protein's status.
+export function statusText(reviewed) {
+  if (reviewed === true) return 'reviewed (Swiss-Prot)';
+  if (reviewed === false) return 'unreviewed (TrEMBL)';
+  return '';
 }
 
 // A release label as people read it: 2026_04, or 2026_04 with isoforms.

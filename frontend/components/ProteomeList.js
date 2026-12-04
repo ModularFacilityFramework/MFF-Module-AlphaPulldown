@@ -3,7 +3,7 @@
 // stop a download.
 import React from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
-import { formatBytes, count, reviewedText, releaseText } from '../utils/libraryFormat';
+import { formatBytes, count, percentText, splitText, releaseText } from '../utils/libraryFormat';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 
@@ -32,7 +32,7 @@ function ProteomeList({ rows, tableKey, suggested, openUpid, onOpen, onDownload,
             <SortHeader table={table} column="upid">Proteome</SortHeader>
             <SortHeader table={table} column="reference">Status</SortHeader>
             <SortHeader table={table} column="proteins" className={styles.numeric}>Proteins</SortHeader>
-            <SortHeader table={table} column="reviewed" className={styles.numeric}>Reviewed</SortHeader>
+            <SortHeader table={table} column="reviewed" className={styles.numeric}>Reviewed, unreviewed</SortHeader>
             <SortHeader table={table} column="busco" className={styles.numeric}>BUSCO</SortHeader>
             <SortHeader table={table} column="assembly">Assembly</SortHeader>
             <SortHeader table={table} column="size" className={styles.numeric}>Download</SortHeader>
@@ -60,7 +60,11 @@ function ProteomeList({ rows, tableKey, suggested, openUpid, onOpen, onDownload,
                   )}
                 </td>
                 <td className={styles.numeric}>{count(p.proteinCount)}</td>
-                <td className={styles.numeric}>{reviewedText(p)}</td>
+                <td className={styles.numeric}>
+                  {splitText(p.reviewedCount, p.unreviewedCount)}
+                  {p.reviewedCount > 0 && <div className={styles.muted}>{`${percentText(p.reviewedCount, p.proteinCount)} reviewed`}</div>}
+                  {p.advice && p.advice.use && <div className={styles.muted} title={p.advice.text}>{`suggested set: ${p.advice.use === 'either' ? 'either' : p.advice.use}`}</div>}
+                </td>
                 <td className={styles.numeric}>{p.busco ? `${p.busco.score}%` : ''}</td>
                 <td className={styles.mono}>{p.assemblyId}</td>
                 <td className={styles.numeric}>

@@ -114,3 +114,35 @@
   padding: 12px;
   margin: 10px 0;
 }
+
+.barSplit {
+  grid-column: 2 / -1;
+  font-size: 11px;
+  color: var(--ink-muted);
+}
+
+.helpBox {
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--info);
+  border-radius: 4px;
+  background-color: var(--surface-alt);
+  padding: 8px 10px;
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.helpToggle {
+  background: none;
+  border: 0;
+  padding: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.helpList {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}

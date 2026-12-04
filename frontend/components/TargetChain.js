@@ -4,6 +4,7 @@
 // peptide), copies, and what the check against the genome said.
 import React, { useState } from 'react';
 import { formatDate } from '../utils/dates';
+import { statusText } from '../utils/libraryFormat';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 
@@ -80,6 +81,10 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove })
     <div className={styles.chainCard}>
       <div className={styles.chainHeader}>
         <span className={styles.chainNumber}>{`Chain ${index + 1}`}</span>
+        {chain.origin === 'uniprot' && info && statusText(info.reviewed) && (
+          <span className={`${shared.chip} ${info.reviewed ? shared.chipGreen : shared.chipAmber}`}>{statusText(info.reviewed)}</span>
+        )}
+        {chain.origin === 'sequence' && <span className={shared.chip}>own sequence, not a UniProt entry</span>}
         <input
           className={shared.input}
           type="text"
@@ -141,12 +146,13 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove })
           </div>
           {results && (
             <div className={styles.searchResults}>
+              <div className={styles.searchRow}>This search lists reviewed (Swiss-Prot) entries only; for an unreviewed one, type its accession.</div>
               {results.length === 0 && <div className={styles.searchRow}>No matches.</div>}
               {results.map(r => (
                 <div key={r.accession} className={styles.searchRow}>
                   <button type="button" className={shared.btnGreen} onClick={() => pick(r)}>Use</button>
                   <span className={shared.mono}>{r.accession}</span>
-                  <span>{[r.gene, r.name, r.organism, r.length ? `${r.length} aa` : ''].filter(Boolean).join(' - ')}</span>
+                  <span>{[r.gene, r.name, r.organism, r.length ? `${r.length} aa` : '', statusText(r.reviewed)].filter(Boolean).join(' - ')}</span>
                 </div>
               ))}
             </div>
@@ -163,7 +169,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove })
             info.gene && `gene ${info.gene}`,
             info.organism && `${info.organism}${info.taxId ? ` (taxon ${info.taxId})` : ''}`,
             info.release && `UniProt release ${info.release}${info.releaseDate ? `, ${formatDate(info.releaseDate)}` : ''}`,
-            info.reviewed === false && 'unreviewed'
+            statusText(info.reviewed)
           ].filter(Boolean).join(' - ')}
         </p>
       )}
@@ -193,6 +199,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove })
         <p className={styles.verdict}>
           <strong className={verdict.className}>{verdict.text}. </strong>
           {validation.detail}
+          {validation.match && statusText(validation.match.reviewed) ? ` ${validation.match.accession} is ${statusText(validation.match.reviewed)}.` : ''}
         </p>
       )}
       {!verdict && chain.saved && <p className={styles.verdict}>Changed since it was last saved and checked.</p>}

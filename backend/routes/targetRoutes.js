@@ -292,6 +292,15 @@ module.exports = function buildRouter(coreApi) {
       if (!uniprot.UPID.test(String(wanted.upid || ''))) throw httpError(400, 'The genome must be a UniProt proteome id (UP followed by 9 digits).');
       if (existing && existing.genome && existing.genome.upid === wanted.upid) {
         const { upid, organism, taxId, ...detail } = existing.genome;
+        // A genome chosen before the reviewed counts were kept gets them now, if UniProt answers.
+        if (detail.reviewedCount === undefined) {
+          const info = await uniprot.proteomeInfo(upid).catch(() => null);
+          if (info) {
+            Object.assign(detail, {
+              proteinCount: info.proteinCount, reviewedCount: info.reviewedCount, unreviewedCount: info.unreviewedCount, uniparcOnly: info.uniparcOnly
+            });
+          }
+        }
         genome = { upid, organism, taxId, detail };
       } else {
         let info;

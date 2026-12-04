@@ -1,5 +1,6 @@
 // The plain-words warnings shown on a proteome in the search results and on
 // its ID card. They inform and never block a download. Pure functions.
+const { coversGenes } = require('./proteinSets');
 
 const BYTES_PER_ENTRY = 460; // measured: E. coli K12 430, M. tuberculosis H37Rv 485 (FASTA)
 const FEW_REVIEWED_PERCENT = 10;
@@ -47,7 +48,11 @@ function warningsFor(card) {
     if (card.reviewedCount === 0) {
       out.push({ code: 'no_reviewed', text: 'No reviewed (Swiss-Prot) entries: every annotation (function, location) is automatic, so the Candidates filters on them are less reliable.' });
     } else if (pct < FEW_REVIEWED_PERCENT) {
-      out.push({ code: 'few_reviewed', text: `Few reviewed (Swiss-Prot) entries: ${card.reviewedCount.toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')} (${pct.toFixed(1)}%). The other annotations (function, location) are automatic, so the Candidates filters on them are less reliable.` });
+      const first = `Few reviewed (Swiss-Prot) entries: ${card.reviewedCount.toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')} (${pct.toFixed(1)}%).`;
+      const rest = coversGenes(card)
+        ? 'They still amount to about one protein per gene, so the reviewed set is the one to use; the annotations of the other entries are automatic.'
+        : 'The other annotations (function, location) are automatic, so the Candidates filters on them are less reliable.';
+      out.push({ code: 'few_reviewed', text: `${first} ${rest}` });
     }
   }
   if (card.busco) {
