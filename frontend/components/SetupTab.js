@@ -17,7 +17,7 @@ const ENVIRONMENT_FIELDS = [
 ];
 
 const RESOURCE_FIELDS = [
-  { key: 'msa_partition', tip: 'partition', label: 'Partition (blank = cluster default)', type: 'text' },
+  { key: 'msa_partition', tip: 'partition', label: 'Partition (blank = cpu)', type: 'text' },
   { key: 'msa_cpus_per_task', tip: 'cpus', label: 'CPUs per protein', type: 'number' },
   { key: 'msa_mem', tip: 'memory', label: 'Memory per protein (e.g. 64G)', type: 'text' },
   { key: 'msa_time', tip: 'wall_time', label: 'Wall time per protein (e.g. 10:00:00)', type: 'text' },
@@ -139,9 +139,9 @@ function SetupTab({ coreApi, canAdminister }) {
     {canAdminister && <LibrarySettings api={api} />}
     <form className={styles.form} onSubmit={handleSubmit}>
       <p className={styles.hint}>
-        These are your own settings for the jobs of the AlphaPulldown step, which is not available yet: nothing here
-        starts a job today. Account, email and every project&apos;s files come from your core account and
-        core-provisioned workspace.
+        These are your own settings for cluster jobs. Precomputing a proteome&apos;s features (in the Library) uses
+        them; the other AlphaPulldown steps are not available yet. Account, email and every project&apos;s files come
+        from your core account and core-provisioned workspace.
       </p>
 
       {!workspace.active && (
