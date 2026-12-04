@@ -334,6 +334,12 @@ module.exports = function buildRouter(coreApi) {
     const ids = rows.map(r => Number(r.id));
     const [{ n }] = await conn.query(`SELECT COUNT(*) AS n FROM alphapulldown_project_sequences WHERE proteome_id IN (${ids.map(() => '?').join(', ')})`, ids);
     if (Number(n) > 0) throw httpError(409, `${Number(n).toLocaleString('en-GB')} protein(s) in projects come from this proteome. Remove them from those projects first.`);
+    const [{ busy }] = await conn.query(
+      `SELECT COUNT(*) AS busy FROM alphapulldown_feature_jobs j JOIN alphapulldown_feature_runs r ON r.id = j.run_id
+       WHERE r.proteome_id IN (${ids.map(() => '?').join(', ')}) AND j.state IN ('WAITING', 'PENDING', 'RUNNING', 'CONFIGURING', 'COMPLETING', 'SUSPENDED', 'UNKNOWN') AND r.status = 'running'`,
+      ids
+    );
+    if (Number(busy) > 0) throw httpError(409, 'Features of this proteome are being computed. Stop that run first.');
     const sets = await conn.query(`SELECT set_key FROM alphapulldown_library_feature_sets WHERE proteome_id IN (${ids.map(() => '?').join(', ')})`, ids);
     for (const set of sets) await store.removeFeatureSet(config.libraryDir, set.set_key);
     for (const r of rows) await store.removeProteome(config.libraryDir, library.versionOf(r));

@@ -453,3 +453,69 @@ CREATE TABLE IF NOT EXISTS alphapulldown_candidate_lists (
   UNIQUE KEY uniq_candidate_name (target_id, name),
   KEY idx_candidate_target (target_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Precomputing the features of a whole proteome into the shared library, one
+-- row per feature set, shared by everyone allowed to run it. status is what
+-- was last asked for: 'running' or 'stopped'.
+CREATE TABLE IF NOT EXISTS alphapulldown_feature_runs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  proteome_id BIGINT NOT NULL,
+  set_key VARCHAR(120) NOT NULL,
+  scope VARCHAR(10) NOT NULL DEFAULT 'all',
+  -- NULL: every protein of the scope; else a timing test of this many
+  sample_size INT NULL,
+  status VARCHAR(10) NOT NULL DEFAULT 'running',
+  created_by BIGINT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_feature_run_set (set_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One Slurm job (a batch of proteins) of a run, submitted by user_id from a
+-- folder in that user's workspace. state: WAITING (not sent yet), NOT_SENT,
+-- REFUSED, UNKNOWN (may be queued) or Slurm's own state.
+CREATE TABLE IF NOT EXISTS alphapulldown_feature_jobs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  run_dir VARCHAR(300) NOT NULL DEFAULT '',
+  names_json MEDIUMTEXT NOT NULL,
+  cpus INT NOT NULL DEFAULT 1,
+  method VARCHAR(50) NOT NULL DEFAULT '',
+  hardware VARCHAR(100) NOT NULL DEFAULT '',
+  slurm_job_id VARCHAR(20) NULL,
+  state VARCHAR(30) NOT NULL DEFAULT 'WAITING',
+  message VARCHAR(600) NOT NULL DEFAULT '',
+  ingested TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_feature_job_run (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- What happened to each protein in each job that took it up.
+CREATE TABLE IF NOT EXISTS alphapulldown_feature_results (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  job_id BIGINT NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  length INT NOT NULL,
+  status VARCHAR(12) NOT NULL,
+  seconds INT NOT NULL DEFAULT 0,
+  exit_code INT NOT NULL DEFAULT 0,
+  node VARCHAR(100) NOT NULL DEFAULT '',
+  started_at DATETIME NULL,
+  ended_at DATETIME NULL,
+  error VARCHAR(600) NOT NULL DEFAULT '',
+  UNIQUE KEY uniq_feature_result (job_id, name),
+  KEY idx_feature_result_run (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Who started, stopped or resumed a run, and when.
+CREATE TABLE IF NOT EXISTS alphapulldown_feature_events (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  action VARCHAR(20) NOT NULL,
+  detail VARCHAR(600) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_feature_event_run (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

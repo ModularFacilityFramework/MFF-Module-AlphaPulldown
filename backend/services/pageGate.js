@@ -10,7 +10,8 @@ const { sendFailure } = require('./httpError');
 // core's useRoles().canManageUsers, which is what the screen goes by
 const SEES_ALL = ['developer', 'administrator', 'facility_manager', 'facility_staff'];
 
-function pageGate(coreApi, pageKey) {
+// core: false for a right that is not a page core knows of.
+function pageGate(coreApi, pageKey, { core = true } = {}) {
   const own = async (req, res, next) => {
     try {
       const roles = (req.user && req.user.roles) || [];
@@ -28,7 +29,7 @@ function pageGate(coreApi, pageKey) {
       return sendFailure(res, 'Failed to check page access', err);
     }
   };
-  return typeof coreApi.requirePage === 'function' ? [coreApi.requirePage(pageKey), own] : [own];
+  return core && typeof coreApi.requirePage === 'function' ? [coreApi.requirePage(pageKey), own] : [own];
 }
 
 module.exports = { pageGate, SEES_ALL };
