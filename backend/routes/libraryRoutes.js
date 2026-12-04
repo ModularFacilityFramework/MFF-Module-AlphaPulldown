@@ -15,7 +15,7 @@ const siteConfig = require('../services/siteConfig');
 const dates = require('../services/dates');
 const { adviseSet, splitOfRelease } = require('../services/proteinSets');
 const { warningsFor, estimateDownloadBytes } = require('../services/proteomeWarnings');
-const { SUGGESTED } = require('../services/suggestedProteomes');
+const { SUGGESTED, EMBL_MODELS, hasEmblFeatures } = require('../services/suggestedProteomes');
 const { createDownloads } = require('../services/libraryDownloads');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const { requireSomeProject } = require('../services/scienceProjects');
@@ -215,20 +215,28 @@ module.exports = function buildRouter(coreApi) {
     res.json({ featureSetTag });
   }));
 
-  // GET /api/alphapulldown/library/suggested - the suggested list, with live sizes
+  // The rows of one suggested group, with live sizes; UniProt is asked a few at
+  // a time and one that does not answer says so without losing the others.
+  async function suggestions(group, held) {
+    const out = [];
+    for (let i = 0; i < group.length; i += 4) {
+      out.push(...await Promise.all(group.slice(i, i + 4).map(async s => {
+        try {
+          const card = await remembered(`card:${s.upid}`, () => uniprot.proteomeInfo(s.upid));
+          return { ...summaryOf(card, held), suggestedName: s.name, emblFeatures: s.emblFeatures };
+        } catch (err) {
+          return { upid: s.upid, suggestedName: s.name, emblFeatures: s.emblFeatures, error: err.message, warnings: [], inLibrary: [] };
+        }
+      })));
+    }
+    return out;
+  }
+
+  // GET /api/alphapulldown/library/suggested - the suggested lists, with live sizes
   router.get('/library/suggested', auth, withConn('Failed to read the suggestions', async (req, res, conn) => {
     const config = await library.loadConfig(conn);
     const held = config.configured ? heldIndex(await heldProteomes(conn, config)) : new Map();
-    const results = [];
-    for (const s of SUGGESTED) {
-      try {
-        const card = await remembered(`card:${s.upid}`, () => uniprot.proteomeInfo(s.upid));
-        results.push({ ...summaryOf(card, held), suggestedName: s.name, emblFeatures: s.emblFeatures });
-      } catch (err) {
-        results.push({ upid: s.upid, suggestedName: s.name, emblFeatures: s.emblFeatures, error: err.message, warnings: [], inLibrary: [] });
-      }
-    }
-    res.json({ results });
+    res.json({ results: await suggestions(SUGGESTED, held), emblModels: await suggestions(EMBL_MODELS, held) });
   }));
 
   // GET /api/alphapulldown/library/search?q= - UniProt proteomes by organism
@@ -268,7 +276,6 @@ module.exports = function buildRouter(coreApi) {
       card = held[0].card;
       offline = `UniProt did not answer (${err.message}); this is what was recorded when the proteome was downloaded.`;
     }
-    const sample = SUGGESTED.find(s => s.upid === upid);
     res.json({
       card,
       warnings: warningsFor(card),
@@ -276,7 +283,7 @@ module.exports = function buildRouter(coreApi) {
       facets,
       estimatedBytes: estimateDownloadBytes(card.proteinCount),
       sizeIsEstimate: true,
-      emblFeatures: sample ? sample.emblFeatures : false,
+      emblFeatures: hasEmblFeatures(upid),
       currentRelease: await uniprotReleaseNow(),
       offline,
       held

@@ -2,6 +2,10 @@
 // it and UniProt's current release. A pure function with no imports (it is
 // unit-tested from the backend's test run).
 //
+// From this many proteins a download asks first (the same size from which the
+// backend warns "very large").
+export const VERY_LARGE_PROTEINS = 20000;
+
 // releases: the release labels held in full (all entries), e.g. '2026_04', or
 // '2026_04i' for one taken with isoforms. current: UniProt's release now, ''
 // when it could not be asked. isoforms: what a download would take now.

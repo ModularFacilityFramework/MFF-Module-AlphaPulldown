@@ -8,10 +8,17 @@ const path = require('path');
 function releaseState() {
   const source = fs.readFileSync(path.join(__dirname, '../../frontend/utils/releaseState.js'), 'utf8').replace(/^export /gm, '');
   // eslint-disable-next-line no-new-func
-  return new Function(`${source}\nreturn { downloadChoice, heldReleases };`)();
+  return new Function(`${source}\nreturn { downloadChoice, heldReleases, VERY_LARGE_PROTEINS };`)();
 }
 
-const { downloadChoice, heldReleases } = releaseState();
+const { downloadChoice, heldReleases, VERY_LARGE_PROTEINS } = releaseState();
+
+test('the screen asks first from the size the backend calls very large', () => {
+  const { warningsFor } = require('./proteomeWarnings');
+  const codes = n => warningsFor({ proteinCount: n, reviewedCount: n, isReference: true }).map(w => w.code);
+  assert.ok(codes(VERY_LARGE_PROTEINS).includes('very_large'));
+  assert.ok(!codes(VERY_LARGE_PROTEINS - 1).includes('very_large'));
+});
 
 test('nothing held: Download', () => {
   assert.deepStrictEqual(downloadChoice([], '2026_04', false), { label: 'Download', disabled: false });

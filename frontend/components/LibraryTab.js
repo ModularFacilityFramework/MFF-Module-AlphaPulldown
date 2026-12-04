@@ -27,6 +27,7 @@ function LibraryTab({ coreApi, selection }) {
   const { canManageUsers } = useRoles(useAuth().userData);
   const [library, setLibrary] = useState(null);
   const [suggested, setSuggested] = useState(null);
+  const [emblModels, setEmblModels] = useState(null);
   const [downloads, setDownloads] = useState([]);
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
@@ -44,7 +45,7 @@ function LibraryTab({ coreApi, selection }) {
     .then(res => setDownloads(res.data.downloads || []))
     .catch(() => {}), [api]);
   const loadSuggested = useCallback(() => api.get('/alphapulldown/library/suggested')
-    .then(res => setSuggested(res.data.results))
+    .then(res => { setSuggested(res.data.results); setEmblModels(res.data.emblModels || []); })
     .catch(err => setError(err.response?.data?.error || err.message)), [api]);
 
   useEffect(() => { load(); loadDownloads(); }, [load, loadDownloads]);
@@ -180,6 +181,15 @@ function LibraryTab({ coreApi, selection }) {
           {!suggested
             ? <p className={styles.empty}>Asking UniProt...</p>
             : <ProteomeList rows={suggested} tableKey="alphapulldown.library.suggested" suggested held={library.proteomes} currentRelease={library.currentRelease} isoforms={isoforms} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
+          {emblModels && emblModels.length > 0 && (
+            <>
+              <h4 className={styles.sectionTitle}>EMBL model organisms</h4>
+              <p className={styles.hint}>
+                The 16 organisms EMBL offers precomputed AlphaPulldown features for. Downloading here takes their UniProt proteome, not EMBL&apos;s features, which are AlphaFold 2 ones.
+              </p>
+              <ProteomeList rows={emblModels} tableKey="alphapulldown.library.embl" suggested held={library.proteomes} currentRelease={library.currentRelease} isoforms={isoforms} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />
+            </>
+          )}
         </>
       )}
       {card}
