@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import TargetChain from './TargetChain';
 import TargetGenome from './TargetGenome';
 import TargetModel from './TargetModel';
-import { usePageDraft } from '../utils/pageState';
+import { usePageDraft, usePageState } from '../utils/pageState';
 import { formatDateTime } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
@@ -88,6 +88,8 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
   const [saved, setSaved] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  // Whether the chains' protein search shows reviewed entries only: one choice per user.
+  const [reviewedOnly, setReviewedOnly] = usePageState('bait:search-reviewed-only', false, v => typeof v === 'boolean');
   const [acknowledged, setAcknowledged] = useState(false);
   const [libraryMessage, setLibraryMessage] = useState('');
   const mounted = useRef(true);
@@ -242,6 +244,8 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
             index={index}
             count={draft.chains.length}
             readOnly={readOnly}
+            reviewedOnly={reviewedOnly}
+            onReviewedOnly={setReviewedOnly}
             onChange={patch => changeChain(index, patch)}
             onRemove={() => setDraft(prev => ({ ...prev, chains: prev.chains.filter((c, i) => i !== index) }))}
           />

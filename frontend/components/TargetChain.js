@@ -4,7 +4,7 @@
 // peptide), copies, and what the check against the genome said.
 import React, { useState } from 'react';
 import { formatDate } from '../utils/dates';
-import { statusText } from '../utils/libraryFormat';
+import { statusText, splitText, count as formatCount } from '../utils/libraryFormat';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 
@@ -19,7 +19,22 @@ function cleanedLength(text) {
   return body.replace(/\s+/g, '').replace(/\*/g, '').length;
 }
 
-function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove }) {
+function shownRows(results, reviewedOnly) {
+  return reviewedOnly ? results.rows.filter(r => r.reviewed) : results.rows;
+}
+
+// How many of each kind are listed, out of how many UniProt matched.
+function searchSummary(results, reviewedOnly) {
+  const listed = results.rows.filter(r => r.reviewed).length;
+  const others = results.rows.length - listed;
+  const { reviewed, unreviewed } = results.totals;
+  if (reviewedOnly) {
+    return `Showing ${formatCount(listed)} of ${formatCount(reviewed)} reviewed matches; ${formatCount(unreviewed)} unreviewed matches are hidden.`;
+  }
+  return `Showing ${splitText(listed, others)}, reviewed first (UniProt matched ${splitText(reviewed, unreviewed)}).`;
+}
+
+function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, reviewedOnly = false, onReviewedOnly = () => {} }) {
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState('');
   // The search text is part of the chain's draft, so it is remembered with it.
@@ -54,8 +69,8 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove })
     if (!query.trim()) return;
     setSearching(true);
     setLookupError('');
-    api.get('/alphapulldown/uniprot/search', { params: { q: query.trim(), reviewed: 1 } })
-      .then(res => setResults(res.data.results))
+    api.get('/alphapulldown/uniprot/search', { params: { q: query.trim(), reviewed: 'both' } })
+      .then(res => setResults({ rows: res.data.results, totals: res.data.totals }))
       .catch(err => setLookupError(err.response?.data?.error || err.message))
       .finally(() => setSearching(false));
   }
@@ -140,21 +155,29 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove })
             </button>
             <span className={shared.muted}>or search</span>
             <form onSubmit={search} className={styles.lookup}>
-              <input className={shared.input} type="text" placeholder="Gene or protein name" value={query} onChange={e => setQuery(e.target.value)} />
+              <input className={shared.input} type="text" placeholder="Gene or protein name (add the organism to narrow)" value={query} onChange={e => setQuery(e.target.value)} />
               <button type="submit" className={shared.btnGray} disabled={searching || !query.trim()}>{searching ? 'Searching...' : 'Search UniProt'}</button>
             </form>
           </div>
           {results && (
             <div className={styles.searchResults}>
-              <div className={styles.searchRow}>This search lists reviewed (Swiss-Prot) entries only; for an unreviewed one, type its accession.</div>
-              {results.length === 0 && <div className={styles.searchRow}>No matches.</div>}
-              {results.map(r => (
+              <div className={styles.searchRow}>
+                <span>{searchSummary(results, reviewedOnly)}</span>
+                <label className={shared.checkboxField}>
+                  <input type="checkbox" checked={reviewedOnly} onChange={e => onReviewedOnly(e.target.checked)} />
+                  <span>Reviewed only</span>
+                </label>
+              </div>
+              {shownRows(results, reviewedOnly).length === 0 && <div className={styles.searchRow}>No matches.</div>}
+              {shownRows(results, reviewedOnly).map(r => (
                 <div key={r.accession} className={styles.searchRow}>
                   <button type="button" className={shared.btnGreen} onClick={() => pick(r)}>Use</button>
                   <span className={shared.mono}>{r.accession}</span>
-                  <span>{[r.gene, r.name, r.organism, r.length ? `${r.length} aa` : '', statusText(r.reviewed)].filter(Boolean).join(' - ')}</span>
+                  <span className={`${shared.chip} ${r.reviewed ? shared.chipGreen : shared.chipAmber}`}>{r.reviewed ? 'reviewed' : 'unreviewed'}</span>
+                  <span>{[r.gene, r.name, r.organism, r.length ? `${r.length} aa` : ''].filter(Boolean).join(' - ')}</span>
                 </div>
               ))}
+              <div className={styles.searchRow}>A strain UniProt holds only in UniParc (some non-reference proteomes) may have no entries of its own here: use &quot;My own sequence&quot;.</div>
             </div>
           )}
         </>
