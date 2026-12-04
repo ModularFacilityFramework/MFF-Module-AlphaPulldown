@@ -34,6 +34,7 @@ const STATUS_REFRESHES_PER_SYNC = 50;
 const SUBMITS_PER_SYNC = 6;
 const SYNC_BUDGET_MS = 25000;
 const STALE_CLAIM_MINUTES = 5;
+const UNKNOWN_SUBMISSION = 'It is not known whether this pair was submitted. Check the ABCFold jobs before pressing retry.';
 const INSERT_CHUNK = 500;
 const PREVIEW_PAIRS = 10;
 
@@ -375,11 +376,12 @@ module.exports = function buildRouter(coreApi) {
   // Submits queued pairs while fewer than max_parallel are in flight. Stops at
   // the first failure (so a missing ABCFold module is one error, not hundreds)
   // and reports it; a pair that fails three times is closed as SUBMIT_FAILED.
+  // A pair that may have been submitted is closed at once, never sent again.
   async function submitQueued(conn, req, run, project, workspace, deadline) {
     await conn.query(
-      `UPDATE alphapulldown_cofold_items SET state = 'QUEUED'
+      `UPDATE alphapulldown_cofold_items SET state = 'SUBMIT_FAILED', last_error = ?
        WHERE run_id = ? AND state = 'SUBMITTING' AND abcfold_job_id IS NULL AND claimed_at < NOW() - INTERVAL ${STALE_CLAIM_MINUTES} MINUTE`,
-      [run.id]
+      [UNKNOWN_SUBMISSION, run.id]
     );
     const counts = await countsFor(conn, run.id);
     const slots = Math.max(0, run.max_parallel - counts.running);
@@ -425,10 +427,11 @@ module.exports = function buildRouter(coreApi) {
       const created = await abcfold.createJob(coreApi, req.headers.authorization, body);
 
       if (!created.success) {
-        const message = created.status === 403
-          ? 'You are not allowed to submit through the ABCFold module (is your Slurm access set up?).'
-          : String(created.error).slice(0, 400);
-        const exhausted = item.attempts + 1 >= cofold.MAX_SUBMIT_ATTEMPTS;
+        // the other module's own words, unchanged when it sent any
+        let message = String(created.error).slice(0, 1000);
+        if (created.mayBeQueued) message = UNKNOWN_SUBMISSION;
+        else if (created.status === 403 && !message) message = 'You are not allowed to submit through the ABCFold module (is your Slurm access set up?).';
+        const exhausted = created.mayBeQueued || item.attempts + 1 >= cofold.MAX_SUBMIT_ATTEMPTS;
         await conn.query(
           'UPDATE alphapulldown_cofold_items SET state = ?, last_error = ? WHERE id = ?',
           [exhausted ? 'SUBMIT_FAILED' : 'QUEUED', message, item.id]

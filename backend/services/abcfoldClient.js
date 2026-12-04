@@ -22,12 +22,13 @@
 // ABCFold module ignores it and searches for its own MSAs.
 
 const CREATE_TIMEOUT_MS = 60000;
+const { mayBeQueued } = require('./slurmClient');
 
 // ABCFold answers with its own job row; the Slurm job id may be missing, in
 // which case the pair can be followed but not cancelled from here.
 async function createJob(coreApi, token, body) {
   const r = await coreApi.callModule(token, 'abcfold', 'POST', '/jobs', { body, timeoutMs: CREATE_TIMEOUT_MS });
-  if (!r.ok) return { success: false, error: r.error || `ABCFold answered ${r.status}`, status: r.status };
+  if (!r.ok) return { success: false, error: r.error || `ABCFold answered ${r.status}`, status: r.status, mayBeQueued: mayBeQueued(r) };
   const data = r.data || {};
   const jobId = data.id !== undefined ? data.id : data.jobId;
   if (jobId === undefined || jobId === null) return { success: false, error: 'The ABCFold module answered without a job id.', status: 502 };
