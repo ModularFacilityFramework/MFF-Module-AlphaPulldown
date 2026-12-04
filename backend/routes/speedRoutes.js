@@ -7,6 +7,7 @@
 // Page Access tab.
 const express = require('express');
 const { loadSamples, STAGES, OUTCOMES } = require('../services/speedRecorder');
+const { ADMIN_ROLES } = require('../services/adminRoles');
 const { ACTIVITY_DAYS, summariseSamples, describeLabels, lastDays } = require('../services/speedSummary');
 const { today: currentDay } = require('../services/dates');
 
@@ -20,7 +21,7 @@ module.exports = function buildRouter(coreApi) {
   //          when the groups cover only part of the table
   //  groups: one entry per stage + method + hardware, as the estimator sees them
   //  activity: samples recorded per day for the last ACTIVITY_DAYS days
-  router.get('/speed/summary', coreApi.authenticateToken, coreApi.checkRole(['developer', 'administrator']), async (req, res) => {
+  router.get('/speed/summary', coreApi.authenticateToken, coreApi.checkRole(ADMIN_ROLES), async (req, res) => {
     const conn = await coreApi.pool.getConnection();
     try {
       const today = currentDay();

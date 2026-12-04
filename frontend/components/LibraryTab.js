@@ -21,12 +21,12 @@ import styles from '../styles/SequencesTab.module.css';
 const POLL_MS = 2000;
 const isUpidOrNull = v => v === null || /^UP\d{9}$/.test(v);
 
-function LibraryTab({ coreApi, selection }) {
+// canAdminister: whether the server lets this person remove a release.
+function LibraryTab({ coreApi, selection, canAdminister }) {
   // Downloading needs a project of one's own (any one): core greys the
   // buttons, with the reason, for someone who has none. The server checks too.
   const ProjectTask = (selection && coreApi.ui && coreApi.ui.ProjectTask) || null;
-  const { api, useAuth, useRoles } = coreApi;
-  const { canManageUsers } = useRoles(useAuth().userData);
+  const { api } = coreApi;
   const [library, setLibrary] = useState(null);
   const [suggested, setSuggested] = useState(null);
   const [emblModels, setEmblModels] = useState(null);
@@ -147,7 +147,7 @@ function LibraryTab({ coreApi, selection }) {
     <ProteomeCard
       api={api}
       upid={open}
-      canManage={canManageUsers}
+      canManage={!!canAdminister}
       isoforms={isoforms}
       onIsoforms={setIsoforms}
       buttonFor={buttonFor}

@@ -17,6 +17,7 @@ const { adviseSet, splitOfRelease } = require('../services/proteinSets');
 const { warningsFor, estimateDownloadBytes } = require('../services/proteomeWarnings');
 const { SUGGESTED, EMBL_MODELS, hasEmblFeatures } = require('../services/suggestedProteomes');
 const { createDownloads } = require('../services/libraryDownloads');
+const { ADMIN_ROLES } = require('../services/adminRoles');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const { requireSomeProject } = require('../services/scienceProjects');
 
@@ -104,7 +105,7 @@ function describeHeld(rows, { featureSets, usedBy, disk }) {
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const auth = coreApi.authenticateToken;
-  const staff = coreApi.checkRole(['developer', 'administrator']);
+  const staff = coreApi.checkRole(ADMIN_ROLES);
   const { withConn } = makeHelpers(coreApi);
   const downloads = createDownloads({ pool: coreApi.pool, library, libraryDir: () => siteConfig.libraryDir() });
 
