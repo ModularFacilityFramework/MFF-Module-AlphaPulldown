@@ -118,7 +118,7 @@ Example: `proteomes/Escherichia_coli_K12_UP000000625/2026_04/`. Names are ASCII 
 
 Library tab, per downloaded proteome: batches of Slurm jobs under the submitting user's account (`routes/featureRunRoutes.js`, `services/featureRunPlan.js`, `services/featureRuns.js`; tables `alphapulldown_feature_*`). Stop, resume, log, statistics and estimates. Page Access key `precompute`.
 
-Shared sets: a feature file is built in the job folder, then published whole under its final name and never replaced; `index/<sha256 of sequence>.json` finds it by sequence; the first job's software and database record is `environment.json`, copied into `set.json` by the backend. The accounts that submit jobs need group write access to the library's `features/` folder.
+Shared sets: a feature file is built in the job folder, then published whole under its final name and never replaced; `index/<sha256 of sequence>.json` finds it by sequence; the first job's software and database record is `environment.json`, copied into `set.json` by the backend. Folder permissions: see the internal notes.
 
 ## Candidates tab
 
