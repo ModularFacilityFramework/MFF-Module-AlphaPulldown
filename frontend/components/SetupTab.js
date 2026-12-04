@@ -11,18 +11,6 @@ import styles from '../styles/SetupTab.module.css';
 // field again (they end up inside generated sbatch scripts).
 const ENVIRONMENT_FIELDS = [
   { key: 'env_name', label: 'Environment name', type: 'text' },
-  {
-    key: 'data_dir',
-    label: 'Genetic database directory (--data_dir) - required before a features job can run',
-    type: 'text',
-    placeholder: '/absolute/path/to/databases'
-  },
-  {
-    key: 'pdb_seqres_path',
-    label: 'pdb_seqres file (blank = look for it in the database directory)',
-    type: 'text',
-    placeholder: '/absolute/path/to/pdb_seqres.txt'
-  },
   { key: 'max_template_date', label: 'Template cut-off date (DD/MM/YYYY)', type: 'day' },
   { key: 'slurm_mail_type', label: 'Mail type (optional, e.g. END,FAIL)', type: 'text' }
 ];
@@ -161,9 +149,9 @@ function SetupTab({ coreApi }) {
           can&apos;t write project files or run jobs until this is resolved. Contact an administrator.
         </p>
       )}
-      {!form.data_dir && (
+      {form.geneticDb && !form.geneticDb.configured && (
         <p className={styles.submissionNote}>
-          No database directory is set yet. The Features stage will not run until you set one below.
+          {`${form.geneticDb.problem} The Features stage will not run until it is set.`}
         </p>
       )}
 
@@ -180,8 +168,8 @@ function SetupTab({ coreApi }) {
       </div>
       <p className={styles.hint}>
         Features are built with AlphaPulldown&apos;s AlphaFold 3 data pipeline, which searches these local databases
-        (it has no MMseqs2 mode). Changing the template cut-off date or the database directory starts a separate
-        feature set in the shared library; the old one is kept.
+        (it has no MMseqs2 mode). The database folder is the site's, set in core&apos;s .env, not here. Changing the
+        template cut-off date starts a separate feature set in the shared library; the old one is kept.
       </p>
 
       <h4 className={styles.sectionTitle}>Feature resources (per protein searched)</h4>
@@ -226,11 +214,11 @@ function SetupTab({ coreApi }) {
   );
 }
 
-// Staff only: where the one shared library lives and the feature set tag.
+// Staff only: the feature set tag of the one shared library. Where the library
+// lives is the site's, set in core's .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR).
 function LibrarySettings({ api }) {
   const memory = usePageDraft('setup:library');
   const [config, setConfig] = useState(null);
-  const [libraryDir, setLibraryDir] = useState('');
   const [tag, setTag] = useState('v1');
   const [base, setBase] = useState(null); // what the server holds
   const [error, setError] = useState('');
@@ -239,11 +227,10 @@ function LibrarySettings({ api }) {
 
   const load = useCallback(() => api.get('/alphapulldown/library')
     .then(res => {
-      const base = { libraryDir: res.data.libraryDir || '', tag: res.data.featureSetTag || 'v1' };
+      const base = { tag: res.data.featureSetTag || 'v1' };
       const kept = memory.restore(base) || base; // unsaved edits come back
       setConfig(res.data);
       setBase(base);
-      setLibraryDir(kept.libraryDir);
       setTag(kept.tag);
     })
     .catch(err => setError(err.response?.data?.error || err.message)), [api, memory]);
@@ -251,15 +238,15 @@ function LibrarySettings({ api }) {
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => {
-    if (base) memory.remember(base, { libraryDir, tag });
-  }, [base, libraryDir, tag, memory]);
+    if (base) memory.remember(base, { tag });
+  }, [base, tag, memory]);
 
   function save(e) {
     e.preventDefault();
     setSaving(true);
     setError('');
     setSaved(false);
-    api.put('/alphapulldown/library/config', { libraryDir, featureSetTag: tag })
+    api.put('/alphapulldown/library/config', { featureSetTag: tag })
       .then(() => { setSaved(true); return load(); })
       .catch(err => setError(err.response?.data?.error || err.message))
       .finally(() => setSaving(false));
@@ -270,25 +257,23 @@ function LibrarySettings({ api }) {
     <form className={styles.form} onSubmit={save}>
       <h4 className={styles.sectionTitle}>Shared library (staff)</h4>
       <p className={styles.hint}>
-        One folder holds every UniProt proteome and every feature set, one copy for all users. It must be
-        writable by the account that runs mff-core and by the accounts that run users&apos; Slurm jobs
+        One folder holds every UniProt proteome and every feature set, one copy for all users. Where it is
+        belongs to the site: it is set in core&apos;s .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR) and the folder must
+        be writable by the account that runs mff-core and by the accounts that run users&apos; Slurm jobs
         (group-writable, ideally with the group bit inherited). The feature set tag is part of every
         feature set&apos;s name: change it whenever the genetic databases or the AlphaPulldown software are
         updated, so features built the old way and the new way never share a folder.
       </p>
       <div className={styles.grid}>
         <label className={styles.field}>
-          <span>Library folder</span>
-          <input type="text" value={libraryDir} placeholder="/absolute/path/to/alphapulldown_library" onChange={e => { setLibraryDir(e.target.value); setSaved(false); }} />
-        </label>
-        <label className={styles.field}>
           <span>Feature set tag</span>
           <input type="text" value={tag} onChange={e => { setTag(e.target.value); setSaved(false); }} />
         </label>
       </div>
+      {config && !config.configured && <p className={styles.fieldError}>{config.problem}</p>}
       {error && <p className={styles.fieldError}>{error}</p>}
       {saved && <p className={styles.success}>Library settings saved.</p>}
-      <button type="submit" className={styles.saveButton} disabled={saving || !libraryDir.trim()}>
+      <button type="submit" className={styles.saveButton} disabled={saving || !tag.trim()}>
         {saving ? 'Saving...' : 'Save library settings'}
       </button>
     </form>

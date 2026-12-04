@@ -178,7 +178,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
   function addToLibrary() {
     setBusy('library');
     setLibraryMessage('');
-    api.post('/alphapulldown/library/proteomes', { upid: draft.genome.upid, reviewedOnly: false })
+    api.post('/alphapulldown/library/downloads', { upid: draft.genome.upid, isoforms: false })
       .then(() => setLibraryMessage('Download started. It can take a few minutes; follow it in the Library tab, then press Check again.'))
       .catch(err => setLibraryMessage(err.response?.data?.error || err.message))
       .finally(() => setBusy(''));

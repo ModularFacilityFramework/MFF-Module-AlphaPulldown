@@ -1,0 +1,64 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const u = require('./uniprotClient');
+
+// Trimmed from the live answer for UP000000625 (UniProt 2026_04).
+const RECORD = {
+  id: 'UP000000625',
+  description: 'Escherichia coli is a Gram-negative straight rod.',
+  taxonomy: { scientificName: 'Escherichia coli (strain K12)', taxonId: 83333, mnemonic: 'ECOLI' },
+  modified: '2026-07-07',
+  proteomeType: 'Reference proteome',
+  strain: 'K12 / MG1655 / ATCC 47076',
+  components: [{ name: 'Chromosome', description: 'Escherichia coli str. K-12 substr. MG1655, complete genome.', proteinCount: 4403 }],
+  citations: [{ id: '9278503', title: 'The complete genome sequence of Escherichia coli K-12.', authors: ['Blattner F.R.', 'Plunkett G. III', 'Bloch C.A.', 'Perna N.T.'], citationCrossReferences: [{ database: 'DOI', id: '10.1126/science.277.5331.1453' }] }],
+  annotationScore: 5,
+  superkingdom: 'bacteria',
+  proteomeCompletenessReport: {
+    buscoReport: { complete: 440, completeSingle: 436, completeDuplicated: 4, fragmented: 0, missing: 0, total: 440, lineageDb: 'enterobacterales_odb10 (2020-03-06)', score: 100 },
+    cpdReport: { proteomeCount: 26943, status: 'Close to standard (low value)', confidence: 0 }
+  },
+  genomeAssembly: { assemblyId: 'GCA_000005845.2', genomeAssemblyUrl: 'https://www.ebi.ac.uk/ena/browser/view/GCA_000005845.2', level: 'full', source: 'ENA/EMBL' },
+  geneCount: 4403,
+  proteinCount: 4403,
+  taxonLineage: [{ scientificName: 'cellular organisms', taxonId: 131567, rank: 'no rank', hidden: true }, { scientificName: 'Bacteria', taxonId: 2, rank: 'domain', hidden: false }],
+  proteomeStatistics: { reviewedProteinCount: 4403, unreviewedProteinCount: 0, isoformProteinCount: 12 }
+};
+
+test('a UniProt proteome record becomes the ID card the module keeps', () => {
+  const c = u.describeProteomeRecord(RECORD);
+  assert.strictEqual(c.upid, 'UP000000625');
+  assert.strictEqual(c.organism, 'Escherichia coli (strain K12)');
+  assert.strictEqual(c.taxId, 83333);
+  assert.strictEqual(c.isReference, true);
+  assert.strictEqual(c.genomeAssembly.id, 'GCA_000005845.2');
+  assert.strictEqual(c.genomeAssembly.url, 'https://www.ebi.ac.uk/ena/browser/view/GCA_000005845.2');
+  assert.deepStrictEqual(c.components, [{ name: 'Chromosome', description: 'Escherichia coli str. K-12 substr. MG1655, complete genome.', proteinCount: 4403 }]);
+  assert.strictEqual(c.geneCount, 4403);
+  assert.deepStrictEqual([c.proteinCount, c.reviewedCount, c.unreviewedCount, c.isoformCount], [4403, 4403, 0, 12]);
+  assert.deepStrictEqual(c.busco, { complete: 440, single: 436, duplicated: 4, fragmented: 0, missing: 0, total: 440, score: 100, lineage: 'enterobacterales_odb10' });
+  assert.strictEqual(c.cpd.status, 'Close to standard (low value)');
+  assert.deepStrictEqual(c.lineage.map(t => t.name), ['cellular organisms', 'Bacteria']);
+  assert.strictEqual(c.citations[0].doi, '10.1126/science.277.5331.1453');
+  assert.strictEqual(c.excluded, false);
+  assert.strictEqual(c.redundant, false);
+});
+
+test('a non-reference, redundant or excluded proteome says so', () => {
+  assert.strictEqual(u.describeProteomeRecord({ ...RECORD, proteomeType: 'Non Reference proteome' }).isReference, false);
+  const red = u.describeProteomeRecord({ ...RECORD, proteomeType: 'Redundant proteome', redundantTo: 'UP000000001' });
+  assert.deepStrictEqual([red.redundant, red.redundantTo, red.isReference], [true, 'UP000000001', false]);
+  const ex = u.describeProteomeRecord({ ...RECORD, proteomeType: 'Excluded', exclusionReasons: ['Contaminated'] });
+  assert.deepStrictEqual([ex.excluded, ex.exclusionReasons], [true, ['Contaminated']]);
+});
+
+test('a record with little in it does not break the card', () => {
+  const c = u.describeProteomeRecord({ id: 'UP000000001' });
+  assert.deepStrictEqual([c.organism, c.busco, c.genomeAssembly, c.reviewedCount, c.components], ['', null, null, null, []]);
+});
+
+test('the search box takes a proteome id, a taxon id or words of a name', () => {
+  assert.strictEqual(u.proteomeSearchQuery('up000000625'), 'upid:UP000000625');
+  assert.strictEqual(u.proteomeSearchQuery(' 83333 '), 'taxonomy_id:83333');
+  assert.strictEqual(u.proteomeSearchQuery('escherichia "coli"'), 'escherichia coli');
+});

@@ -34,15 +34,10 @@ CREATE TABLE IF NOT EXISTS alphapulldown_settings (
   -- migrations, ever, and a free-form default is easier to extend later.
   env_manager VARCHAR(20) NOT NULL DEFAULT 'micromamba',
   env_name VARCHAR(255) NOT NULL DEFAULT 'alphafold3_alphapulldown',
-  -- AlphaFold database directory passed to create_individual_features.py as
-  -- --data_dir (jackhmmer/hhblits searches and templates). Empty until the
-  -- user sets it in Setup - the MSA stage refuses to run without it.
-  data_dir VARCHAR(500) NOT NULL DEFAULT '/path/to/genetic_db',
-  -- The installed AlphaPulldown (2.9) builds features with AlphaFold 3's data
-  -- pipeline, which searches the local databases only (it has no MMseqs2
-  -- mode). Its pdb_seqres file sits in a subfolder here, so it is passed
-  -- explicitly; empty = let the tool look in data_dir.
-  pdb_seqres_path VARCHAR(500) NOT NULL DEFAULT '/path/to/genetic_db/pdb_seqres/pdb_seqres.txt',
+  -- The genetic database folder and the pdb_seqres file are the site's, not the
+  -- user's: the folder comes from core's .env (MODULE_ALPHAPULLDOWN_GENETIC_DB_DIR)
+  -- and pdb_seqres is looked for in it. Older databases still hold two columns
+  -- for them (data_dir, pdb_seqres_path); nothing reads or writes them any more.
   max_template_date VARCHAR(10) NOT NULL DEFAULT '2050-01-01',
   -- Resource request of ONE MSA array task (one protein).
   -- Empty = omit --partition and let the cluster pick its default.
@@ -67,24 +62,26 @@ CREATE TABLE IF NOT EXISTS alphapulldown_settings (
   -- coreApi.authenticateToken) instead.
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- The shared library: ONE row (id 1), written by staff in Setup. library_dir
--- is the folder that holds every proteome and every feature set, one copy for
--- all users. feature_set_tag is bumped by staff whenever the genetic
--- databases or the AlphaPulldown software are updated, so features built with
--- the old and the new setup never share a folder.
+-- The shared library: ONE row (id 1), written by staff in Setup. The folder
+-- that holds every proteome and every feature set (one copy for all users) is
+-- NOT stored here: it comes from core's .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR).
+-- Older databases still hold a library_dir column that nothing reads any more.
+-- feature_set_tag is bumped by staff whenever the genetic databases or the
+-- AlphaPulldown software are updated, so features built with the old and the
+-- new setup never share a folder.
 CREATE TABLE IF NOT EXISTS alphapulldown_library_config (
   id TINYINT NOT NULL PRIMARY KEY,
-  library_dir VARCHAR(500) NOT NULL DEFAULT '',
   feature_set_tag VARCHAR(32) NOT NULL DEFAULT 'v1',
   updated_by BIGINT NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- One row per proteome VERSION in the library: a UniProt proteome id at one
--- UniProt release, either all entries or reviewed (Swiss-Prot) only. Files
--- are immutable; a new release is a new row. metadata.json beside the FASTA
+-- UniProt release (release_name 2026_04, or 2026_04i for the same release with
+-- isoforms), either all entries or reviewed (Swiss-Prot) only - the two files
+-- of one release folder. Files are immutable; a new release is a new row. metadata.json beside the FASTA
 -- holds the same facts (and more) on disk; this row is the index the tab
--- lists and the key sequences and runs point at. sha256 is of proteome.fasta.
+-- lists and the key sequences and runs point at. sha256 is of that FASTA file.
 CREATE TABLE IF NOT EXISTS alphapulldown_library_proteomes (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,
   upid VARCHAR(12) NOT NULL,
@@ -402,4 +399,30 @@ CREATE TABLE IF NOT EXISTS alphapulldown_page_access (
   page_key VARCHAR(100) NOT NULL,
   role VARCHAR(50) NOT NULL,
   PRIMARY KEY (page_key, role)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Proteome downloads into the shared library: what was asked, how far it got,
+-- how it ended. A download runs in the backend, so it goes on when the person
+-- leaves the page; this table lets the page show it again. A download that was
+-- still running when the backend stopped is marked 'interrupted' at start-up.
+-- variant: 'canonical' (one sequence per gene) or 'isoforms'.
+CREATE TABLE IF NOT EXISTS alphapulldown_library_downloads (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  upid VARCHAR(12) NOT NULL,
+  variant VARCHAR(12) NOT NULL DEFAULT 'canonical',
+  organism VARCHAR(255) NOT NULL DEFAULT '',
+  state VARCHAR(20) NOT NULL DEFAULT 'downloading',
+  phase VARCHAR(40) NOT NULL DEFAULT '',
+  bytes BIGINT NOT NULL DEFAULT 0,
+  estimated_bytes BIGINT NOT NULL DEFAULT 0,
+  entries INT NOT NULL DEFAULT 0,
+  expected_entries INT NOT NULL DEFAULT 0,
+  release_name VARCHAR(10) NOT NULL DEFAULT '',
+  message VARCHAR(1000) NOT NULL DEFAULT '',
+  already_held TINYINT(1) NOT NULL DEFAULT 0,
+  started_by BIGINT NULL,
+  started_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  finished_at DATETIME NULL,
+  KEY idx_download_upid (upid, variant)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

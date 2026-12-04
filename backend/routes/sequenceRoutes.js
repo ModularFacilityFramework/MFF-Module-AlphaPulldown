@@ -142,7 +142,7 @@ module.exports = function buildRouter(coreApi) {
   // Browsing reads the library's one copy; nothing is downloaded or kept per user.
   async function requireProteome(conn, id) {
     const config = await library.loadConfig(conn);
-    if (!config.configured) throw httpError(503, 'The shared library has no folder yet. Ask staff to set it in Setup.');
+    if (!config.configured) throw httpError(503, config.problem || 'The shared library folder is not set.');
     const row = await library.findProteome(conn, id);
     if (!row) throw httpError(404, 'This proteome is not in the library');
     return { config, row };

@@ -1,129 +1,72 @@
 // Library tab: the proteomes every MFF-core user shares - one copy per
 // UniProt release, never one per user - and the feature sets built from them.
-// Everyone can look, search UniProt and add a proteome (a repeat of one the
-// library already holds costs nothing); staff can remove one. Each row says
-// exactly what the files are, so a job that used them can be described in a
-// methods section. Only ever touches core through the coreApi prop.
+// Everyone can look, search UniProt, read a proteome's ID card and download
+// it (a release the library already holds is never downloaded again); staff
+// can remove one. The suggested list shows before any search. Downloads run
+// in the backend and go on when the page is left. The library folder is set
+// in core's .env, not here. Only ever touches core through the coreApi prop.
 import React, { useCallback, useEffect, useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { formatDate } from '../utils/dates';
+import { formatBytes, count, releaseText } from '../utils/libraryFormat';
+import ProteomeList from './ProteomeList';
+import ProteomeCard from './ProteomeCard';
+import DownloadsPanel from './DownloadsPanel';
 import styles from '../styles/SequencesTab.module.css';
 
 const POLL_MS = 2000;
-
-function formatBytes(bytes) {
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
-// The databases as shown, each with its file's date.
-function databaseText(databases) {
-  return databases.map(d => `${d.name}${d.modified ? ` (${formatDate(d.modified)})` : ''}`).join('; ');
-}
-
-// "Built with" as shown; empty until the first job has recorded it.
-function builtWith(set) {
-  const sw = set.environment && set.environment.software;
-  return sw ? `AlphaPulldown ${sw.alphapulldown}, AlphaFold 3 ${sw.alphafold3 || '?'}, JAX ${sw.jax || '?'}` : '';
-}
-
-function databaseList(set) {
-  return set.environment ? databaseText(set.environment.databases) : '';
-}
-
-function FeatureSets({ sets }) {
-  const table = useSortedRows(sets, {
-    key: { value: set => set.key, type: 'text' },
-    proteins: { value: set => set.features, type: 'number' },
-    cutoff: { value: set => set.maxTemplateDate, type: 'date' },
-    software: builtWith,
-    databases: databaseList
-  }, { rememberAs: 'alphapulldown.library.feature-sets' });
-  if (sets.length === 0) return <p className={styles.hint}>No features built from this proteome yet. They are built the first time a project that uses it runs the Features tab.</p>;
-  return (
-    <div className={styles.tableWrapper}>
-      <table className={styles.table}>
-        <thead>
-          <tr><SortHeader table={table} column="key">Feature set</SortHeader><SortHeader table={table} column="proteins" className={styles.numeric}>Proteins</SortHeader><SortHeader table={table} column="cutoff">Template cut-off</SortHeader><SortHeader table={table} column="software">Built with</SortHeader><SortHeader table={table} column="databases">Databases</SortHeader></tr>
-        </thead>
-        <tbody>
-          {table.rows.map(set => {
-            const sw = set.environment && set.environment.software;
-            return (
-              <tr key={set.id}>
-                <td className={styles.mono}>{set.key}</td>
-                <td className={styles.numeric}>{set.features.toLocaleString()}</td>
-                <td>{formatDate(set.maxTemplateDate)}</td>
-                <td>
-                  {sw
-                    ? `AlphaPulldown ${sw.alphapulldown}, AlphaFold 3 ${sw.alphafold3 || '?'}, JAX ${sw.jax || '?'} (${formatDate(set.environment.capturedAt)})`
-                    : 'Not recorded yet (the first job records it)'}
-                </td>
-                <td>
-                  {databaseList(set)}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function ProteomeDetails({ p }) {
-  const rows = [
-    ['UniProt proteome', `${p.upid}${p.proteomeType ? ` (${p.proteomeType})` : ''}`],
-    ['Organism', `${p.organism}${p.taxId ? `, taxon ${p.taxId}` : ''}${p.strain ? `, strain ${p.strain}` : ''}`],
-    ['UniProt release', `${p.release}${p.releaseDate ? `, released ${formatDate(p.releaseDate)}` : ''}`],
-    ['Content', p.subset === 'reviewed' ? 'Reviewed (Swiss-Prot) entries only' : 'All entries (Swiss-Prot and TrEMBL)'],
-    ['Sequences', p.entries.toLocaleString()],
-    ['Genome assembly', p.genomeAssembly ? `${p.genomeAssembly.id} (${p.genomeAssembly.level}, ${p.genomeAssembly.source})` : 'not given'],
-    ['BUSCO completeness', p.busco ? `${p.busco.score}% (${p.busco.complete} of ${p.busco.total}, ${p.busco.lineage})` : 'not given'],
-    ['Source', p.source],
-    ['Downloaded', formatDate(p.downloadedAt)],
-    ['File', `${formatBytes(p.bytes)}, SHA-256 ${p.sha256}`]
-  ];
-  return (
-    <table className={styles.table}>
-      <tbody>
-        {rows.map(([label, value]) => (
-          <tr key={label}><td>{label}</td><td className={label === 'File' ? styles.mono : undefined}>{value}</td></tr>
-        ))}
-      </tbody>
-    </table>
-  );
-}
+const isUpidOrNull = v => v === null || /^UP\d{9}$/.test(v);
 
 function LibraryTab({ coreApi, selection }) {
-  // Adding a proteome needs a project of one's own (any one): core greys the
+  // Downloading needs a project of one's own (any one): core greys the
   // buttons, with the reason, for someone who has none. The server checks too.
   const ProjectTask = (selection && coreApi.ui && coreApi.ui.ProjectTask) || null;
   const { api, useAuth, useRoles } = coreApi;
   const { canManageUsers } = useRoles(useAuth().userData);
   const [library, setLibrary] = useState(null);
+  const [suggested, setSuggested] = useState(null);
+  const [downloads, setDownloads] = useState([]);
   const [error, setError] = useState('');
-  // Search text, filter, results and the opened proteome are remembered per user.
+  const [reloadKey, setReloadKey] = useState(0);
+  // Search text, results, the opened card and the isoform choice are remembered per user.
   const [query, setQuery] = usePageState('library:query', '');
-  const [reviewedOnly, setReviewedOnly] = usePageState('library:reviewed-only', true);
-  const [found, setFound] = usePageState('library:found', null);
+  const [found, setFound] = usePageState('library:search-results', null);
+  const [open, setOpen] = usePageState('library:open-upid', null, isUpidOrNull);
+  const [isoforms, setIsoforms] = usePageState('library:isoforms', false);
   const [finding, setFinding] = useState(false);
-  const [open, setOpen] = usePageState('library:open', null);
 
   const load = useCallback(() => api.get('/alphapulldown/library')
     .then(res => setLibrary(res.data))
     .catch(err => setError(err.response?.data?.error || err.message)), [api]);
+  const loadDownloads = useCallback(() => api.get('/alphapulldown/library/downloads')
+    .then(res => setDownloads(res.data.downloads))
+    .catch(() => {}), [api]);
+  const loadSuggested = useCallback(() => api.get('/alphapulldown/library/suggested')
+    .then(res => setSuggested(res.data.results))
+    .catch(err => setError(err.response?.data?.error || err.message)), [api]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); loadDownloads(); }, [load, loadDownloads]);
+  const configured = !!library && library.configured;
+  useEffect(() => { if (configured || library) loadSuggested(); }, [configured, library, loadSuggested]);
 
-  const downloading = !!library && library.downloads.some(d => d.state === 'downloading');
+  // While something downloads, watch it; when it ends, the library has changed.
+  const running = downloads.some(d => d.state === 'downloading');
+  const [wasRunning, setWasRunning] = useState(false);
   useEffect(() => {
-    if (!downloading) return undefined;
-    const timer = setInterval(load, POLL_MS);
+    if (!running) {
+      if (wasRunning) {
+        setWasRunning(false);
+        load();
+        loadSuggested();
+        setReloadKey(k => k + 1);
+      }
+      return undefined;
+    }
+    setWasRunning(true);
+    const timer = setInterval(loadDownloads, POLL_MS);
     return () => clearInterval(timer);
-  }, [downloading, load]);
+  }, [running, wasRunning, load, loadDownloads, loadSuggested]);
 
   const forAnyProject = node => (ProjectTask ? <ProjectTask selection={selection} need="any">{node}</ProjectTask> : node);
 
@@ -132,65 +75,81 @@ function LibraryTab({ coreApi, selection }) {
     if (!query.trim()) return;
     setFinding(true);
     setError('');
-    api.get('/alphapulldown/uniprot/proteomes', { params: { q: query.trim() } })
+    api.get('/alphapulldown/library/search', { params: { q: query.trim() } })
       .then(res => setFound(res.data.results))
       .catch(err => setError(err.response?.data?.error || err.message))
       .finally(() => setFinding(false));
   }
 
-  function add(upid) {
+  function download(upid) {
     setError('');
-    api.post('/alphapulldown/library/proteomes', { upid, reviewedOnly })
-      .then(load)
+    api.post('/alphapulldown/library/downloads', { upid, isoforms })
+      .then(loadDownloads)
       .catch(err => setError(err.response?.data?.error || err.message));
   }
 
-  function remove(p) {
+  function restart(d) {
     setError('');
-    api.delete(`/alphapulldown/library/proteomes/${p.id}`)
-      .then(() => { setOpen(null); return load(); })
+    api.post('/alphapulldown/library/downloads', { upid: d.upid, isoforms: d.isoforms })
+      .then(loadDownloads)
       .catch(err => setError(err.response?.data?.error || err.message));
   }
 
-  const searchTable = useSortedRows(found || [], {
-    upid: p => p.upid,
-    organism: p => p.organism,
-    taxon: { value: p => p.taxId, type: 'number' },
-    proteins: { value: p => p.proteinCount, type: 'number' }
-  }, { rememberAs: 'alphapulldown.library.search' });
+  function remove(h) {
+    setError('');
+    api.delete(`/alphapulldown/library/proteomes/${h.files[0].id}`)
+      .then(() => Promise.all([load(), loadSuggested()]).then(() => setReloadKey(k => k + 1)))
+      .catch(err => setError(err.response?.data?.error || err.message));
+  }
+
   const heldTable = useSortedRows(library ? library.proteomes : [], {
-    organism: p => p.organism,
+    organism: p => `${p.organism} ${p.strain || ''}`,
     upid: p => p.upid,
     release: { value: p => p.release, type: 'text' },
-    content: p => (p.subset === 'reviewed' ? 'Reviewed only' : 'All entries'),
-    sequences: { value: p => p.entries, type: 'number' },
+    sequences: { value: p => (p.files[0] ? p.files[0].entries : 0), type: 'number' },
+    size: { value: p => p.bytesOnDisk, type: 'number' },
     added: { value: p => p.downloadedAt, type: 'date' },
-    featureSets: { value: p => p.featureSets.length, type: 'number' }
+    featureSets: { value: p => p.featureSets.length, type: 'number' },
+    warnings: { value: p => p.warnings.length, type: 'number' }
   }, { rememberAs: 'alphapulldown.library.proteomes' });
 
   if (!library) return <div className={styles.empty}>{error || 'Loading...'}</div>;
 
-  if (!library.configured) {
-    return (
-      <p className={styles.warningBanner}>
-        The shared library has no folder yet.
-        {canManageUsers ? ' Set it in the Setup tab (Shared library).' : ' Ask staff to set it up.'}
-      </p>
-    );
-  }
-
-  const running = library.downloads.filter(d => d.state !== 'done');
+  const card = open && (
+    <ProteomeCard
+      api={api}
+      upid={open}
+      canManage={canManageUsers}
+      isoforms={isoforms}
+      onIsoforms={setIsoforms}
+      onDownload={download}
+      onRemove={remove}
+      forAnyProject={forAnyProject}
+      reloadKey={reloadKey}
+    />
+  );
 
   return (
     <div>
+      {!library.configured && (
+        <p className={styles.warningBanner}>
+          {library.problem}
+          {' Until it is set the library cannot hold or read any proteome; you can still search UniProt and read ID cards.'}
+        </p>
+      )}
+      {!library.geneticDb.configured && (
+        <p className={styles.warningBanner}>{`${library.geneticDb.problem} Features cannot be built until it is set.`}</p>
+      )}
       <p className={styles.hint}>
-        {'One copy of each UniProt reference proteome, shared by everyone, with the features built from it. '}
-        {'A new UniProt release is added next to the old one, never over it. Folder: '}
-        <span className={styles.mono}>{library.libraryDir}</span>
+        {'One copy of each UniProt proteome, shared by everyone, with the features built from it. '}
+        {'A new UniProt release is added next to the old one, never over it. '}
+        {'Everything shown about a proteome is what UniProt says; "estimate" marks sizes that UniProt does not give.'}
       </p>
       {error && <p className={styles.errorText}>{error}</p>}
 
-      <h4 className={styles.sectionTitle}>Add a proteome from UniProt</h4>
+      <DownloadsPanel downloads={downloads} onRestart={restart} forAnyProject={forAnyProject} />
+
+      <h4 className={styles.sectionTitle}>Find a proteome in UniProt</h4>
       <form className={styles.controls} onSubmit={find}>
         <input
           className={styles.inputWide}
@@ -198,86 +157,67 @@ function LibraryTab({ coreApi, selection }) {
           placeholder="Organism name, taxon id or proteome id (UP...)"
           value={query}
           onChange={e => setQuery(e.target.value)}
+          aria-label="Search UniProt proteomes"
         />
-        <label className={styles.checkboxField}>
-          <input type="checkbox" checked={reviewedOnly} onChange={e => setReviewedOnly(e.target.checked)} />
-          <span>Reviewed (Swiss-Prot) entries only</span>
-        </label>
         <button type="submit" className={styles.btnBlue} disabled={finding || !query.trim()}>{finding ? 'Searching...' : 'Search'}</button>
+        {found && <button type="button" className={styles.btnGray} onClick={() => setFound(null)}>Back to the suggested list</button>}
       </form>
-      {found && found.length === 0 && <p className={styles.empty}>No proteomes found.</p>}
-      {found && found.length > 0 && forAnyProject(
-        <div className={styles.tableWrapper}>
-          <table className={styles.table}>
-            <thead><tr><SortHeader table={searchTable} column="upid">Proteome</SortHeader><SortHeader table={searchTable} column="organism">Organism</SortHeader><SortHeader table={searchTable} column="taxon">Taxon</SortHeader><SortHeader table={searchTable} column="proteins" className={styles.numeric}>Proteins</SortHeader><th /></tr></thead>
-            <tbody>
-              {searchTable.rows.map(p => (
-                <tr key={p.upid}>
-                  <td className={styles.mono}>{p.upid}</td>
-                  <td>{p.organism}</td>
-                  <td>{p.taxId}</td>
-                  <td className={styles.numeric}>{p.proteinCount.toLocaleString()}</td>
-                  <td><button type="button" className={styles.btnGreen} onClick={() => add(p.upid)}>Add to library</button></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+
+      {found ? (
+        <>
+          <h4 className={styles.sectionTitle}>{`Search results (${found.length})`}</h4>
+          {found.length === 0
+            ? <p className={styles.empty}>No proteomes found.</p>
+            : <ProteomeList rows={found} tableKey="alphapulldown.library.search" openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
+        </>
+      ) : (
+        <>
+          <h4 className={styles.sectionTitle}>Suggested proteomes</h4>
+          {!suggested
+            ? <p className={styles.empty}>Asking UniProt...</p>
+            : <ProteomeList rows={suggested} tableKey="alphapulldown.library.suggested" suggested openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
+        </>
       )}
-      {running.map(d => (
-        <p key={d.key} className={d.state === 'error' ? styles.errorText : styles.hint}>
-          {d.state === 'downloading'
-            ? `Adding ${d.upid} (${d.subset})${d.release ? `, release ${d.release}` : ''}... ${formatBytes(d.bytes)}`
-            : `${d.upid} (${d.subset}) failed: ${d.error}`}
-        </p>
-      ))}
+      {card}
 
       <h4 className={styles.sectionTitle}>In the library</h4>
-      {library.proteomes.length === 0 ? (
-        <p className={styles.empty}>Nothing yet - search for a proteome above and add it.</p>
+      {!library.configured ? (
+        <p className={styles.empty}>The library folder is not set.</p>
+      ) : library.proteomes.length === 0 ? (
+        <p className={styles.empty}>Nothing yet - download a proteome above.</p>
       ) : (
         <div className={styles.tableWrapper}>
           <table className={styles.table}>
             <thead>
               <tr>
-                <SortHeader table={heldTable} column="organism">Organism</SortHeader><SortHeader table={heldTable} column="upid">Proteome</SortHeader><SortHeader table={heldTable} column="release">UniProt release</SortHeader><SortHeader table={heldTable} column="content">Content</SortHeader><SortHeader table={heldTable} column="sequences" className={styles.numeric}>Sequences</SortHeader><SortHeader table={heldTable} column="added">Added</SortHeader><SortHeader table={heldTable} column="featureSets">Feature sets</SortHeader><th />
+                <SortHeader table={heldTable} column="organism">Organism</SortHeader>
+                <SortHeader table={heldTable} column="upid">Proteome</SortHeader>
+                <SortHeader table={heldTable} column="release">UniProt release</SortHeader>
+                <SortHeader table={heldTable} column="sequences" className={styles.numeric}>Sequences</SortHeader>
+                <SortHeader table={heldTable} column="size" className={styles.numeric}>On disk</SortHeader>
+                <SortHeader table={heldTable} column="added">Added</SortHeader>
+                <SortHeader table={heldTable} column="featureSets" className={styles.numeric}>Feature sets</SortHeader>
+                <SortHeader table={heldTable} column="warnings" className={styles.numeric}>Warnings</SortHeader>
+                <th />
               </tr>
             </thead>
             <tbody>
               {heldTable.rows.map(p => (
-                <React.Fragment key={p.id}>
-                  <tr>
-                    <td>{p.organism}</td>
-                    <td className={styles.mono}>{p.upid}</td>
-                    <td>{`${p.release}${p.releaseDate ? ` (${formatDate(p.releaseDate)})` : ''}`}</td>
-                    <td>{p.subset === 'reviewed' ? 'Reviewed only' : 'All entries'}</td>
-                    <td className={styles.numeric}>{p.entries.toLocaleString()}</td>
-                    <td>{formatDate(p.downloadedAt)}</td>
-                    <td>{p.featureSets.length}</td>
-                    <td>
-                      <button type="button" className={styles.btnBlue} onClick={() => setOpen(open === p.id ? null : p.id)}>
-                        {open === p.id ? 'Hide' : 'Details'}
-                      </button>
-                      {canManageUsers && (
-                        <>
-                          {' '}
-                          <button type="button" className={styles.btnGray} onClick={() => remove(p)} disabled={p.projectProteins > 0} title={p.projectProteins > 0 ? `${p.projectProteins} protein(s) in projects use it` : 'Remove from the library'}>
-                            Remove
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                  {open === p.id && (
-                    <tr>
-                      <td colSpan={8}>
-                        <ProteomeDetails p={p} />
-                        <h4 className={styles.sectionTitle}>Feature sets</h4>
-                        <FeatureSets sets={p.featureSets} />
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
+                <tr key={`${p.upid}:${p.release}`}>
+                  <td>{p.organism}{p.strain ? <div className={styles.muted}>{`strain ${p.strain}`}</div> : null}</td>
+                  <td className={styles.mono}>{p.upid}</td>
+                  <td>{`${releaseText(p.release)}${p.releaseDate ? ` (${formatDate(p.releaseDate)})` : ''}`}</td>
+                  <td className={styles.numeric}>{p.files.map(f => `${f.subset === 'reviewed' ? 'reviewed' : 'all'} ${count(f.entries)}`).join(', ')}</td>
+                  <td className={styles.numeric}>{formatBytes(p.bytesOnDisk)}</td>
+                  <td>{formatDate(p.downloadedAt)}</td>
+                  <td className={styles.numeric}>{p.featureSets.length}</td>
+                  <td className={styles.numeric}>{p.warnings.length}</td>
+                  <td>
+                    <button type="button" className={styles.btnBlue} onClick={() => setOpen(open === p.upid ? null : p.upid)}>
+                      {open === p.upid ? 'Hide card' : 'ID card'}
+                    </button>
+                  </td>
+                </tr>
               ))}
             </tbody>
           </table>

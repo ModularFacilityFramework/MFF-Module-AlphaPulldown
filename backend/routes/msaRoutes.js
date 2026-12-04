@@ -101,7 +101,7 @@ module.exports = function buildRouter(coreApi) {
     const groups = [];
     const wanted = [...new Set(proteins.map(p => p.proteomeId).filter(Boolean))];
     if (wanted.length > 0 && !config.configured) {
-      problems.push('Some proteins come from a library proteome, but the shared library has no folder yet. Ask staff to set it in Setup.');
+      problems.push('Some proteins come from a library proteome, but the shared library folder is not set (MODULE_ALPHAPULLDOWN_LIBRARY_DIR in core\'s .env).');
     } else if (wanted.length > 0) {
       const found = await conn.query(`SELECT * FROM alphapulldown_library_proteomes WHERE id IN (${wanted.map(() => '?').join(', ')})`, wanted);
       for (const id of wanted) {

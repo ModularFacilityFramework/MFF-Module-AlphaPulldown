@@ -7,6 +7,7 @@ const manifest = require('../module.manifest.json');
 const createPool = require('./config/database');
 const scienceMove = require('./services/scienceMove');
 const dates = require('./services/dates');
+const siteConfig = require('./services/siteConfig');
 const buildSettingsRouter = require('./routes/settingsRoutes');
 const buildProjectRouter = require('./routes/projectRoutes');
 const buildSequenceRouter = require('./routes/sequenceRoutes');
@@ -20,6 +21,8 @@ const buildPageAccessRouter = require('./routes/pageAccessRoutes');
 
 module.exports = function register(coreApi) {
   dates.setCoreDates(coreApi.dates);
+  // The library and genetic database folders come from core's .env.
+  siteConfig.init(coreApi);
   // createPool needs coreApi.getModuleConfig(), which is only bound to this
   // module's own id once register() is actually called - can't build the
   // pool at require() time like before (see config/database.js).

@@ -10,30 +10,30 @@
 const fs = require('fs').promises;
 const path = require('path');
 const { parseUniprotFasta } = require('./proteomeIndex');
-const uniprot = require('./uniprotClient');
 const paths = require('./libraryPaths');
-const manifest = require('../../module.manifest.json');
 
-const SOURCE = 'UniProt REST API (rest.uniprot.org), uniprotkb/stream';
 const MAX_CACHED_INDEXES = 2;
 const FEATURE_FILE = /_af3_input\.json(\.xz)?$/;
 const GROUP_WRITABLE = 0o2775;
 
-const downloads = new Map(); // `${upid}:${subset}` -> state
 const indexes = new Map(); // absolute file path -> { mtimeMs, entries }
 
 const README = `AlphaPulldown shared library (MFF-Module-AlphaPulldown)
 
-proteomes/<UPID>/<UniProt release>/<all|reviewed>/
-    proteome.fasta   one UniProt reference proteome, exactly as downloaded
-    metadata.json    organism, taxon, release, download date, SHA-256, source
+proteomes/<Genus_species>_<strain>_<UPID>/<UniProt release>/
+    proteome_all.fasta        one UniProt proteome, exactly as downloaded
+    proteome_reviewed.fasta   its reviewed (Swiss-Prot) entries, when it has any
+    metadata.json             organism, taxonomy, assembly, counts, release,
+                              download date, SHA-256 of each file, source
 features/<feature set>/
     set.json                     the build configuration, software and databases
     <name>_af3_input.json.xz     AlphaPulldown input features, one per protein
 
 Folders are immutable: a newer UniProt release or a new software/database
-configuration is a new folder, never an edit. Do not copy these files into
-project folders; jobs link to them.
+configuration is a new folder, never an edit. A release downloaded with
+isoforms is its own folder, <release>_isoforms. Do not copy these files into
+project folders; jobs link to them. (Older downloads kept in
+proteomes/<UPID>/<release>/<all|reviewed>/proteome.fasta are still read.)
 `;
 
 // Creates the folders and the README, and proves the backend can write there.
@@ -60,96 +60,42 @@ async function readJson(file) {
   }
 }
 
-function subsetOf(reviewedOnly) {
-  return reviewedOnly ? 'reviewed' : 'all';
+// The folder a proteome already has under proteomes/ in the current layout
+// (<name>_<UPID>), whatever its name was when it was made; null if none.
+async function findProteomeFolder(libraryDir, upid) {
+  let names;
+  try {
+    names = await fs.readdir(path.join(libraryDir, 'proteomes'));
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+  return names.find(n => n.endsWith(`_${upid}`) && paths.FOLDER_NAME.test(n)) || null;
 }
 
-function downloadsList() {
-  return [...downloads.values()];
-}
-
-// Starts (or returns the running) download of one proteome. onDone(record)
-// is awaited when the files are in place - the route writes the database row
-// there. A proteome release the library already holds is not downloaded again.
-function startDownload({ libraryDir, upid, reviewedOnly, onDone }) {
-  const subset = subsetOf(reviewedOnly);
-  const key = `${upid}:${subset}`;
-  const running = downloads.get(key);
-  if (running && running.state === 'downloading') return running;
-
-  const state = { key, upid, subset, state: 'downloading', bytes: 0, release: '', error: null };
-  downloads.set(key, state);
-
-  (async () => {
-    const live = await uniprot.peekRelease({ upid, reviewedOnly });
-    if (!paths.RELEASE.test(live.release)) throw new Error('UniProt did not report a release for this proteome');
-    state.release = live.release;
-    const wanted = paths.proteomeDir(libraryDir, { upid, release: live.release, subset });
-    const existing = await readJson(path.join(wanted, paths.PROTEOME_META));
-    if (existing) {
-      state.alreadyHeld = true;
-      await onDone(existing);
-      return;
-    }
-    const incoming = path.join(libraryDir, 'proteomes', `.incoming-${upid}-${subset}-${process.pid}`);
-    await fs.rm(incoming, { recursive: true, force: true });
-    await fs.mkdir(incoming, { recursive: true });
-    try {
-      const info = await uniprot.proteomeInfo(upid);
-      const got = await uniprot.downloadProteome({
-        upid, reviewedOnly, destPath: path.join(incoming, paths.PROTEOME_FILE), onBytes: n => { state.bytes = n; }
-      });
-      if (!paths.RELEASE.test(got.release)) throw new Error('UniProt did not report a release with the download');
-      state.release = got.release;
-      const metadata = {
-        schema: 1,
-        upid,
-        subset,
-        organism: info.organism,
-        taxId: info.taxId,
-        mnemonic: info.mnemonic,
-        strain: info.strain,
-        proteomeType: info.proteomeType,
-        proteomeModified: info.modified,
-        genomeAssembly: info.genomeAssembly,
-        busco: info.busco,
-        lineage: info.lineage,
-        uniprot: { release: got.release, releaseDate: got.releaseDate, subset, entries: got.entries, proteomeProteinCount: info.proteinCount },
-        file: { name: paths.PROTEOME_FILE, bytes: got.bytes, sha256: got.sha256 },
-        source: SOURCE,
-        downloadedAt: new Date().toISOString(),
-        addedBy: `${manifest.id} ${manifest.version}`
-      };
-      await fs.writeFile(path.join(incoming, paths.PROTEOME_META), `${JSON.stringify(metadata, null, 2)}\n`);
-      const finalDir = paths.proteomeDir(libraryDir, { upid, release: got.release, subset });
-      const held = await readJson(path.join(finalDir, paths.PROTEOME_META));
-      if (held) {
-        // The release moved on between the check and the download and the
-        // new one is already here: keep the one copy.
-        await fs.rm(incoming, { recursive: true, force: true });
-        await onDone(held);
-        return;
-      }
-      await fs.mkdir(path.dirname(finalDir), { recursive: true });
-      await fs.rename(incoming, finalDir);
-      await fs.chmod(finalDir, GROUP_WRITABLE).catch(() => {});
-      await onDone(metadata);
-    } catch (err) {
-      await fs.rm(incoming, { recursive: true, force: true });
-      throw err;
-    }
-  })()
-    .then(() => { state.state = 'done'; })
-    .catch(err => { state.state = 'error'; state.error = err.message; });
-  return state;
-}
-
+// The proteome's own metadata.json (shared by its all and reviewed files).
 async function readProteomeMetadata(libraryDir, version) {
-  return readJson(path.join(paths.proteomeDir(libraryDir, version), paths.PROTEOME_META));
+  return readJson(paths.proteomeMetaFile(libraryDir, version));
+}
+
+async function statOrNull(file) {
+  try {
+    return await fs.stat(file);
+  } catch (err) {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+// What is on disk for one version: the file's size and the release folder.
+async function diskState(libraryDir, version) {
+  const file = paths.proteomeFile(libraryDir, version);
+  const stat = await statOrNull(file);
+  return { dir: path.dirname(file), file, exists: !!stat, bytes: stat ? stat.size : 0 };
 }
 
 async function loadIndex(libraryDir, version) {
-  const filePath = path.join(paths.proteomeDir(libraryDir, version), paths.PROTEOME_FILE);
+  const filePath = paths.proteomeFile(libraryDir, version);
   const stat = await fs.stat(filePath);
   const cached = indexes.get(filePath);
   if (cached && cached.mtimeMs === stat.mtimeMs) return cached.entries;
@@ -160,10 +106,23 @@ async function loadIndex(libraryDir, version) {
   return entries;
 }
 
+// Removes one version's file. In the current layout the release folder (with
+// its metadata) goes with the last FASTA it holds; an older folder goes whole.
 async function removeProteome(libraryDir, version) {
+  const file = paths.proteomeFile(libraryDir, version);
   const dir = paths.proteomeDir(libraryDir, version);
-  indexes.delete(path.join(dir, paths.PROTEOME_FILE));
-  await fs.rm(dir, { recursive: true, force: true });
+  indexes.delete(file);
+  if (!version.folder) {
+    await fs.rm(dir, { recursive: true, force: true });
+    return;
+  }
+  await fs.rm(file, { force: true });
+  const left = (await fs.readdir(dir).catch(() => [])).filter(n => /^proteome_.*\.fasta$/.test(n));
+  if (left.length === 0) {
+    await fs.rm(dir, { recursive: true, force: true });
+    // the proteome's own folder goes with its last release
+    await fs.rmdir(path.dirname(dir)).catch(() => {});
+  }
 }
 
 // Creates the folder of one feature set and its set.json (the immutable part:
@@ -201,10 +160,11 @@ async function removeFeatureSet(libraryDir, key) {
 }
 
 module.exports = {
+  GROUP_WRITABLE,
   ensureLayout,
-  subsetOf,
-  downloadsList,
-  startDownload,
+  readJson,
+  findProteomeFolder,
+  diskState,
   readProteomeMetadata,
   loadIndex,
   removeProteome,

@@ -69,21 +69,20 @@ async function searchProteins({ query, organism = '', reviewedOnly = true, size 
   return (body.results || []).map(toProteinResult);
 }
 
-async function searchProteomes({ query, size = 20 }) {
-  const params = new URLSearchParams({
-    query: UPID.test(query) ? `upid:${query}` : query,
-    format: 'json',
-    size: String(size),
-    fields: 'upid,organism,organism_id,protein_count'
-  });
+// What the person typed, as UniProt's proteome query: a proteome id (UP...),
+// a taxon id (digits) or words of an organism name.
+function proteomeSearchQuery(text) {
+  const q = String(text || '').trim().replace(/"/g, '');
+  if (UPID.test(q.toUpperCase())) return `upid:${q.toUpperCase()}`;
+  if (/^\d+$/.test(q)) return `taxonomy_id:${q}`;
+  return q;
+}
+
+async function searchProteomes({ query, size = 25 }) {
+  const params = new URLSearchParams({ query: proteomeSearchQuery(query), format: 'json', size: String(size) });
   const res = await request(`${BASE}/proteomes/search?${params}`);
   const body = await res.json();
-  return (body.results || []).map(r => ({
-    upid: r.id,
-    organism: (r.taxonomy && r.taxonomy.scientificName) || '',
-    taxId: (r.taxonomy && r.taxonomy.taxonId) || null,
-    proteinCount: r.proteinCount || 0
-  }));
+  return (body.results || []).map(describeProteomeRecord);
 }
 
 // Returns the FASTA text for the given accessions (UniProt silently omits
@@ -152,12 +151,23 @@ function proteomeQuery(upid, reviewedOnly) {
   return `(proteome:${upid})${reviewedOnly ? ' AND (reviewed:true)' : ''}`;
 }
 
+// Where a proteome's sequences are: UniProtKB for most, but a proteome that is
+// not a reference one has no UniProtKB entries at all and lives only in
+// UniParc (sequences with UPI ids, no gene names or annotation).
+function sourceOf(database, upid, reviewedOnly) {
+  return database === 'uniparc'
+    ? { endpoint: 'uniparc', query: `upid:${upid}` }
+    : { endpoint: 'uniprotkb', query: proteomeQuery(upid, reviewedOnly) };
+}
+
 // Which UniProt release is live and how many entries the proteome has in it,
 // without downloading it: the headers of a one-entry search say so. Lets the
 // library skip a download it already holds.
-async function peekRelease({ upid, reviewedOnly }) {
-  const params = new URLSearchParams({ query: proteomeQuery(upid, reviewedOnly), format: 'fasta', size: '1' });
-  const res = await request(`${BASE}/uniprotkb/search?${params}`);
+async function peekRelease({ upid, reviewedOnly, isoforms = false, database = 'uniprotkb' }) {
+  const source = sourceOf(database, upid, reviewedOnly);
+  const params = new URLSearchParams({ query: source.query, format: 'fasta', size: '1' });
+  if (isoforms && database !== 'uniparc') params.set('includeIsoform', 'true');
+  const res = await request(`${BASE}/${source.endpoint}/search?${params}`);
   await res.arrayBuffer();
   return {
     release: res.headers.get('x-uniprot-release') || '',
@@ -166,25 +176,85 @@ async function peekRelease({ upid, reviewedOnly }) {
   };
 }
 
-// The proteome record itself: organism, taxon, type (reference or not),
-// genome assembly, BUSCO completeness - the labels the library keeps.
-async function proteomeInfo(upid) {
-  const res = await request(`${BASE}/proteomes/${upid}?format=json`);
-  const p = await res.json();
-  const busco = p.proteomeCompletenessReport && p.proteomeCompletenessReport.buscoReport;
+// A UniProt proteome record as this module keeps it: what the search shows
+// and the ID card holds. Pure, so it is tested against recorded answers.
+function describeProteomeRecord(p) {
+  const tax = p.taxonomy || {};
+  const report = p.proteomeCompletenessReport || {};
+  const busco = report.buscoReport;
+  const cpd = report.cpdReport;
+  const stats = p.proteomeStatistics || {};
+  const assembly = p.genomeAssembly;
+  const type = p.proteomeType || '';
+  const redundantTo = p.redundantTo || '';
+  const exclusionReasons = Array.isArray(p.exclusionReasons) ? p.exclusionReasons : [];
   return {
     upid: p.id,
-    organism: (p.taxonomy && p.taxonomy.scientificName) || '',
-    taxId: (p.taxonomy && p.taxonomy.taxonId) || null,
-    mnemonic: (p.taxonomy && p.taxonomy.mnemonic) || '',
-    proteomeType: p.proteomeType || '',
+    organism: tax.scientificName || '',
+    commonName: tax.commonName || '',
+    taxId: tax.taxonId || null,
+    mnemonic: tax.mnemonic || '',
     strain: p.strain || '',
+    proteomeType: type,
+    isReference: /^reference/i.test(type),
+    redundantTo,
+    exclusionReasons,
+    redundant: /redundant/i.test(type) || !!redundantTo,
+    excluded: /exclu/i.test(type) || exclusionReasons.length > 0,
     modified: p.modified || '',
+    description: p.description || '',
+    superkingdom: p.superkingdom || '',
+    lineage: (Array.isArray(p.taxonLineage) ? p.taxonLineage : [])
+      .map(t => ({ name: t.scientificName || '', rank: t.rank || '', taxId: t.taxonId || null, hidden: !!t.hidden }))
+      .filter(t => t.name),
+    genomeAssembly: assembly
+      ? { id: assembly.assemblyId || '', level: assembly.level || '', source: assembly.source || '', url: assembly.genomeAssemblyUrl || '' }
+      : null,
+    components: (Array.isArray(p.components) ? p.components : []).map(c => ({
+      name: c.name || '', description: c.description || '', proteinCount: c.proteinCount || 0
+    })),
+    geneCount: p.geneCount || 0,
     proteinCount: p.proteinCount || 0,
-    genomeAssembly: p.genomeAssembly ? { id: p.genomeAssembly.assemblyId || '', level: p.genomeAssembly.level || '', source: p.genomeAssembly.source || '' } : null,
-    busco: busco ? { complete: busco.complete, total: busco.total, score: busco.score, lineage: busco.lineageDb || '' } : null,
-    lineage: Array.isArray(p.taxonLineage) ? p.taxonLineage.map(t => t.scientificName).filter(Boolean) : []
+    reviewedCount: stats.reviewedProteinCount === undefined ? null : stats.reviewedProteinCount,
+    unreviewedCount: stats.unreviewedProteinCount === undefined ? null : stats.unreviewedProteinCount,
+    isoformCount: stats.isoformProteinCount === undefined ? null : stats.isoformProteinCount,
+    // UniProt keeps no protein entries (UniProtKB) for it, only UniParc sequences
+    uniparcOnly: stats.reviewedProteinCount === 0 && stats.unreviewedProteinCount === 0 && (p.proteinCount || 0) > 0,
+    annotationScore: p.annotationScore === undefined ? null : p.annotationScore,
+    busco: busco
+      ? {
+        complete: busco.complete, single: busco.completeSingle, duplicated: busco.completeDuplicated,
+        fragmented: busco.fragmented, missing: busco.missing, total: busco.total, score: busco.score,
+        lineage: String(busco.lineageDb || '').replace(/\s*\(.*\)\s*$/, '')
+      }
+      : null,
+    cpd: cpd ? { status: cpd.status || '', proteomes: cpd.proteomeCount || 0, confidence: cpd.confidence } : null,
+    citations: (Array.isArray(p.citations) ? p.citations : []).slice(0, 5).map(c => ({
+      id: c.id || '', title: c.title || '', authors: (c.authors || []).slice(0, 3), journal: c.journal || '', year: c.publicationDate || '',
+      doi: ((c.citationCrossReferences || []).find(r => r.database === 'DOI') || {}).id || ''
+    }))
   };
+}
+
+async function proteomeInfo(upid) {
+  const res = await request(`${BASE}/proteomes/${upid}?format=json`);
+  return describeProteomeRecord(await res.json());
+}
+
+// Counts that UniProt itself computes for a proteome's entries, without
+// downloading them: protein existence level and annotation score.
+async function proteomeFacets(upid) {
+  const params = new URLSearchParams({ query: `proteome:${upid}`, size: '0', facets: 'existence,annotation_score' });
+  const body = await (await request(`${BASE}/uniprotkb/search?${params}`)).json();
+  const out = { existence: {}, annotationScore: {} };
+  const EXISTENCE = { 1: 'protein', 2: 'transcript', 3: 'homology', 4: 'predicted', 5: 'uncertain' };
+  for (const facet of body.facets || []) {
+    for (const v of facet.values || []) {
+      if (facet.name === 'existence' && EXISTENCE[v.value]) out.existence[EXISTENCE[v.value]] = v.count;
+      if (facet.name === 'annotation_score') out.annotationScore[v.value] = v.count;
+    }
+  }
+  return out;
 }
 
 // Streams a whole proteome's FASTA to destPath (via destPath.part, renamed
@@ -192,9 +262,9 @@ async function proteomeInfo(upid) {
 // UniProt release the server answered with, the SHA-256 of the bytes, the
 // number of entries and the size. onBytes(n) reports progress. Refuses
 // downloads over MAX_DOWNLOAD_BYTES and empty results.
-async function downloadProteome({ upid, reviewedOnly, destPath, onBytes }) {
-  const query = proteomeQuery(upid, reviewedOnly);
-  const res = await request(`${BASE}/uniprotkb/stream?query=${encodeURIComponent(query)}&format=fasta`, { timeoutMs: 15 * 60 * 1000 });
+async function downloadProteome({ upid, reviewedOnly, isoforms = false, database = 'uniprotkb', destPath, onBytes, onEntries = () => {} }) {
+  const source = sourceOf(database, upid, reviewedOnly);
+  const res = await request(`${BASE}/${source.endpoint}/stream?query=${encodeURIComponent(source.query)}&format=fasta${isoforms && database !== 'uniparc' ? '&includeIsoform=true' : ''}`, { timeoutMs: 15 * 60 * 1000 });
   const tmp = `${destPath}.part`;
   const hash = crypto.createHash('sha256');
   let bytes = 0;
@@ -210,6 +280,7 @@ async function downloadProteome({ upid, reviewedOnly, destPath, onBytes }) {
         lineStart = chunk[i] === 10;
       }
       onBytes(bytes);
+      onEntries(entries);
       return callback(null, chunk);
     }
   });
@@ -230,6 +301,28 @@ async function downloadProteome({ upid, reviewedOnly, destPath, onBytes }) {
   };
 }
 
+// UniProt's table of a proteome's entries (existence level, annotation score,
+// keywords, GO terms), streamed line by line to onLine. Returns the release
+// the answer came from so the caller can tell it matches the FASTA's.
+async function streamProteomeTable({ upid, isoforms = false, onLine }) {
+  const fields = 'accession,reviewed,protein_existence,annotation_score,keyword,go_p,go_c,go_f';
+  const res = await request(
+    `${BASE}/uniprotkb/stream?query=${encodeURIComponent(proteomeQuery(upid, false))}&format=tsv&fields=${fields}${isoforms ? '&includeIsoform=true' : ''}`,
+    { timeoutMs: 15 * 60 * 1000 }
+  );
+  let rest = '';
+  const decoder = new TextDecoder();
+  for await (const chunk of res.body) {
+    rest += decoder.decode(chunk, { stream: true });
+    const lines = rest.split('\n');
+    rest = lines.pop();
+    for (const line of lines) onLine(line.replace(/\r$/, ''));
+  }
+  rest += decoder.decode();
+  if (rest) onLine(rest);
+  return { release: res.headers.get('x-uniprot-release') || '' };
+}
+
 module.exports = {
   UPID,
   ACCESSION,
@@ -238,6 +331,10 @@ module.exports = {
   fetchFasta,
   fetchEntry,
   peekRelease,
+  proteomeSearchQuery,
+  describeProteomeRecord,
   proteomeInfo,
-  downloadProteome
+  proteomeFacets,
+  downloadProteome,
+  streamProteomeTable
 };

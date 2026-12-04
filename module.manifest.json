@@ -1,7 +1,7 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.36",
+  "version": "0.1.37",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
@@ -11,5 +11,17 @@
     "slurm",
     "abcfold",
     "science"
+  ],
+  "config": [
+    {
+      "key": "LIBRARY_DIR",
+      "required": true,
+      "description": "Absolute path of the shared AlphaPulldown library folder (UniProt proteomes and the features built from them). Add it to core's .env as MODULE_ALPHAPULLDOWN_LIBRARY_DIR and restart core's backend."
+    },
+    {
+      "key": "GENETIC_DB_DIR",
+      "required": true,
+      "description": "Absolute path of the genetic databases (AlphaFold 3 data pipeline --data_dir). Add it to core's .env as MODULE_ALPHAPULLDOWN_GENETIC_DB_DIR and restart core's backend."
+    }
   ]
 }

@@ -51,4 +51,4 @@ function today(now = new Date()) {
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
 }
 
-module.exports = { setCoreDates, formatDate, today };
+module.exports = { setCoreDates, formatDate, today, fromUniprot };

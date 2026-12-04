@@ -1,11 +1,19 @@
 // The caller's Setup values with the module's defaults filled in for
 // anything not saved yet - what every route that builds a script or an
-// estimate starts from.
+// estimate starts from. The genetic database folder (and the pdb_seqres file
+// in it) is the site's, from core's .env, and is the same for everyone.
 const { DEFAULT_SETTINGS } = require('../routes/settingsRoutes');
+const siteConfig = require('./siteConfig');
 
 async function loadSettings(conn, ownerId) {
   const rows = await conn.query('SELECT * FROM alphapulldown_settings WHERE owner_id = ?', [ownerId]);
-  return { ...DEFAULT_SETTINGS, ...(rows[0] || {}) };
+  const dataDir = siteConfig.geneticDbDir();
+  return {
+    ...DEFAULT_SETTINGS,
+    ...(rows[0] || {}),
+    data_dir: dataDir,
+    pdb_seqres_path: siteConfig.pdbSeqresPath(dataDir)
+  };
 }
 
 module.exports = { loadSettings };

@@ -1,0 +1,64 @@
+// The proteome downloads: running ones with a progress bar, and the last few
+// that finished, failed or were cut off (a restart starts them again from
+// the beginning: UniProt's stream cannot be resumed).
+import React from 'react';
+import { formatDateTime } from '../utils/dates';
+import { formatBytes, count, releaseText } from '../utils/libraryFormat';
+import styles from '../styles/SequencesTab.module.css';
+import own from '../styles/LibraryTab.module.css';
+
+const SHOWN_FINISHED = 4;
+
+function progressOf(d) {
+  if (d.expectedEntries > 0) return { value: d.entries, max: d.expectedEntries };
+  if (d.estimatedBytes > 0) return { value: Math.min(d.bytes, d.estimatedBytes), max: d.estimatedBytes };
+  return { value: 0, max: 1 };
+}
+
+function stateText(d) {
+  if (d.state === 'done') return d.alreadyHeld ? 'already in the library, nothing downloaded' : 'done';
+  if (d.state === 'interrupted') return 'interrupted';
+  if (d.state === 'error') return 'failed';
+  return d.phase || 'downloading';
+}
+
+function DownloadsPanel({ downloads, onRestart, forAnyProject }) {
+  const running = downloads.filter(d => d.state === 'downloading');
+  const finished = downloads.filter(d => d.state !== 'downloading').slice(0, SHOWN_FINISHED);
+  if (downloads.length === 0) return null;
+  return (
+    <div>
+      <h4 className={styles.sectionTitle}>Downloads</h4>
+      {[...running, ...finished].map(d => {
+        const { value, max } = progressOf(d);
+        const label = `${d.upid}${d.organism ? ` ${d.organism}` : ''}${d.release ? `, release ${releaseText(d.release)}` : ''}`;
+        return (
+          <div key={d.id} className={own.downloadRow}>
+            <div className={own.downloadHead}>
+              <strong>{label}</strong>
+              <span className={`${styles.chip} ${d.state === 'done' ? styles.chipGreen : d.state === 'downloading' ? styles.chipBlue : styles.chipAmber}`}>{stateText(d)}</span>
+              {d.isoforms && <span className={styles.muted}>with isoforms</span>}
+              {(d.state === 'error' || d.state === 'interrupted') && forAnyProject(
+                <button type="button" className={styles.btnBlue} onClick={() => onRestart(d)}>Start again</button>
+              )}
+            </div>
+            {d.state === 'downloading' && (
+              <>
+                <progress className={own.progress} value={value} max={max} aria-label={`Download of ${d.upid}`} />
+                <div className={styles.hint}>
+                  {d.expectedEntries > 0 ? `${count(d.entries)} of ${count(d.expectedEntries)} entries, ` : ''}
+                  {`${formatBytes(d.bytes)}${d.estimatedBytes ? ` of about ${formatBytes(d.estimatedBytes)} (estimate)` : ''}. `}
+                  It goes on if you leave this page.
+                </div>
+              </>
+            )}
+            {d.message && <div className={d.state === 'done' ? styles.hint : styles.errorText}>{d.message}</div>}
+            {d.state !== 'downloading' && d.finishedAt && <div className={styles.muted}>{formatDateTime(d.finishedAt)}</div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export default DownloadsPanel;
