@@ -197,6 +197,14 @@ async function peekRelease({ upid, reviewedOnly, isoforms = false, database = 'u
   };
 }
 
+// UniProt's release now, from the headers of a one-entry search.
+async function currentRelease() {
+  const res = await request(`${BASE}/uniprotkb/search?query=accession:P0AEX9&fields=accession&format=list&size=1`, { timeoutMs: 5000 });
+  await res.arrayBuffer();
+  const release = res.headers.get('x-uniprot-release') || '';
+  return /^\d{4}_\d{2}$/.test(release) ? release : '';
+}
+
 // A UniProt proteome record as this module keeps it: what the search shows
 // and the ID card holds. Pure, so it is tested against recorded answers.
 function describeProteomeRecord(p) {
@@ -361,6 +369,7 @@ module.exports = {
   fetchFasta,
   fetchEntry,
   peekRelease,
+  currentRelease,
   proteomeSearchQuery,
   describeProteomeRecord,
   proteomeInfo,

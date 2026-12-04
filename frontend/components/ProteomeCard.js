@@ -4,6 +4,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatDate, formatDateTime } from '../utils/dates';
 import { formatBytes, count, percentText, splitText, releaseText, safeUrl } from '../utils/libraryFormat';
+import { downloadChoice, heldReleases } from '../utils/releaseState';
 import ProteinSetHelp from './ProteinSetHelp';
 import FeatureSets from './FeatureSets';
 import styles from '../styles/SequencesTab.module.css';
@@ -177,6 +178,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, onDownload, 
   const { card: c, facets, held } = data;
   const url = c.genomeAssembly ? safeUrl(c.genomeAssembly.url) : '';
   const latestStats = held.find(h => h.stats);
+  const choice = downloadChoice(heldReleases(held, c.upid), data.currentRelease, isoforms);
   const existence = latestStats ? latestStats.stats.existence : (facets && facets.existence);
   const scores = latestStats ? latestStats.stats.annotationScore : (facets && facets.annotationScore);
   return (
@@ -268,8 +270,8 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, onDownload, 
         <span>Include isoforms (extra alternative sequences of the same genes; by default only the canonical sequence of each gene is taken)</span>
       </label>
       {forAnyProject(
-        <button type="button" className={styles.btnGreen} onClick={() => onDownload(c.upid)}>
-          {held.length > 0 ? 'Download the current release' : 'Download'}
+        <button type="button" className={choice.disabled ? styles.btnGray : styles.btnGreen} onClick={() => onDownload(c.upid)} disabled={choice.disabled}>
+          {choice.label}
         </button>
       )}
       {held.length > 0 && <p className={styles.hint}>A release the library already holds is kept as it is, never overwritten or downloaded again.</p>}

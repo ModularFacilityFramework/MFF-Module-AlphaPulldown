@@ -21,7 +21,18 @@ const { httpError, makeHelpers } = require('../services/routeHelpers');
 const { requireSomeProject } = require('../services/scienceProjects');
 
 const REMOTE_TTL_MS = 12 * 60 * 60 * 1000;
+const RELEASE_TTL_MS = 60 * 60 * 1000;
+const RELEASE_RETRY_MS = 5 * 60 * 1000;
 const remote = new Map(); // key -> { at, value }
+let release = { until: 0, value: '' };
+
+// UniProt's release now ('' when it cannot be asked; asked again a bit later).
+async function uniprotReleaseNow() {
+  if (Date.now() < release.until) return release.value;
+  const value = await uniprot.currentRelease().catch(() => '');
+  release = { until: Date.now() + (value ? RELEASE_TTL_MS : RELEASE_RETRY_MS), value };
+  return value;
+}
 
 async function remembered(key, load) {
   const hit = remote.get(key);
@@ -189,7 +200,8 @@ module.exports = function buildRouter(coreApi) {
       configured: config.configured,
       problem: config.problem,
       featureSetTag: config.featureSetTag,
-      geneticDb: { configured: !!geneticDb.dir, problem: geneticDb.problem }
+      geneticDb: { configured: !!geneticDb.dir, problem: geneticDb.problem },
+      currentRelease: await uniprotReleaseNow()
     };
     if (!config.configured) return res.json({ ...base, proteomes: [] });
     res.json({ ...base, proteomes: await heldProteomes(conn, config) });
@@ -265,6 +277,7 @@ module.exports = function buildRouter(coreApi) {
       estimatedBytes: estimateDownloadBytes(card.proteinCount),
       sizeIsEstimate: true,
       emblFeatures: sample ? sample.emblFeatures : false,
+      currentRelease: await uniprotReleaseNow(),
       offline,
       held
     });
