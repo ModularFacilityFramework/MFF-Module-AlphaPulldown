@@ -1,5 +1,6 @@
-// The Bait tab for one bait of a project (code name: target): define the bait (one chain or many), say
-// which genome it comes from, optionally attach a 3D model, and confirm.
+// The Bait tab for one bait of a project (code name: target): define the bait (one chain or many), its
+// genome (taken from the first UniProt chain's entry, or chosen by hand; the
+// chains are checked against it at once), optionally attach a 3D model, and confirm.
 // Everything is saved as a draft whether or not it is validated; the Candidates
 // tab opens only once the bait is confirmed. The owner edits; a developer
 // or administrator opening someone else's target gets it read-only (the
@@ -7,6 +8,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import TargetChain from './TargetChain';
 import TargetGenome from './TargetGenome';
+import GenomeStatus from './GenomeStatus';
+import useGenomeFromChains from './useGenomeFromChains';
 import TargetModel from './TargetModel';
 import { usePageDraft, usePageState } from '../utils/pageState';
 import { formatDateTime } from '../utils/dates';
@@ -21,8 +24,17 @@ const EVENT_WORDS = {
   confirmed: 'Bait confirmed',
   model_loaded: 'Model loaded',
   model_accepted: 'Model accepted',
-  model_removed: 'Model removed'
+  model_removed: 'Model removed',
+  genome_set: 'Genome set'
 };
+
+// A line of the history; a genome change says from what to what, and how.
+function eventText(e) {
+  const d = e.detail || {};
+  if (e.event !== 'genome_set') return EVENT_WORDS[e.event] || e.event;
+  const how = d.via === 'chain' ? `from the UniProt entry ${d.fromAccession}` : 'by hand';
+  return `Genome ${d.from ? `changed from ${d.from} to` : 'set to'} ${d.to || 'none'}${d.to ? ` (${how})` : ''}`;
+}
 
 // How many of the draft's chains are reviewed and unreviewed UniProt entries,
 // and how many are neither: own sequences, or an accession not fetched yet.
@@ -88,10 +100,11 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
   const [saved, setSaved] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
+  // Counts library downloads that landed, so the checks are made again.
+  const [landed, setLanded] = useState(0);
   // Whether the chains' protein search shows reviewed entries only: one choice per user.
   const [reviewedOnly, setReviewedOnly] = usePageState('bait:search-reviewed-only', false, v => typeof v === 'boolean');
   const [acknowledged, setAcknowledged] = useState(false);
-  const [libraryMessage, setLibraryMessage] = useState('');
   const mounted = useRef(true);
   // Where this target's unsaved edits are remembered (per user, per target).
   const stateKey = `sp-target:${projectId}:${targetId || 'new'}`;
@@ -154,6 +167,10 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
     memory.remember(saved, { name: draft.name, chains: draft.chains, genome: draft.genome }, snapshotOf(draft) === saved);
   }, [payload, draft, saved, memory]);
 
+  // The genome follows the first UniProt chain, and the chains are checked as they stand.
+  const dirtyNow = !!draft && !!payload && !payload.readOnly && snapshotOf(draft) !== saved;
+  const genomeState = useGenomeFromChains({ api, draft, setDraft, enabled: !!payload && !payload.readOnly, check: dirtyNow, landed });
+
   if (error && !payload) return <p className={shared.errorText}>{error}</p>;
   if (!payload || !draft) return <div className={shared.empty}>Loading...</div>;
 
@@ -186,24 +203,29 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
         copies: c.copies,
         label: c.label
       })),
-      genome: draft.genome ? { upid: draft.genome.upid, input: draft.genome.input || '', via: draft.genome.via || 'search' } : null
+      genome: draft.genome
+        ? {
+          upid: draft.genome.upid, input: draft.genome.input || '', via: draft.genome.via || 'search',
+          fromAccession: draft.genome.fromAccession || undefined, suggested: draft.genome.suggested || undefined
+        }
+        : null
     };
     if (target) run('save', () => api.put(base, body));
     else run('save', () => api.post(`/alphapulldown/projects/${projectId}/targets`, body), true);
   }
 
-  function addToLibrary() {
-    setBusy('library');
-    setLibraryMessage('');
-    api.post('/alphapulldown/library/downloads', { upid: draft.genome.upid, isoforms: false })
-      .then(() => setLibraryMessage('Download started. It can take a few minutes; follow it in the Library tab, then press Check again.'))
-      .catch(err => setLibraryMessage(err.response?.data?.error || err.message))
-      .finally(() => setBusy(''));
+  // The genome's proteome has landed in the library: check against it.
+  function genomeReady() {
+    setLanded(n => n + 1);
+    if (!dirty && needsLibrary) run('check', () => api.post(`${base}/validate`, {}));
   }
 
   const chimera = target ? target.chimera : null;
   const needsLibrary = !!target && target.chains.some(c => c.validation && c.validation.basis === 'library_missing');
   const canConfirm = !readOnly && !!target && !dirty && target.problems.length === 0 && (!chimera.flagged || acknowledged);
+  const { pick, preview } = genomeState;
+  const unconfirmedNow = dirty && preview && preview.chimera.flagged ? preview.chimera.chains : [];
+  const offered = pick && pick.genome && draft.genome && draft.genome.upid !== pick.genome.upid ? pick : null;
   const firstAccession = (target ? target.chains : []).map(c => c.accession).find(Boolean) || '';
 
   return (
@@ -244,6 +266,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
             index={index}
             count={draft.chains.length}
             readOnly={readOnly}
+            preview={dirty && preview ? preview.chains[index] : null}
             reviewedOnly={reviewedOnly}
             onReviewedOnly={setReviewedOnly}
             onChange={patch => changeChain(index, patch)}
@@ -262,21 +285,41 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
       <div className={shared.panel}>
         <h3 className={shared.panelTitle}>Genome (source organism)</h3>
         <p className={shared.hint}>
-          Choose the proteome the bait comes from. Each chain is checked against it, and the candidates will be picked from it. A chain that cannot be
-          confirmed in this genome is flagged.
+          The proteome the bait comes from, taken by itself from the first chain started from a UniProt ID; you can change it by hand. Each chain is
+          checked against it, and the candidates will be picked from it. A chain that cannot be confirmed in this genome is flagged.
         </p>
+        {genomeState.busy && <p className={shared.hint}>{genomeState.busy}</p>}
+        {genomeState.error && <p className={shared.errorText}>{genomeState.error}</p>}
+        {!readOnly && pick && !pick.genome && <div className={shared.warningBanner}><span>{pick.reason}</span></div>}
+        {draft.genome && draft.genome.via === 'chain' && (
+          <p className={shared.hint}>
+            {`Taken from UniProt entry ${draft.genome.fromAccession}${pick && pick.accession === draft.genome.fromAccession && pick.reason ? `: ${pick.reason}` : ''}.`}
+          </p>
+        )}
+        {!readOnly && offered && (
+          <div className={shared.controls}>
+            <span className={shared.muted}>{`The entry ${offered.accession} belongs to ${offered.genome.organism} (${offered.genome.upid}).`}</span>
+            <button type="button" className={shared.btnGray} onClick={genomeState.takePick}>Use that proteome</button>
+          </div>
+        )}
+        {draft.genome && <GenomeStatus key={draft.genome.upid} api={api} genome={draft.genome} readOnly={readOnly} onReady={genomeReady} />}
+        {unconfirmedNow.length > 0 && (
+          <div className={styles.chimera}>
+            <p><strong>Chimeric complex.</strong></p>
+            <p>{payload.chimeraWarning}</p>
+            <p>{`Not confirmed in the genome: ${unconfirmedNow.join(', ')}.`}</p>
+          </div>
+        )}
         <TargetGenome
           api={api}
           stateKey={stateKey}
           genome={draft.genome}
           chains={draft.chains}
           readOnly={readOnly}
-          needsLibrary={needsLibrary}
-          addingToLibrary={busy === 'library'}
-          libraryMessage={libraryMessage}
-          onChoose={genome => setDraft(prev => ({ ...prev, genome }))}
-          onAddToLibrary={addToLibrary}
-          onCheckAgain={() => run('check', () => api.post(`${base}/validate`, {}))}
+          onChoose={genome => setDraft(prev => ({
+            ...prev,
+            genome: { ...genome, suggested: pick && pick.genome ? { upid: pick.genome.upid, accession: pick.accession } : undefined }
+          }))}
         />
       </div>
 
@@ -358,7 +401,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
           <details>
             <summary className={shared.muted}>{`History (${target.events.length})`}</summary>
             <ul className={styles.events}>
-              {target.events.map(e => <li key={e.id}>{`${formatDateTime(e.at)} - ${EVENT_WORDS[e.event] || e.event}`}</li>)}
+              {target.events.map(e => <li key={e.id}>{`${formatDateTime(e.at)} - ${eventText(e)}`}</li>)}
             </ul>
           </details>
         </div>
