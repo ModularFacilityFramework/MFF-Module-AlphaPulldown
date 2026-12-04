@@ -360,7 +360,25 @@ async function streamProteomeTable({ upid, isoforms = false, onLine }) {
   return { release: res.headers.get('x-uniprot-release') || '' };
 }
 
+// The whole table of a proteome with the given fields, as one TSV text, and
+// the release it came from.
+async function proteomeTable({ upid, isoforms = false, fields, maxBytes = MAX_DOWNLOAD_BYTES }) {
+  const res = await request(
+    `${BASE}/uniprotkb/stream?query=${encodeURIComponent(proteomeQuery(upid, false))}&format=tsv&fields=${fields.join(',')}${isoforms ? '&includeIsoform=true' : ''}`,
+    { timeoutMs: 15 * 60 * 1000 }
+  );
+  const chunks = [];
+  let bytes = 0;
+  for await (const chunk of res.body) {
+    bytes += chunk.length;
+    if (bytes > maxBytes) throw new Error('UniProt\'s annotation table is larger than this module takes.');
+    chunks.push(Buffer.from(chunk));
+  }
+  return { text: Buffer.concat(chunks).toString('utf8'), release: res.headers.get('x-uniprot-release') || '' };
+}
+
 module.exports = {
+  proteomeTable,
   UPID,
   ACCESSION,
   searchProteins,
