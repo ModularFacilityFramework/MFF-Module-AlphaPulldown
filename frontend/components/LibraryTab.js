@@ -172,14 +172,14 @@ function LibraryTab({ coreApi, selection }) {
           <h4 className={styles.sectionTitle}>{`Search results (${found.length})`}</h4>
           {found.length === 0
             ? <p className={styles.empty}>No proteomes found.</p>
-            : <ProteomeList rows={found} tableKey="alphapulldown.library.search" openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
+            : <ProteomeList rows={found} tableKey="alphapulldown.library.search" held={library.proteomes} currentRelease={library.currentRelease} isoforms={isoforms} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
         </>
       ) : (
         <>
           <h4 className={styles.sectionTitle}>Suggested proteomes</h4>
           {!suggested
             ? <p className={styles.empty}>Asking UniProt...</p>
-            : <ProteomeList rows={suggested} tableKey="alphapulldown.library.suggested" suggested openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
+            : <ProteomeList rows={suggested} tableKey="alphapulldown.library.suggested" suggested held={library.proteomes} currentRelease={library.currentRelease} isoforms={isoforms} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
         </>
       )}
       {card}

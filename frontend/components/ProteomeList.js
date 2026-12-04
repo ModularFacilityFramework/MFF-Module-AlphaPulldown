@@ -4,14 +4,26 @@
 import React from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
 import { formatBytes, count, percentText, splitText, releaseText } from '../utils/libraryFormat';
+import { downloadChoice, heldReleases } from '../utils/releaseState';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
+
+function DownloadButton({ choice, onClick, forAnyProject }) {
+  return forAnyProject(
+    <button type="button" className={choice.disabled ? styles.btnGray : styles.btnGreen} onClick={onClick} disabled={choice.disabled}>
+      {choice.label}
+    </button>
+  );
+}
 
 function bytesNumber(p) {
   return p.estimatedBytes || 0;
 }
 
-function ProteomeList({ rows, tableKey, suggested, openUpid, onOpen, onDownload, forAnyProject }) {
+// `held` is the library listing and `currentRelease` UniProt's release now:
+// they say what is held today, even for a search kept from an earlier visit.
+function ProteomeList({ rows, tableKey, suggested, held, currentRelease, isoforms, openUpid, onOpen, onDownload, forAnyProject }) {
+  const releasesOf = p => (held || []).filter(h => h.upid === p.upid).map(h => h.release);
   const table = useSortedRows(rows, {
     organism: p => p.suggestedName || `${p.organism} ${p.strain || ''}`,
     upid: p => p.upid,
@@ -21,7 +33,7 @@ function ProteomeList({ rows, tableKey, suggested, openUpid, onOpen, onDownload,
     busco: { value: p => (p.busco ? p.busco.score : null), type: 'number' },
     assembly: p => p.assemblyId,
     size: { value: bytesNumber, type: 'number' },
-    library: { value: p => (p.inLibrary || []).length, type: 'number' }
+    library: { value: p => releasesOf(p).length, type: 'number' }
   }, { rememberAs: tableKey });
   return (
     <div className={styles.tableWrapper}>
@@ -70,17 +82,17 @@ function ProteomeList({ rows, tableKey, suggested, openUpid, onOpen, onDownload,
                 <td className={styles.numeric}>
                   {p.estimatedBytes ? <>{formatBytes(p.estimatedBytes)} <span className={own.estimate}>estimate</span></> : ''}
                 </td>
-                <td>{(p.inLibrary || []).length > 0 ? (p.inLibrary || []).map(releaseText).join(', ') : 'no'}</td>
+                <td>{releasesOf(p).length > 0 ? releasesOf(p).map(releaseText).join(', ') : 'no'}</td>
                 <td>
                   <button type="button" className={styles.btnBlue} onClick={() => onOpen(openUpid === p.upid ? null : p.upid)}>
                     {openUpid === p.upid ? 'Hide card' : 'ID card'}
                   </button>
                   {' '}
-                  {forAnyProject(
-                    <button type="button" className={styles.btnGreen} onClick={() => onDownload(p.upid)}>
-                      {(p.inLibrary || []).length > 0 ? 'Add a release' : 'Download'}
-                    </button>
-                  )}
+                  <DownloadButton
+                    choice={downloadChoice(heldReleases(held, p.upid), currentRelease, isoforms)}
+                    onClick={() => onDownload(p.upid)}
+                    forAnyProject={forAnyProject}
+                  />
                 </td>
               </tr>
               {(p.error || (p.warnings && p.warnings.length > 0)) && (
