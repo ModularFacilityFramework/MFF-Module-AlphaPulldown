@@ -79,9 +79,9 @@ function renderField(field, form, updateField) {
   );
 }
 
-function SetupTab({ coreApi }) {
-  const { api, useAuth, useRoles } = coreApi;
-  const { canManageUsers } = useRoles(useAuth().userData);
+// canAdminister: whether the server lets this person set the feature set tag.
+function SetupTab({ coreApi, canAdminister }) {
+  const { api } = coreApi;
   const memory = usePageDraft('setup:form');
   const [form, setForm] = useState(null);
   const [serverForm, setServerForm] = useState(null); // what the server holds
@@ -135,7 +135,7 @@ function SetupTab({ coreApi }) {
 
   return (
     <>
-    {canManageUsers && <LibrarySettings api={api} />}
+    {canAdminister && <LibrarySettings api={api} />}
     <form className={styles.form} onSubmit={handleSubmit}>
       <p className={styles.hint}>
         These are your own settings for the jobs of the AlphaPulldown step, which is not available yet: nothing here
@@ -214,7 +214,7 @@ function SetupTab({ coreApi }) {
   );
 }
 
-// Staff only: the feature set tag of the one shared library. Where the library
+// Developers and administrators only: the feature set tag of the one shared library. Where the library
 // lives is the site's, set in core's .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR).
 function LibrarySettings({ api }) {
   const memory = usePageDraft('setup:library');
@@ -255,7 +255,7 @@ function LibrarySettings({ api }) {
   if (!config) return null;
   return (
     <form className={styles.form} onSubmit={save}>
-      <h4 className={styles.sectionTitle}>Shared library (staff)</h4>
+      <h4 className={styles.sectionTitle}>Shared library (administrators)</h4>
       <p className={styles.hint}>
         One folder holds every UniProt proteome and every feature set, one copy for all users. Where it is
         belongs to the site: it is set in core&apos;s .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR) and the folder must

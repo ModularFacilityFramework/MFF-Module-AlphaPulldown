@@ -4,6 +4,7 @@
 // non-staff roles. Everything this module needs from core comes through
 // coreApi - see docs/MFF-Core_module-core-api.md for the full contract.
 const express = require('express');
+const { ADMIN_ROLES } = require('../services/adminRoles');
 
 const KNOWN_PAGES = [
   { key: 'library', label: 'Library' },
@@ -44,7 +45,10 @@ module.exports = function buildRouter(coreApi) {
 
   // Who may change page access: the one rule, asked by the tab and enforced on
   // the save. Other staff see the tab read-only.
-  const mayEdit = coreApi.checkRole(['developer', 'administrator']);
+  const mayEdit = coreApi.checkRole(ADMIN_ROLES);
+
+  // the same answer for the module's other administration tabs and buttons
+  router.get('/can-administer', coreApi.authenticateToken, mayEdit, (req, res) => res.json({ canAdminister: true }));
 
   router.get('/page-access/can-save', coreApi.authenticateToken, mayEdit, (req, res) => res.json({ canSave: true }));
 
