@@ -42,10 +42,17 @@ module.exports = function buildRouter(coreApi) {
     }
   });
 
-  // PUT /api/alphapulldown/page-access - staff-only, replaces the whole table.
+  // Who may change page access: the one rule, asked by the tab and enforced on
+  // the save. Other staff see the tab read-only.
+  const mayEdit = coreApi.checkRole(['developer', 'administrator']);
+
+  router.get('/page-access/can-save', coreApi.authenticateToken, mayEdit, (req, res) => res.json({ canSave: true }));
+
+  // PUT /api/alphapulldown/page-access - developers and administrators only,
+  // replaces the whole table.
   // Requested roles are checked against coreApi.listRoles() - only real,
   // currently-valid role names ever get stored.
-  router.put('/page-access', coreApi.authenticateToken, coreApi.checkRole(['developer', 'administrator']), async (req, res) => {
+  router.put('/page-access', coreApi.authenticateToken, mayEdit, async (req, res) => {
     const { access } = req.body;
     if (!access || typeof access !== 'object') return res.status(400).json({ error: 'access object is required' });
 
