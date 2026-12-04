@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
 import { formatDateTime } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
+import { HelpIcon } from '../utils/help';
 
 const KINDS = { msa_run: 'MSA search', cofold_run: 'Structure prediction' };
 
@@ -33,7 +34,7 @@ function ProjectRuns({ api, projectId }) {
   if (!runs) return null;
   return (
     <div className={shared.panel}>
-      <h3 className={shared.panelTitle}>{`Earlier runs (${runs.length})`}</h3>
+      <h3 className={shared.panelTitle}>{`Earlier runs (${runs.length})`} <HelpIcon page="target" anchor="runs" label="Help on earlier runs" /></h3>
       <p className={shared.hint}>Jobs of an earlier version of this module, shown as last seen. New jobs cannot be started yet.</p>
       {runs.length === 0 ? <p className={shared.empty}>No earlier run.</p> : (
         <div className={shared.tableWrapper}>

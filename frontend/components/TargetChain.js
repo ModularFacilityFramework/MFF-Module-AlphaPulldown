@@ -7,6 +7,7 @@ import { formatDate } from '../utils/dates';
 import { statusText, splitText, count as formatCount } from '../utils/libraryFormat';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
+import { HelpTip } from '../utils/help';
 
 const STATUS_WORDS = {
   matched: { text: 'Confirmed in the genome', className: styles.statusMatched },
@@ -112,7 +113,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
           aria-label={`Name of chain ${index + 1}`}
         />
         <label className={shared.checkboxField}>
-          <span>Copies</span>
+          <span><HelpTip tab="target" tipKey="copies">Copies</HelpTip></span>
           <input
             className={shared.inputNarrow}
             type="number"
@@ -154,6 +155,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
             <button type="button" className={shared.btnBlue} onClick={() => lookup()} disabled={lookupBusy || !accession}>
               {lookupBusy ? 'Fetching...' : 'Fetch sequence'}
             </button>
+            <HelpTip tab="target" tipKey="accession" anchor="chains" />
             <span className={shared.muted}>or search</span>
             <form onSubmit={search} className={styles.lookup}>
               <input className={shared.input} type="text" placeholder="Gene or protein name (add the organism to narrow)" value={query} onChange={e => setQuery(e.target.value)} />
@@ -168,6 +170,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
                   <input type="checkbox" checked={reviewedOnly} onChange={e => onReviewedOnly(e.target.checked)} />
                   <span>Reviewed only</span>
                 </label>
+                <HelpTip tab="target" tipKey="reviewed_only" anchor="chains" />
               </div>
               {shownRows(results, reviewedOnly).length === 0 && <div className={styles.searchRow}>No matches.</div>}
               {shownRows(results, reviewedOnly).map(r => (
@@ -209,6 +212,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
       />
       <div className={styles.sequenceMeta}>
         <span>{`${length.toLocaleString('en-GB')} residues`}</span>
+        <HelpTip tab="target" tipKey="sequence" anchor="sequence" />
         {differs && <span className={styles.edited}>Edited from the UniProt sequence - what is in this box is what is used.</span>}
         {!readOnly && differs && <button type="button" className={shared.btnGray} onClick={() => onChange({ sequence: original })}>Reset to UniProt</button>}
         {!readOnly && info && info.signalPeptide && !differs && (
@@ -224,6 +228,8 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
           <strong className={verdict.className}>{verdict.text}{preview ? ' (not saved yet)' : ''}. </strong>
           {validation.detail}
           {validation.match && statusText(validation.match.reviewed) ? ` ${validation.match.accession} is ${statusText(validation.match.reviewed)}.` : ''}
+          {' '}
+          <HelpTip tab="target" tipKey="check" anchor="check" />
         </p>
       )}
       {!verdict && chain.saved && !unchanged && <p className={styles.verdict}>Changed since it was last saved and checked.</p>}

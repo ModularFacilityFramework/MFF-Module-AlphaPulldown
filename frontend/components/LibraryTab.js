@@ -17,6 +17,7 @@ import ProteomeList from './ProteomeList';
 import ProteomeCard from './ProteomeCard';
 import DownloadsPanel from './DownloadsPanel';
 import styles from '../styles/SequencesTab.module.css';
+import { HelpIcon, HelpTip } from '../utils/help';
 
 const POLL_MS = 2000;
 const isUpidOrNull = v => v === null || /^UP\d{9}$/.test(v);
@@ -178,7 +179,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
 
       <DownloadsPanel downloads={downloads || []} held={library.proteomes} startFor={startFor} onRestart={restart} forAnyProject={forAnyProject} />
 
-      <h4 className={styles.sectionTitle}>Find a proteome in UniProt</h4>
+      <h4 className={styles.sectionTitle}>Find a proteome in UniProt <HelpIcon page="library" anchor="find" label="Help on finding a proteome" /></h4>
       <form className={styles.controls} onSubmit={find}>
         <input
           className={styles.inputWide}
@@ -189,6 +190,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
           aria-label="Search UniProt proteomes"
         />
         <button type="submit" className={styles.btnBlue} disabled={finding || !query.trim()}>{finding ? 'Searching...' : 'Search'}</button>
+        <HelpTip tab="library" tipKey="search" anchor="find" />
         {found && <button type="button" className={styles.btnGray} onClick={() => setFound(null)}>Back to the suggested list</button>}
       </form>
 
@@ -203,7 +205,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
         </>
       ) : (
         <>
-          <h4 className={styles.sectionTitle}>Suggested proteomes</h4>
+          <h4 className={styles.sectionTitle}>Suggested proteomes <HelpIcon page="library" anchor="table" label="Help on the table" /></h4>
           {!suggested
             ? <p className={styles.empty}>Asking UniProt...</p>
             : <ProteomeList rows={suggested} tableKey="alphapulldown.library.suggested" suggested held={library.proteomes} buttonFor={buttonFor} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
@@ -220,7 +222,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
       )}
       {card}
 
-      <h4 className={styles.sectionTitle}>In the library</h4>
+      <h4 className={styles.sectionTitle}>In the library <HelpIcon page="library" anchor="held" label="Help on what the library holds" /></h4>
       {!library.configured ? (
         <p className={styles.empty}>The library folder is not set.</p>
       ) : library.proteomes.length === 0 ? (
@@ -232,13 +234,13 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
               <tr>
                 <SortHeader table={heldTable} column="organism">Organism</SortHeader>
                 <SortHeader table={heldTable} column="upid">Proteome</SortHeader>
-                <SortHeader table={heldTable} column="release">UniProt release</SortHeader>
-                <SortHeader table={heldTable} column="sequences" className={styles.numeric}>Proteins</SortHeader>
-                <SortHeader table={heldTable} column="reviewed">Reviewed, unreviewed</SortHeader>
+                <SortHeader table={heldTable} column="release" label="UniProt release"><HelpTip tab="library" tipKey="release">UniProt release</HelpTip></SortHeader>
+                <SortHeader table={heldTable} column="sequences" label="Proteins" className={styles.numeric}><HelpTip tab="library" tipKey="proteins">Proteins</HelpTip></SortHeader>
+                <SortHeader table={heldTable} column="reviewed" label="Reviewed, unreviewed"><HelpTip tab="library" tipKey="reviewed_unreviewed">Reviewed, unreviewed</HelpTip></SortHeader>
                 <SortHeader table={heldTable} column="size" className={styles.numeric}>On disk</SortHeader>
                 <SortHeader table={heldTable} column="added">Added</SortHeader>
-                <SortHeader table={heldTable} column="featureSets" className={styles.numeric}>Feature sets</SortHeader>
-                <SortHeader table={heldTable} column="warnings" className={styles.numeric}>Warnings</SortHeader>
+                <SortHeader table={heldTable} column="featureSets" label="Feature sets" className={styles.numeric}><HelpTip tab="library" tipKey="feature_sets">Feature sets</HelpTip></SortHeader>
+                <SortHeader table={heldTable} column="warnings" label="Warnings" className={styles.numeric}><HelpTip tab="library" tipKey="warnings" anchor="warnings">Warnings</HelpTip></SortHeader>
                 <th />
               </tr>
             </thead>
