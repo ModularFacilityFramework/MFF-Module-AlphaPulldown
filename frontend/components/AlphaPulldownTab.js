@@ -13,8 +13,8 @@
 // of the page (one tab per project the user can see, the Project template
 // first, + New project), and everything below shows the open project's items:
 // its targets (one or many, chosen in TargetBar) and its runs. The Project
-// template holds older work only. The tabs below follow the workflow: Target
-// -> Baits -> AlphaPulldown -> Modelling (ABCFold) -> Summary. Only Target
+// template holds older work only. The tabs below follow the workflow: Bait
+// -> Candidates -> AlphaPulldown -> Modelling (ABCFold) -> Summary. Only Target
 // works so far; each later tab is visible but locked until the step before it
 // is confirmed (and until it is built). The Library tab is not tied to a
 // project: it is the proteomes and feature sets every user shares.
@@ -26,7 +26,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import TargetBar, { NEW_TARGET } from './TargetBar';
 import TargetTab from './TargetTab';
-import BaitsTab from './BaitsTab';
+import CandidatesTab from './CandidatesTab';
 import LockedStep from './LockedStep';
 import LibraryTab from './LibraryTab';
 import SetupTab from './SetupTab';
@@ -42,17 +42,17 @@ const NO_TARGETS = { projectId: null, project: null, list: [], readOnly: false, 
 // usesTarget: shows the target selector. isOpen({ project, target }): the tab
 // is greyed out (locked) until it returns true.
 const TABS = [
-  { key: 'target', label: 'Target', usesTarget: true, component: TargetTab },
+  { key: 'target', label: 'Bait', usesTarget: true, component: TargetTab },
   {
     key: 'baits',
-    label: 'Baits',
+    label: 'Candidates',
     usesTarget: true,
     needsProject: true,
-    component: BaitsTab,
-    lockedMessage: 'Confirm the target first',
+    component: CandidatesTab,
+    lockedMessage: 'Confirm the bait first',
     isOpen: ({ target }) => !!target && target.status === 'confirmed'
   },
-  { key: 'alphapulldown', label: 'AlphaPulldown', component: LockedStep, lockedMessage: 'Needs the confirmed baits (not built yet)', isOpen: never },
+  { key: 'alphapulldown', label: 'AlphaPulldown', component: LockedStep, lockedMessage: 'Needs the confirmed candidates (not built yet)', isOpen: never },
   { key: 'modelling', label: 'Modelling (ABCFold)', component: LockedStep, lockedMessage: 'Needs the AlphaPulldown step (not built yet)', isOpen: never },
   { key: 'summary', label: 'Summary', component: LockedStep, lockedMessage: 'Needs the modelling step (not built yet)', isOpen: never },
   { key: 'library', label: 'Library', component: LibraryTab },

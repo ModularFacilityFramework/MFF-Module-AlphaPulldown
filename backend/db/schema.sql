@@ -124,11 +124,12 @@ CREATE TABLE IF NOT EXISTS alphapulldown_library_feature_sets (
   KEY idx_proteome_id (proteome_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- The Target tab. A target is the protein (one chain) or complex (several
+-- The Bait tab (the protein of interest in a pulldown; "target" is its
+-- code and storage name, unchanged so no data moves). A target is the protein (one chain) or complex (several
 -- chains) the user is interested in; a project holds one or many, and
 -- only its owner sees them (developers and administrators may read all).
 -- It is saved as a draft whether or not it is validated or confirmed; the
--- Baits tab opens only once status is 'confirmed'.
+-- Candidates tab opens only once status is 'confirmed'.
 --   genome_*     the UniProt proteome the user chose as the source organism's
 --                genome (genome_json keeps the UniProt record as it was when
 --                chosen, and what the user typed to find it)

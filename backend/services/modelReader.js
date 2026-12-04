@@ -1,4 +1,4 @@
-// Reads a 3D model file (mmCIF or legacy PDB) and returns what the Target tab
+// Reads a 3D model file (mmCIF or legacy PDB) and returns what the Bait tab
 // needs: the entry id and title, and one record per protein chain with its
 // amino-acid sequence. Pure: text in, object out - nothing touches the disk
 // or the network, so it is unit-tested without a running mff-core.

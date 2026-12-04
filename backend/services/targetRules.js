@@ -1,12 +1,15 @@
-// The rules of the Target tab, as pure functions (no database, no network) so
+// The rules of the Bait tab (code name: target), as pure functions (no database, no network) so
 // they are unit-tested without a running mff-core: cleaning the chains a user
 // typed, describing what they edited, checking a chain against the chosen
 // genome, deciding whether a complex is chimeric, matching a 3D model to the
 // chains, and writing the methods paragraph.
 //
 // Words used throughout:
-//   target  the protein or complex the user is interested in; one or more chains
-//   genome  the UniProt proteome the target comes from (and the baits will be
+//   bait    (called "target" in the code, tables and routes) the protein or
+//           complex the user is interested in; one or more chains. In a
+//           pulldown the bait is screened against the candidates (Yu et al.
+//           2023; Molodenskiy et al. 2025)
+//   genome  the UniProt proteome the bait comes from (and the candidates will be
 //           picked from, in the next step)
 //   chimera a multi-chain complex with a chain that is not confirmed to come
 //           from that genome - its chains may never meet in any real organism
@@ -18,7 +21,7 @@ const MAX_CHAINS = 20;
 const MAX_COPIES = 24;
 const ACCESSION = /^[A-Z][0-9][A-Z0-9]{3}[0-9]([A-Z][A-Z0-9]{2}[0-9])?(-\d+)?$/;
 
-const CHIMERA_WARNING = 'This complex is chimeric: at least one of its chains is not confirmed to come from the chosen genome, '
+const CHIMERA_WARNING = 'This bait is a chimeric complex: at least one of its chains is not confirmed to come from the chosen genome, '
   + 'so these chains may never meet in a real organism. You can go ahead, but the predictions and anything built on them '
   + 'need a huge grain of salt.';
 
@@ -45,7 +48,7 @@ function cleanSequence(raw) {
 function normalizeChains(input) {
   const errors = [];
   if (!Array.isArray(input) || input.length === 0) return { chains: [], errors: ['Add at least one chain.'] };
-  if (input.length > MAX_CHAINS) return { chains: [], errors: [`A target has at most ${MAX_CHAINS} chains.`] };
+  if (input.length > MAX_CHAINS) return { chains: [], errors: [`A bait has at most ${MAX_CHAINS} chains.`] };
   const chains = input.map((raw, index) => {
     const where = `Chain ${index + 1}`;
     const origin = raw && raw.origin === 'uniprot' ? 'uniprot' : 'sequence';
@@ -172,12 +175,12 @@ function assessChimera(chains) {
   };
 }
 
-// Why a target cannot be confirmed yet (empty = it can, apart from a
+// Why a bait cannot be confirmed yet (empty = it can, apart from a
 // chimera acknowledgement, which is asked for separately).
 function confirmProblems(target) {
   const problems = [];
   if (!target || target.chains.length === 0) return ['Add at least one chain.'];
-  if (!target.genome) problems.push('Choose the genome (source organism) the target comes from.');
+  if (!target.genome) problems.push('Choose the genome (source organism) the bait comes from.');
   if (target.model && target.model.state !== 'accepted') problems.push('Accept the 3D model, or remove it, before confirming.');
   return problems;
 }
@@ -212,13 +215,13 @@ function plural(n, word) {
   return `${n} ${word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`;
 }
 
-// The methods paragraph for the target, from what was recorded. A fact that
+// The methods paragraph for the bait, from what was recorded. A fact that
 // was not recorded is left out rather than guessed.
 function methodsText(target) {
   if (!target || target.chains.length === 0) return '';
   const sentences = [];
   const total = target.chains.reduce((n, c) => n + c.copies, 0);
-  sentences.push(`The target was defined as ${plural(target.chains.length, 'chain')}${total !== target.chains.length ? ` (${plural(total, 'copy')} in the complex)` : ''}.`);
+  sentences.push(`The bait was defined as ${plural(target.chains.length, 'chain')}${total !== target.chains.length ? ` (${plural(total, 'copy')} in the complex)` : ''}.`);
 
   for (const chain of target.chains) {
     const copies = chain.copies > 1 ? `, present in ${chain.copies} copies` : '';
@@ -253,10 +256,10 @@ function methodsText(target) {
     const id = m.modelId ? ` ${m.modelId}` : '';
     const version = m.version ? `, version ${formatDate(m.version)}` : '';
     const when = m.fetchedAt ? `, obtained on ${formatDate(m.fetchedAt)}` : '';
-    const state = m.state === 'accepted' ? ' and accepted by the user as the target model' : '';
-    sentences.push(`A 3D model of the target (${kind}${id}${version}${when}) was ${m.state === 'accepted' ? 'compared with the chains' : 'loaded'}${state}; it was not used for structure prediction.`);
+    const state = m.state === 'accepted' ? ' and accepted by the user as the bait model' : '';
+    sentences.push(`A 3D model of the bait (${kind}${id}${version}${when}) was ${m.state === 'accepted' ? 'compared with the chains' : 'loaded'}${state}; it was not used for structure prediction.`);
   }
-  if (target.confirmedAt) sentences.push(`The target was confirmed on ${formatDate(target.confirmedAt)}.`);
+  if (target.confirmedAt) sentences.push(`The bait was confirmed on ${formatDate(target.confirmedAt)}.`);
   return sentences.join(' ');
 }
 

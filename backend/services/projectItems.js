@@ -39,7 +39,7 @@ async function removeItem(coreApi, req, scienceId, type, id) {
 // How an item is named and described, shared with the one-time move of old
 // projects so both write the same lines.
 function describeItem(type, id, { name, status }) {
-  const titles = { target: `Target: ${name}`, msa_run: `AlphaPulldown feature (MSA) run ${id}`, cofold_run: `AlphaPulldown co-folding run ${id}` };
+  const titles = { target: `Bait: ${name}`, msa_run: `AlphaPulldown feature (MSA) run ${id}`, cofold_run: `AlphaPulldown co-folding run ${id}` };
   return { type, id, title: String(titles[type]).slice(0, 255), status: String(status || '').slice(0, 64) };
 }
 

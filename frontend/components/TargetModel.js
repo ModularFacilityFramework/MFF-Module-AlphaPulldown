@@ -1,9 +1,9 @@
-// The 3D model of the target (optional). Its source is a PDB entry, the
+// The 3D model of the bait (optional; code name: target). Its source is a PDB entry, the
 // AlphaFold Protein Structure Database (both fetched online), a model the
 // user predicted with ABCFold, or any mmCIF/PDB file. The model's chains are
-// read out and compared with the target's chains, the user looks at the
+// read out and compared with the bait's chains, the user looks at the
 // match and accepts it (or removes the model). It is not used for structure
-// prediction at first - target and baits are co-folded.
+// prediction at first - the bait and the candidates are co-folded.
 import React, { useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
@@ -82,7 +82,7 @@ function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession
       {model && (
         <div className={shared.tableWrapper}>
           <table className={shared.table}>
-            <thead><tr><SortHeader table={matches} column="chain">Target chain</SortHeader><SortHeader table={matches} column="modelChain">Model chain</SortHeader><SortHeader table={matches} column="how">How they match</SortHeader><SortHeader table={matches} column="identity" className={shared.numeric}>Identity</SortHeader><SortHeader table={matches} column="coverage" className={shared.numeric}>Coverage</SortHeader></tr></thead>
+            <thead><tr><SortHeader table={matches} column="chain">Bait chain</SortHeader><SortHeader table={matches} column="modelChain">Model chain</SortHeader><SortHeader table={matches} column="how">How they match</SortHeader><SortHeader table={matches} column="identity" className={shared.numeric}>Identity</SortHeader><SortHeader table={matches} column="coverage" className={shared.numeric}>Coverage</SortHeader></tr></thead>
             <tbody>
               {matches.rows.map(m => (
                 <tr key={m.chain}>
@@ -97,8 +97,8 @@ function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession
           </table>
           <p className={shared.muted}>
             {`The model holds ${model.chains.length} protein chain${model.chains.length === 1 ? '' : 's'}: ${model.chains.map(c => `${c.id} (${c.length} residues)`).join(', ')}. `}
-            {model.covers ? 'It covers every chain of the target.' : 'It does not cover every chain of the target.'}
-            {' It is kept with the target and is not used for structure prediction.'}
+            {model.covers ? 'It covers every chain of the bait.' : 'It does not cover every chain of the bait.'}
+            {' It is kept with the bait and is not used for structure prediction.'}
           </p>
         </div>
       )}
@@ -117,7 +117,7 @@ function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession
 
       {!readOnly && showForms && (
         <>
-          {!canChange && <p className={shared.hint}>Save the target first (including any changes to its chains); then add a model.</p>}
+          {!canChange && <p className={shared.hint}>Save the bait first (including any changes to its chains); then add a model.</p>}
           <div className={shared.controls}>
             <input className={shared.input} type="text" placeholder="PDB entry, e.g. 1CRN" value={pdbId} maxLength={4} onChange={e => setPdbId(e.target.value)} />
             <button type="button" className={shared.btnBlue} disabled={!canChange || !!busy || !pdbId.trim()} onClick={() => run('pdb', () => api.post(`${base}/fetch`, { source: 'pdb', id: pdbId.trim() }))}>

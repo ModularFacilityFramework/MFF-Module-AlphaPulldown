@@ -1,4 +1,4 @@
-// Target tab: the selected target of the selected project (or a new one), and
+// Bait tab (code name: TargetTab): the selected bait of the selected project (or a new one), and
 // the project's runs. Everything shown belongs to the project tab that is
 // open; the Project template holds older work only.
 import React from 'react';
@@ -12,7 +12,7 @@ import shared from '../styles/SequencesTab.module.css';
 // ProjectTabs says about the open tab. onSaved(id) is called when a new
 // target has just been saved; onChanged() after any other change.
 function TargetTab({ coreApi, project, targetId, selection, onChanged, onSaved }) {
-  if (!project) return <div className={shared.empty}>Open a project tab above to see its targets and runs.</div>;
+  if (!project) return <div className={shared.empty}>Open a project tab above to see its baits and runs.</div>;
 
   const isNew = typeof targetId !== 'number';
   const ProjectTask = coreApi.ui && coreApi.ui.ProjectTask;
@@ -29,7 +29,7 @@ function TargetTab({ coreApi, project, targetId, selection, onChanged, onSaved }
 
   let body = editor;
   if (isNew && project.isTemplate) {
-    body = <div className={shared.empty}>No older target here. The Project template only holds older work: choose another project tab to define a target.</div>;
+    body = <div className={shared.empty}>No older bait here. The Project template only holds older work: choose another project tab to define a bait.</div>;
   } else if (isNew && ProjectTask) {
     // Core greys the new-target form, with the reason, when nothing may be
     // created in this project.

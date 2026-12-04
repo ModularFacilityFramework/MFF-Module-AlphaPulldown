@@ -1,7 +1,7 @@
 // Compares protein sequences: one against one (compareSequences) and one
 // against a whole list, such as a proteome or the chains of a 3D model
-// (findBestMatches). Used by the Target tab to check that a chain really is a
-// protein of the chosen genome and that a 3D model really is the target.
+// (findBestMatches). Used by the Bait tab to check that a chain really is a
+// protein of the chosen genome and that a 3D model really is the bait.
 // Pure functions - no disk, no network.
 //
 // Statuses, from the query's point of view:

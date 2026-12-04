@@ -1,7 +1,7 @@
-// The Target tab for one target of a project: define the target (one chain or many), say
+// The Bait tab for one bait of a project (code name: target): define the bait (one chain or many), say
 // which genome it comes from, optionally attach a 3D model, and confirm.
-// Everything is saved as a draft whether or not it is validated; the Baits
-// tab opens only once the target is confirmed. The owner edits; a developer
+// Everything is saved as a draft whether or not it is validated; the Candidates
+// tab opens only once the bait is confirmed. The owner edits; a developer
 // or administrator opening someone else's target gets it read-only (the
 // server decides - this component only follows `readOnly`).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -14,11 +14,11 @@ import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 
 const EVENT_WORDS = {
-  saved: 'Saved',
+  saved: 'Bait saved',
   reopened: 'Reopened for editing (chains or genome changed)',
   checked_against_genome: 'Chains checked against the genome',
   chimera_acknowledged: 'Chimera warning acknowledged',
-  confirmed: 'Confirmed',
+  confirmed: 'Bait confirmed',
   model_loaded: 'Model loaded',
   model_accepted: 'Model accepted',
   model_removed: 'Model removed'
@@ -193,7 +193,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
     <div>
       {readOnly && (
         <div className={shared.warningBanner}>
-          <span>{`Read-only${payload.ownerName ? ` (target made by ${payload.ownerName})` : ''}. ${payload.readOnlyReason || 'You cannot change this project.'}`}</span>
+          <span>{`Read-only${payload.ownerName ? ` (bait made by ${payload.ownerName})` : ''}. ${payload.readOnlyReason || 'You cannot change this project.'}`}</span>
         </div>
       )}
       {payload.itemWarning && <p className={shared.errorText}>{payload.itemWarning}</p>}
@@ -201,7 +201,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
 
       <div className={shared.panel}>
         <h3 className={shared.panelTitle}>
-          {'Target '}
+          {'Bait '}
           {target ? (
             <span className={`${shared.chip} ${target.status === 'confirmed' ? shared.chipGreen : shared.chipAmber}`}>
               {target.status === 'confirmed' ? `confirmed ${formatDateTime(target.confirmedAt)}` : 'draft - saved, not confirmed'}
@@ -214,7 +214,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
         </p>
         <div className={shared.controls}>
           <label className={shared.checkboxField}>
-            <span>Target name</span>
+            <span>Bait name</span>
             <input className={shared.inputWide} type="text" value={draft.name} maxLength={255} disabled={readOnly} onChange={e => setDraft(prev => ({ ...prev, name: e.target.value }))} />
           </label>
         </div>
@@ -242,7 +242,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
       <div className={shared.panel}>
         <h3 className={shared.panelTitle}>Genome (source organism)</h3>
         <p className={shared.hint}>
-          Choose the proteome the target comes from. Each chain is checked against it, and the baits will be picked from it. A chain that cannot be
+          Choose the proteome the bait comes from. Each chain is checked against it, and the candidates will be picked from it. A chain that cannot be
           confirmed in this genome is flagged.
         </p>
         <TargetGenome
@@ -263,7 +263,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
       {!readOnly && (
         <div className={shared.controls}>
           <button type="button" className={shared.btnGreen} onClick={save} disabled={!!busy || (!dirty && !!target) || unsavedChains > 0 || draft.chains.some(c => !c.sequence.trim())}>
-            {busy === 'save' ? 'Saving...' : 'Save target'}
+            {busy === 'save' ? 'Saving...' : 'Save bait'}
           </button>
           {target && <button type="button" className={shared.btnGray} onClick={() => run('check', () => api.post(`${base}/validate`, {}))} disabled={!!busy || dirty}>Check against the genome again</button>}
           {dirty && <span className={shared.muted}>Unsaved changes. Saving also checks every chain against the genome.</span>}
@@ -273,10 +273,10 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
       {error && <p className={shared.errorText}>{error}</p>}
 
       <div className={shared.panel}>
-        <h3 className={shared.panelTitle}>3D model of the target (optional)</h3>
+        <h3 className={shared.panelTitle}>3D model of the bait (optional)</h3>
         <p className={shared.hint}>
           A PDB entry, an AlphaFold database model, a model you ran with ABCFold, or your own file. It is checked against the chains and kept with the
-          target, but it is not used for folding: the target and the baits are co-folded.
+          bait, but it is not used for folding: the bait and the candidates are co-folded.
         </p>
         <TargetModel
           api={api}
@@ -291,10 +291,10 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
       </div>
 
       <div className={shared.panel}>
-        <h3 className={shared.panelTitle}>Confirm the target</h3>
+        <h3 className={shared.panelTitle}>Confirm the bait</h3>
         {target && target.status === 'confirmed' && (
           <p className={shared.hint}>
-            {'The target is confirmed and the Baits tab is open. Changing its chains or genome and saving reopens it for confirmation.'}
+            {'The bait is confirmed and the Candidates tab is open. Changing its chains or genome and saving reopens it for confirmation.'}
           </p>
         )}
         {target && target.problems.length > 0 && (
@@ -306,7 +306,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
             <p>{payload.chimeraWarning}</p>
             <p>{`Not confirmed in the genome: ${chimera.chains.join(', ')}.`}</p>
             {chimera.acknowledged ? (
-              <p>{`Acknowledged ${formatDateTime(chimera.acknowledged.at)} and recorded with the target.`}</p>
+              <p>{`Acknowledged ${formatDateTime(chimera.acknowledged.at)} and recorded with the bait.`}</p>
             ) : !readOnly && (
               <label className={shared.checkboxField}>
                 <input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} disabled={dirty} />
@@ -323,12 +323,12 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
               disabled={!canConfirm || !!busy}
               onClick={() => run('confirm', () => api.post(`${base}/confirm`, { acknowledgeChimera: acknowledged }))}
             >
-              {busy === 'confirm' ? 'Confirming...' : 'Confirm target'}
+              {busy === 'confirm' ? 'Confirming...' : 'Confirm bait'}
             </button>
             {dirty && <span className={shared.muted}>Save your changes first.</span>}
           </div>
         )}
-        {!target && <p className={shared.hint}>Save the target to be able to confirm it.</p>}
+        {!target && <p className={shared.hint}>Save the bait to be able to confirm it.</p>}
       </div>
 
       {target && (

@@ -1,4 +1,4 @@
-// Fetches a 3D model of the target from the two public archives the Target
+// Fetches a 3D model of the bait from the two public archives the Bait
 // tab offers: the Protein Data Bank (a PDB entry id) and the AlphaFold
 // Protein Structure Database (a UniProt accession). Both are called from this
 // module's backend with Node's built-in fetch and answer with the mmCIF text
