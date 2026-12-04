@@ -114,6 +114,12 @@ Example: `proteomes/Escherichia_coli_K12_UP000000625/2026_04/`. Names are ASCII 
 
 **Rule:** wherever a set of proteins is shown or saved, it says "xx reviewed, yy unreviewed", and every protein row says whether it is reviewed. Done so far: the Library table, downloads and ID card; the Bait tab (genome card and genome search, each chain, the chain total, what an own sequence matched, and the chain's protein search, which lists reviewed matches first and then unreviewed ones, labels each, counts both and can be set to reviewed only); the starting proteome on the Candidates tab; and the bait's methods text, which also records the copy of the proteome own sequences were searched in (release, all or reviewed entries, canonical or with isoforms). A user's own sequence is neither reviewed nor unreviewed and is counted apart; sequences of a UniParc-only proteome count as unreviewed. The hidden Sequences, MSA and Co-folding tabs have not been changed.
 
+## Precomputing a proteome's features
+
+Library tab, per downloaded proteome: batches of Slurm jobs under the submitting user's account (`routes/featureRunRoutes.js`, `services/featureRunPlan.js`, `services/featureRuns.js`; tables `alphapulldown_feature_*`). Stop, resume, log, statistics and estimates. Page Access key `precompute`.
+
+Shared sets: a feature file is built in the job folder, then published whole under its final name and never replaced; `index/<sha256 of sequence>.json` finds it by sequence; the first job's software and database record is `environment.json`, copied into `set.json` by the backend. The accounts that submit jobs need group write access to the library's `features/` folder.
+
 ## Candidates tab
 
 Narrows the confirmed bait's proteome to a candidate list: gene neighbourhood, predicted operon, function terms, location, name/gene, reviewed only, pasted ids and hand picks. Counts (reviewed, unreviewed) are shown after every step.

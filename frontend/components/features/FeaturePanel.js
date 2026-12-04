@@ -1,0 +1,107 @@
+// In a proteome's ID window: what precomputing its features would cost, the
+// start, stop and resume buttons, and the run itself.
+import React, { useCallback, useEffect, useState } from 'react';
+import shared from '../../styles/SequencesTab.module.css';
+import own from '../../styles/LibraryTab.module.css';
+import FeatureDetail from './FeatureDetail';
+import { count, formatBytes } from '../../utils/libraryFormat';
+import { formatDate } from '../../utils/dates';
+import { duration, isGoing, STATE_WORDS } from '../../utils/featureRuns';
+import { saveFile } from '../../utils/candidates';
+import { usePageState } from '../../utils/pageState';
+import { HelpIcon } from '../../utils/help';
+
+const POLL_MS = 8000;
+const URL = '/alphapulldown/feature-runs';
+const errorText = err => err.response?.data?.error || err.message;
+
+// proteomeId: the release's proteome file; run: its run's summary or null.
+// onChanged: the list of runs should be read again.
+function FeaturePanel({ api, proteomeId, run, onChanged }) {
+  const [scope, setScope] = usePageState('features:scope', 'all', v => v === 'all' || v === 'reviewed');
+  const [preview, setPreview] = useState(null);
+  const [detail, setDetail] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const runId = run ? run.id : null;
+  const going = isGoing(detail || run);
+
+  const loadDetail = useCallback(() => {
+    if (!runId) return Promise.resolve();
+    return api.get(`${URL}/${runId}`).then(res => setDetail(res.data)).catch(err => setError(errorText(err)));
+  }, [api, runId]);
+  useEffect(() => { loadDetail(); }, [loadDetail]);
+  useEffect(() => {
+    if (!going) return undefined;
+    const timer = window.setInterval(loadDetail, POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [going, loadDetail]);
+
+  const state = detail ? detail.state : '';
+  useEffect(() => {
+    let live = true;
+    setPreview(null);
+    api.get(`${URL}/preview`, { params: { proteomeId, scope } })
+      .then(res => { if (live) setPreview(res.data); })
+      .catch(err => { if (live) setError(errorText(err)); });
+    return () => { live = false; };
+  }, [api, proteomeId, scope, state]);
+
+  function act(request) {
+    setBusy(true);
+    setError('');
+    request()
+      .then(res => { if (res.data && res.data.problem) setError(res.data.problem); })
+      .catch(err => setError(errorText(err)))
+      .then(() => Promise.all([onChanged(), loadDetail()]))
+      .finally(() => setBusy(false));
+  }
+  const start = sample => act(() => api.post(URL, { proteomeId, scope, sample }));
+  const download = () => api.get(`${URL}/${runId}/log`).then(res => saveFile(res.data)).catch(err => setError(errorText(err)));
+
+  const e = preview && preview.estimate;
+  const blocked = busy || going || !preview || preview.problems.length > 0;
+
+  return (
+    <div className={own.cardPanel} data-features>
+      <h4 className={shared.sectionTitle}>Precompute features (MSA and templates) <HelpIcon page="library" anchor="precompute" label="Help on precomputing features" /></h4>
+      {error && <div className={shared.errorBanner}>{error}</div>}
+      <p>
+        <label><input type="radio" name="feature-scope" checked={scope === 'all'} onChange={() => setScope('all')} disabled={going} /> all proteins</label>{' '}
+        <label><input type="radio" name="feature-scope" checked={scope === 'reviewed'} onChange={() => setScope('reviewed')} disabled={going} /> reviewed only</label>
+      </p>
+      {!preview && !error && <p className={shared.muted}>Working out what there is to do...</p>}
+      {preview && (
+        <div className={own.cardGrid} data-preview>
+          <span className={own.cardLabel}>Proteins</span>
+          <span>{`${count(preview.total)}, ${count(preview.done)} already done, ${count(preview.toDo)} to do (${count(preview.reviewed)} of ${count(preview.entries)} entries are reviewed)`}</span>
+          <span className={own.cardLabel}>Time (estimate)</span>
+          <span>{`about ${duration(e.secondsPerProtein)} per protein${e.timeBasis === 'guess' ? ' (a rough guess: nothing has been measured here yet)' : ' (from earlier runs here)'}; about ${duration(e.wallSeconds)} in all with ${count(e.atOnce)} at once; ${count(e.cpuHours)} CPU-hours`}</span>
+          <span className={own.cardLabel}>Disk (estimate)</span>
+          <span>{`${formatBytes(e.bytes)}${e.sizeBasis === 'guess' ? ' (a rough guess)' : ''}`}</span>
+          <span className={own.cardLabel}>Jobs</span>
+          <span>{`${count(preview.jobs)}, ${preview.cpusPerJob} CPUs and ${preview.memory} each, ${preview.partition ? `partition ${preview.partition}` : 'the default partition'}${preview.cpusFree === null ? '' : `; ${count(preview.cpusFree)} CPUs free now`}`}</span>
+          <span className={own.cardLabel}>Templates up to</span>
+          <span>{formatDate(preview.maxTemplateDate)}</span>
+        </div>
+      )}
+      {preview && preview.problems.map(p => <div key={p} className={shared.warningBanner}>{p}</div>)}
+      <p>
+        <button type="button" className={shared.btnBlue} disabled={blocked || preview.toDo === 0} onClick={() => start(null)}>
+          {going ? 'Running…' : preview ? `Precompute ${count(preview.toDo)} proteins` : 'Precompute'}
+        </button>{' '}
+        <button type="button" className={shared.btnGray} disabled={blocked} onClick={() => start(20)}>Timing test (20 proteins)</button>{' '}
+        {detail && going && <button type="button" className={shared.btnRed} disabled={busy || state === 'stopping' || !detail.canStop} onClick={() => act(() => api.post(`${URL}/${runId}/stop`))}>Stop</button>}
+        {detail && !going && state !== 'finished' && <button type="button" className={shared.btnGray} disabled={busy} onClick={() => act(() => api.post(`${URL}/${runId}/resume`))}>Resume (missing and failed only)</button>}
+      </p>
+      {detail && (
+        <>
+          <h4 className={shared.sectionTitle}>{`Last run: ${STATE_WORDS[detail.state] || detail.state}`}</h4>
+          <FeatureDetail run={detail} onDownload={download} />
+        </>
+      )}
+    </div>
+  );
+}
+
+export default FeaturePanel;

@@ -23,7 +23,7 @@ function FeatureSets({ sets }) {
     software: builtWith,
     databases: databaseList
   }, { rememberAs: 'alphapulldown.library.feature-sets' });
-  if (sets.length === 0) return <p className={styles.hint}>No features built from this proteome yet. Building them belongs to the AlphaPulldown step, which is not available yet.</p>;
+  if (sets.length === 0) return <p className={styles.hint}>No features built from this proteome yet.</p>;
   return (
     <div className={styles.tableWrapper}>
       <table className={styles.table}>
