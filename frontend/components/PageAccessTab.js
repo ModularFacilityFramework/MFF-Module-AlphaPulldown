@@ -1,6 +1,7 @@
-// Page Access tab - staff-only control over which roles can see which of
-// this module's other tabs. Only ever touches core through the coreApi
-// prop - see docs/MFF-Core_module-core-api.md for the contract.
+// Page Access tab - which roles can see which of this module's other tabs.
+// Whether the person may change it is the server's answer; everyone else who
+// sees the tab reads it. Only ever touches core through the coreApi prop - see
+// docs/MFF-Core_module-core-api.md for the contract.
 import React, { useEffect, useState } from 'react';
 import { usePageDraft } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
@@ -17,9 +18,8 @@ const saveButtonStyle = { padding: '5px 10px', color: 'var(--on-chrome)', border
 const savedChipStyle = { display: 'inline-block', padding: '2px 6px', margin: '0 0 0 10px', borderRadius: '3px', fontSize: '11px', color: 'var(--on-chrome)', backgroundColor: 'var(--status-ok)' };
 
 function PageAccessTab({ coreApi }) {
-  const { api, useAuth, useRoles } = coreApi;
-  const { userData } = useAuth();
-  const { canManageUsers } = useRoles(userData);
+  const { api } = coreApi;
+  const [canSave, setCanSave] = useState(null); // null: not answered yet
   const [pages, setPages] = useState([]);
   const [roles, setRoles] = useState([]);
   const memory = usePageDraft('page-access:draft');
@@ -44,11 +44,20 @@ function PageAccessTab({ coreApi }) {
   }, [api, memory]);
 
   useEffect(() => {
+    api.get('/alphapulldown/page-access/can-save')
+      .then(() => setCanSave(true))
+      .catch(() => setCanSave(false));
+  }, [api]);
+
+  useEffect(() => {
     if (serverAccess) memory.remember(serverAccess, access);
   }, [serverAccess, access, memory]);
 
+  // Someone who cannot save sees what is in force, never an old unsaved edit.
+  const shown = canSave ? access : (serverAccess || {});
+
   function toggleRole(pageKey, role) {
-    if (!canManageUsers) return;
+    if (!canSave) return;
     setSaved(false);
     setAccess(prev => {
       const current = prev[pageKey] || [];
@@ -69,15 +78,15 @@ function PageAccessTab({ coreApi }) {
   // One column per role, sorted by whether the box is ticked.
   const table = useSortedRows(pages, {
     page: p => p.label,
-    ...Object.fromEntries(roles.map(role => [`role:${role}`, { value: p => ((access[p.key] || []).includes(role) ? 1 : 0), type: 'number' }]))
+    ...Object.fromEntries(roles.map(role => [`role:${role}`, { value: p => ((shown[p.key] || []).includes(role) ? 1 : 0), type: 'number' }]))
   }, { rememberAs: 'alphapulldown.page-access.pages' });
 
-  if (loading) return <div style={loadingStyle}>Loading...</div>;
+  if (loading || canSave === null) return <div style={loadingStyle}>Loading...</div>;
   if (error) return <div style={errorStyle}>{error}</div>;
 
   return (
     <div>
-      {!canManageUsers && <p style={hintStyle}>Read-only - only staff-level users in this module can change page access.</p>}
+      {!canSave && <p style={hintStyle}>Read-only - you cannot change page access.</p>}
       <div style={wrapperStyle}>
         <table style={tableStyle}>
           <thead style={theadStyle}><tr><SortHeader table={table} column="page" style={thStyle}>Page</SortHeader>{roles.map(role => <SortHeader key={role} table={table} column={`role:${role}`} label={role} style={thStyle}>{role}</SortHeader>)}</tr></thead>
@@ -87,7 +96,7 @@ function PageAccessTab({ coreApi }) {
                 <td style={tdStyle}>{page.label}</td>
                 {roles.map(role => (
                   <td key={role} style={tdStyle}>
-                    <input type="checkbox" checked={(access[page.key] || []).includes(role)} disabled={!canManageUsers} onChange={() => toggleRole(page.key, role)} />
+                    <input type="checkbox" checked={(shown[page.key] || []).includes(role)} disabled={!canSave} onChange={() => toggleRole(page.key, role)} />
                   </td>
                 ))}
               </tr>
@@ -95,7 +104,7 @@ function PageAccessTab({ coreApi }) {
           </tbody>
         </table>
       </div>
-      {canManageUsers && (
+      {canSave && (
         <div>
           <button style={saveButtonStyle} onClick={handleSave} disabled={saving}>{saving ? 'Saving...' : 'Save'}</button>
           {saved && <span style={savedChipStyle}>Saved</span>}
