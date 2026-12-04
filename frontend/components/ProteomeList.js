@@ -8,6 +8,7 @@ import DownloadButton from './DownloadButton';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 import { HelpTip } from '../utils/help';
+import { isGoing, progressText } from '../utils/featureRuns';
 
 const EMBL_NOTE = 'EMBL has precomputed features for it. They are AlphaFold 2 features: they do not replace the AlphaFold 3 ones this module will use.';
 const TONES = { ok: 'chipGreen', warn: 'chipAmber', busy: 'chipBlue' };
@@ -23,7 +24,7 @@ function opensCard(event) {
 
 // `statusFor(upid)` is what the library has of it, `buttonFor(upid)` the
 // download button's state.
-function ProteomeList({ rows, statusFor, buttonFor, openUpid, onOpen, onDownload, forAnyProject }) {
+function ProteomeList({ rows, runsOf, canCompute, statusFor, buttonFor, openUpid, onOpen, onDownload, forAnyProject }) {
   const table = useSortedRows(rows, {
     organism: p => `${nameOf(p)} ${p.strain || ''}`,
     upid: p => p.upid,
@@ -67,9 +68,20 @@ function ProteomeList({ rows, statusFor, buttonFor, openUpid, onOpen, onDownload
                   <td className={styles.numeric}>
                     {p.estimatedBytes ? <>{formatBytes(p.estimatedBytes)} <span className={own.estimate}>estimate</span></> : ''}
                   </td>
-                  <td><span className={`${styles.chip} ${styles[TONES[status.tone]] || ''}`}>{status.text}</span></td>
+                  <td>
+                    <span className={`${styles.chip} ${styles[TONES[status.tone]] || ''}`}>{status.text}</span>
+                    {runsOf && runsOf(p.upid).slice(0, 1).map(run => <div key={run.id} className={styles.muted} data-progress>{progressText(run)}</div>)}
+                  </td>
                   <td onClick={e => e.stopPropagation()}>
                     <DownloadButton choice={buttonFor(p.upid)} onClick={() => onDownload(p.upid)} forAnyProject={forAnyProject} />
+                    {canCompute && canCompute(p.upid) && (
+                      <>
+                        {' '}
+                        <button type="button" className={styles.btnGray} disabled={runsOf(p.upid).some(isGoing)} onClick={() => onOpen(p.upid)}>
+                          {runsOf(p.upid).some(isGoing) ? 'Computing features…' : 'Precompute features'}
+                        </button>
+                      </>
+                    )}
                   </td>
                 </tr>
                 {noted && (

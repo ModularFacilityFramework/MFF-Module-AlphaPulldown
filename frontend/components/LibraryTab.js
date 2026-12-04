@@ -18,8 +18,10 @@ import ProteomeWindow from './ProteomeWindow';
 import DownloadsPanel from './DownloadsPanel';
 import styles from '../styles/SequencesTab.module.css';
 import { HelpIcon, HelpTip } from '../utils/help';
+import { isGoing } from '../utils/featureRuns';
 
 const POLL_MS = 2000;
+const RUNS_POLL_MS = 15000;
 const isUpidOrNull = v => v === null || /^UP\d{9}$/.test(v);
 const isSearchOrNull = v => v === null || (!!v && typeof v.q === 'string' && Array.isArray(v.results));
 
@@ -41,6 +43,19 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
   const [open, setOpen] = usePageState('library:open-upid', null, isUpidOrNull);
   const [isoforms, setIsoforms] = usePageState('library:isoforms', false);
   const [finding, setFinding] = useState(false);
+  // The feature runs; null for someone who may not precompute features.
+  const [runs, setRuns] = useState(null);
+
+  const loadRuns = useCallback(() => api.get('/alphapulldown/feature-runs')
+    .then(res => setRuns(res.data.runs || []))
+    .catch(err => { if (err.response?.status === 403) setRuns(null); }), [api]);
+  useEffect(() => { loadRuns(); }, [loadRuns]);
+  const computing = (runs || []).some(isGoing);
+  useEffect(() => {
+    if (!computing) return undefined;
+    const timer = setInterval(loadRuns, RUNS_POLL_MS);
+    return () => clearInterval(timer);
+  }, [computing, loadRuns]);
 
   const load = useCallback(() => api.get('/alphapulldown/library')
     .then(res => setLibrary(res.data))
@@ -147,6 +162,9 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
       .catch(err => setRemoveError(err.response?.data?.error || err.message));
   }
 
+  // The latest run of each held release of a proteome.
+  const runsOf = upid => (runs || []).filter(r => r.upid === upid);
+
   if (!library) return <div className={styles.empty}>{error || 'Loading...'}</div>;
 
   const rows = proteomeRows({ listed: suggested, held: library.proteomes, found, query });
@@ -194,7 +212,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
       </p>
       {!suggested && <p className={styles.hint}>Asking UniProt for the suggested proteomes...</p>}
       {rows.length > 0 ? (
-        <ProteomeList rows={rows} statusFor={statusFor} buttonFor={buttonFor} openUpid={open} onOpen={show} onDownload={download} forAnyProject={forAnyProject} />
+        <ProteomeList rows={rows} runsOf={runsOf} canCompute={upid => !!runs && heldReleases(library.proteomes, upid).length > 0} statusFor={statusFor} buttonFor={buttonFor} openUpid={open} onOpen={show} onDownload={download} forAnyProject={forAnyProject} />
       ) : (
         query.trim() && (
           <p className={styles.empty}>{searched ? 'No proteomes found.' : 'None of the listed proteomes matches. Press Search UniProt to look further.'}</p>
@@ -216,6 +234,8 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
             onRemove={remove}
             forAnyProject={forAnyProject}
             reloadKey={reloadKey}
+            runs={runs}
+            onRunsChanged={loadRuns}
           />
         </ProteomeWindow>
       )}

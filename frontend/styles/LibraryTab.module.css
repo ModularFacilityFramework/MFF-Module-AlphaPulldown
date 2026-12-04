@@ -202,8 +202,14 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(1100px, 100%);
+  width: 94vw;
+  height: 92vh;
+  min-width: 320px;
+  min-height: 240px;
+  max-width: 100%;
   max-height: 100%;
+  overflow: hidden;
+  resize: both;
   border: 1px solid var(--line);
   border-radius: 4px;
   background-color: var(--surface);
@@ -222,6 +228,8 @@
 }
 
 .windowBody {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
   padding: 0 12px 12px;
