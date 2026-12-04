@@ -16,7 +16,7 @@
 // template holds older work only. The Library tab comes first and is not tied
 // to a project: it is the proteomes and feature sets every user shares. The
 // tabs after it follow the workflow: Bait -> Candidates -> AlphaPulldown ->
-// Modelling (ABCFold) -> Summary. Only Bait works so far; each later tab is
+// Modelling (ABCFold) -> Summary. Bait and Candidates work so far; each later tab is
 // visible but locked until the step before it is confirmed (and until it is
 // built).
 //
@@ -57,15 +57,35 @@ const TABS = [
     lockedMessage: 'Confirm the bait first',
     isOpen: ({ target }) => !!target && target.status === 'confirmed'
   },
-  { key: 'alphapulldown', label: 'AlphaPulldown', component: LockedStep, lockedMessage: 'Needs the confirmed candidates (not built yet)', isOpen: never },
+  { key: 'alphapulldown', label: 'AlphaPulldown', component: LockedStep, lockedMessage: 'Not built yet', isOpen: never },
   { key: 'modelling', label: 'Modelling (ABCFold)', component: LockedStep, lockedMessage: 'Needs the AlphaPulldown step (not built yet)', isOpen: never },
   { key: 'summary', label: 'Summary', component: LockedStep, lockedMessage: 'Needs the modelling step (not built yet)', isOpen: never },
   { key: 'setup', label: 'Setup', component: SetupTab }
 ];
 
+// The tabs core also controls (declared in module.manifest.json "pages").
+const CORE_PAGES = ['baits'];
+
+// Which of those the user may use, by core's page access: undefined while core
+// has not answered, null where there is nothing to hide (or an older core).
+function useCoreAccess(coreApi) {
+  const { loading, pages } = coreApi.useModuleAccess('alphapulldown');
+  return loading ? undefined : pages;
+}
+
+function useNoCoreAccess() {
+  return null;
+}
+
+function useCorePages(coreApi) {
+  // which one is used never changes while the module is mounted
+  const useImpl = typeof coreApi.useModuleAccess === 'function' ? useCoreAccess : useNoCoreAccess;
+  return useImpl(coreApi);
+}
+
 // Everything under the project tabs. `selection` is core's account of the open
 // project tab.
-function ProjectPage({ coreApi, selection, access, canManageUsers, canAdminister, userRoles }) {
+function ProjectPage({ coreApi, selection, access, corePages, canManageUsers, canAdminister, userRoles }) {
   const { api } = coreApi;
   // The open project. While core reloads its list (ready false) the last one
   // stays, so nothing the user is doing is thrown away.
@@ -145,7 +165,8 @@ function ProjectPage({ coreApi, selection, access, canManageUsers, canAdminister
   }
 
   const visibleTabs = TABS.filter(
-    tab => canManageUsers || (access[tab.key] || []).some(role => userRoles.includes(role))
+    tab => (canManageUsers || (access[tab.key] || []).some(role => userRoles.includes(role)))
+      && !(corePages && CORE_PAGES.includes(tab.key) && !corePages.includes(tab.key))
   );
   if (canAdminister) visibleTabs.push({ key: 'speed', label: 'Speed statistics', component: SpeedTab });
   if (canManageUsers) visibleTabs.push({ key: 'page-access', label: 'Page Access', component: PageAccessTab });
@@ -234,6 +255,7 @@ function AlphaPulldownPages({ coreApi, userData }) {
   const { canManageUsers, roles: userRoles } = useRoles(userData);
   const [access, setAccess] = useState(null);
   const [canAdminister, setCanAdminister] = useState(null); // null: not answered yet
+  const corePages = useCorePages(coreApi);
 
   useEffect(() => {
     api.get('/alphapulldown/can-administer')
@@ -248,10 +270,10 @@ function AlphaPulldownPages({ coreApi, userData }) {
   }, [api]);
 
   if (!ProjectTabs) return <p className={styles.error}>This MFF-core is too old for AlphaPulldown: project tabs need core 0.1.227 or later.</p>;
-  if (access === null || canAdminister === null) return <div className={styles.loading}>Loading...</div>;
+  if (access === null || canAdminister === null || corePages === undefined) return <div className={styles.loading}>Loading...</div>;
   return (
     <ProjectTabs rememberAs="alphapulldown.projects" moduleId="alphapulldown">
-      {selection => <ProjectPage coreApi={coreApi} selection={selection} access={access} canManageUsers={canManageUsers} canAdminister={canAdminister} userRoles={userRoles} />}
+      {selection => <ProjectPage coreApi={coreApi} selection={selection} access={access} corePages={corePages} canManageUsers={canManageUsers} canAdminister={canAdminister} userRoles={userRoles} />}
     </ProjectTabs>
   );
 }
