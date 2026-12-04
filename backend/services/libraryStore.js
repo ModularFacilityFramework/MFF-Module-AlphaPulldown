@@ -7,14 +7,20 @@
 // Every proteome folder carries metadata.json beside proteome.fasta, so the
 // library is documented on disk as well as in the database: if the database
 // were lost, the sidecars alone say what each file is and where it came from.
+const crypto = require('crypto');
 const fs = require('fs').promises;
 const path = require('path');
 const { parseUniprotFasta } = require('./proteomeIndex');
 const paths = require('./libraryPaths');
+const files = require('./workspaceFiles');
 
 const MAX_CACHED_INDEXES = 2;
 const FEATURE_FILE = /_af3_input\.json(\.xz)?$/;
+// Jobs add to the feature sets; everything else only the backend writes.
 const GROUP_WRITABLE = 0o2775;
+const OWNER_WRITABLE = 0o2755;
+const MAX_JSON_BYTES = 4 * 1024 * 1024;
+const MAX_PROTEOME_BYTES = 500 * 1024 * 1024;
 
 const indexes = new Map(); // absolute file path -> { mtimeMs, entries }
 
@@ -39,21 +45,23 @@ proteomes/<UPID>/<release>/<all|reviewed>/proteome.fasta are still read.)
 // Creates the folders and the README, and proves the backend can write there.
 async function ensureLayout(libraryDir) {
   if (!paths.isValidLibraryDir(libraryDir)) throw new Error('The library folder must be an absolute path of plain characters.');
-  for (const dir of [libraryDir, path.join(libraryDir, 'proteomes'), path.join(libraryDir, 'features')]) {
-    await fs.mkdir(dir, { recursive: true });
-    await fs.chmod(dir, GROUP_WRITABLE).catch(() => {});
+  await fs.mkdir(libraryDir, { recursive: true });
+  const folders = [[libraryDir, OWNER_WRITABLE], [path.join(libraryDir, 'proteomes'), OWNER_WRITABLE], [path.join(libraryDir, 'features'), GROUP_WRITABLE]];
+  for (const [dir, mode] of folders) {
+    await files.mkdir(libraryDir, dir);
+    await files.chmodDir(libraryDir, dir, mode).catch(() => {});
   }
-  const probe = path.join(libraryDir, `.write-test-${process.pid}`);
-  await fs.writeFile(probe, 'ok');
+  const probe = path.join(libraryDir, `.write-test-${crypto.randomBytes(8).toString('hex')}`);
+  await fs.writeFile(probe, 'ok', { flag: 'wx' });
   await fs.rm(probe, { force: true });
   await fs.writeFile(path.join(libraryDir, 'README.txt'), README, { flag: 'wx' }).catch(err => {
     if (err.code !== 'EEXIST') throw err;
   });
 }
 
-async function readJson(file) {
+async function readJson(libraryDir, file) {
   try {
-    return JSON.parse(await fs.readFile(file, 'utf8'));
+    return JSON.parse(await files.readFile(libraryDir, file, 'utf8', { maxBytes: MAX_JSON_BYTES }));
   } catch (err) {
     if (err.code === 'ENOENT') return null;
     throw err;
@@ -75,14 +83,15 @@ async function findProteomeFolder(libraryDir, upid) {
 
 // The proteome's own metadata.json (shared by its all and reviewed files).
 async function readProteomeMetadata(libraryDir, version) {
-  return readJson(paths.proteomeMetaFile(libraryDir, version));
+  return readJson(libraryDir, paths.proteomeMetaFile(libraryDir, version));
 }
 
-async function statOrNull(file) {
+async function statOrNull(libraryDir, file) {
   try {
-    return await fs.stat(file);
+    const info = await files.stat(libraryDir, file);
+    return info.isFile() ? info : null;
   } catch (err) {
-    if (err.code === 'ENOENT') return null;
+    if (err.code === 'ENOENT' || err.outsideWorkspace) return null;
     throw err;
   }
 }
@@ -90,16 +99,16 @@ async function statOrNull(file) {
 // What is on disk for one version: the file's size and the release folder.
 async function diskState(libraryDir, version) {
   const file = paths.proteomeFile(libraryDir, version);
-  const stat = await statOrNull(file);
+  const stat = await statOrNull(libraryDir, file);
   return { dir: path.dirname(file), file, exists: !!stat, bytes: stat ? stat.size : 0 };
 }
 
 async function loadIndex(libraryDir, version) {
   const filePath = paths.proteomeFile(libraryDir, version);
-  const stat = await fs.stat(filePath);
+  const stat = await files.stat(libraryDir, filePath);
   const cached = indexes.get(filePath);
   if (cached && cached.mtimeMs === stat.mtimeMs) return cached.entries;
-  const entries = parseUniprotFasta(await fs.readFile(filePath, 'utf8'));
+  const entries = parseUniprotFasta(await files.readFile(libraryDir, filePath, 'utf8', { maxBytes: MAX_PROTEOME_BYTES }));
   indexes.delete(filePath);
   indexes.set(filePath, { mtimeMs: stat.mtimeMs, entries });
   while (indexes.size > MAX_CACHED_INDEXES) indexes.delete(indexes.keys().next().value);
@@ -113,13 +122,13 @@ async function removeProteome(libraryDir, version) {
   const dir = paths.proteomeDir(libraryDir, version);
   indexes.delete(file);
   if (!version.folder) {
-    await fs.rm(dir, { recursive: true, force: true });
+    await files.remove(libraryDir, dir, { recursive: true, force: true });
     return;
   }
-  await fs.rm(file, { force: true });
+  await files.remove(libraryDir, file, { force: true });
   const left = (await fs.readdir(dir).catch(() => [])).filter(n => /^proteome_.*\.fasta$/.test(n));
   if (left.length === 0) {
-    await fs.rm(dir, { recursive: true, force: true });
+    await files.remove(libraryDir, dir, { recursive: true, force: true });
     // the proteome's own folder goes with its last release
     await fs.rmdir(path.dirname(dir)).catch(() => {});
   }
@@ -130,9 +139,11 @@ async function removeProteome(libraryDir, version) {
 // database record is added by the first job that builds into the set.
 async function ensureFeatureSet(libraryDir, key, description) {
   const dir = paths.featureSetDir(libraryDir, key);
-  await fs.mkdir(path.join(dir, paths.LOCKS_DIRNAME), { recursive: true });
-  await fs.chmod(dir, GROUP_WRITABLE).catch(() => {});
-  await fs.chmod(path.join(dir, paths.LOCKS_DIRNAME), GROUP_WRITABLE).catch(() => {});
+  const locks = path.join(dir, paths.LOCKS_DIRNAME);
+  await files.mkdir(libraryDir, locks);
+  // (fails, harmlessly, for a folder another account made)
+  await files.chmodDir(libraryDir, dir, GROUP_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
+  await files.chmodDir(libraryDir, locks, GROUP_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
   const file = path.join(dir, paths.SET_FILE);
   const body = { schema: 1, key, ...description, createdAt: new Date().toISOString(), environment: null };
   await fs.writeFile(file, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: 0o664 }).catch(err => {
@@ -142,25 +153,25 @@ async function ensureFeatureSet(libraryDir, key, description) {
 }
 
 async function readFeatureSet(libraryDir, key) {
-  return readJson(path.join(paths.featureSetDir(libraryDir, key), paths.SET_FILE));
+  return readJson(libraryDir, path.join(paths.featureSetDir(libraryDir, key), paths.SET_FILE));
 }
 
 async function countFeatures(libraryDir, key) {
   try {
-    const names = await fs.readdir(paths.featureSetDir(libraryDir, key));
+    const names = await files.readdir(libraryDir, paths.featureSetDir(libraryDir, key));
     return names.filter(n => FEATURE_FILE.test(n)).length;
   } catch (err) {
-    if (err.code === 'ENOENT') return 0;
+    if (err.code === 'ENOENT' || err.outsideWorkspace) return 0;
     throw err;
   }
 }
 
 async function removeFeatureSet(libraryDir, key) {
-  await fs.rm(paths.featureSetDir(libraryDir, key), { recursive: true, force: true });
+  await files.remove(libraryDir, paths.featureSetDir(libraryDir, key), { recursive: true, force: true });
 }
 
 module.exports = {
-  GROUP_WRITABLE,
+  OWNER_WRITABLE,
   ensureLayout,
   readJson,
   findProteomeFolder,

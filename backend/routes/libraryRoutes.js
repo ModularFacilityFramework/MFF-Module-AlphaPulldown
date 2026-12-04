@@ -17,6 +17,7 @@ const { adviseSet, splitOfRelease } = require('../services/proteinSets');
 const { warningsFor, estimateDownloadBytes } = require('../services/proteomeWarnings');
 const { LISTED, hasEmblFeatures } = require('../services/suggestedProteomes');
 const { createDownloads } = require('../services/libraryDownloads');
+const { cleanEnvironment } = require('../services/provenance');
 const { ADMIN_ROLES } = require('../services/adminRoles');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const { requireSomeProject } = require('../services/scienceProjects');
@@ -121,7 +122,7 @@ module.exports = function buildRouter(coreApi) {
   // The same words as the file on disk: what a feature set was built with.
   async function describeSet(config, row) {
     const record = await store.readFeatureSet(config.libraryDir, row.set_key).catch(() => null);
-    const environment = record && record.environment;
+    const environment = record && cleanEnvironment(record.environment);
     return {
       id: Number(row.id),
       proteomeId: Number(row.proteome_id),

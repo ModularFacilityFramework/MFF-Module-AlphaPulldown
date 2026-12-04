@@ -97,6 +97,8 @@ Every UniProt proteome used here lives **once**, in one folder shared by all MFF
   features/<UPID>_<release>_<subset>_<tag>_<config hash>/set.json, <name>_af3_input.json.xz, .locks/
 ```
 
+**Permissions.** The backend alone writes at the top of the library and in `proteomes/`; jobs write in `features/` (group-writable), so the account a job runs as needs to be in the library's group. The backend reads and changes only what is really inside the folder it belongs to (library or workspace): it does not follow links that lead out of it.
+
 Example: `proteomes/Escherichia_coli_K12_UP000000625/2026_04/`. Names are ASCII with spaces and symbols turned into `_`. A proteome downloaded with isoforms is its own release folder, `2026_04_isoforms` (release label `2026_04i`). Proteomes stored in the earlier layout (`proteomes/<UPID>/<release>/<all|reviewed>/proteome.fasta`) are still read, so the Bait tab's proteome check and existing projects keep working; they have no ID-card data.
 
 - **A release is immutable.** A new UniProt release is a new folder; a release the library holds is never overwritten or downloaded again. `metadata.json` (and the rows in `alphapulldown_library_proteomes`) holds everything on the ID card plus the download date, source URLs, **SHA-256** and counts.

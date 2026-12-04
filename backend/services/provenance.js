@@ -22,7 +22,7 @@ const CITATION = 'Molodenskiy et al. 2025, Bioinformatics, doi:10.1093/bioinform
 // different AlphaPulldown/AlphaFold version or different database files
 // would put features built two ways into one set, so the job stops (exit 3)
 // and says what differs: staff then bump the feature set tag in Setup.
-const CAPTURE_SCRIPT = `import fcntl, glob, hashlib, json, os, platform, socket, sys, time
+const CAPTURE_SCRIPT = `import fcntl, glob, hashlib, json, os, platform, socket, sys, tempfile, time
 from importlib import metadata
 
 out_path, data_dir, seqres = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -87,7 +87,8 @@ for set_dir in set_dirs:
     if not os.path.isfile(set_file) or not os.path.isdir(os.path.dirname(lock_path)):
         sys.stderr.write('The feature set folder %s is missing or incomplete; it is created by the module when the run starts.\\n' % set_dir)
         sys.exit(4)
-    with open(lock_path, 'a') as lock:
+    # never through a link left in the shared folder
+    with os.fdopen(os.open(lock_path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o664), 'a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             with open(set_file) as handle:
@@ -98,8 +99,8 @@ for set_dir in set_dirs:
         known = record.get('environment')
         if known is None:
             record['environment'] = env
-            tmp = set_file + '.tmp'
-            with open(tmp, 'w') as handle:
+            made, tmp = tempfile.mkstemp(dir=set_dir, prefix='set.json.')
+            with os.fdopen(made, 'w') as handle:
                 json.dump(record, handle, indent=2)
             os.chmod(tmp, 0o664)
             os.replace(tmp, set_file)
@@ -208,6 +209,31 @@ function cofoldRunRecord({ module, mode, options, groups, localProteins, pairs, 
   };
 }
 
+// A job writes environment.json and set.json, so only the expected facts are
+// taken from them, as short texts and numbers.
+function cleanEnvironment(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const text = (value, max = 200) => (typeof value === 'string' ? value.slice(0, max) : null);
+  const software = raw.software && typeof raw.software === 'object' ? raw.software : {};
+  const databases = (Array.isArray(raw.databases) ? raw.databases : [])
+    .filter(d => d && typeof d === 'object')
+    .slice(0, 50)
+    .map(d => ({
+      name: text(d.name) || '',
+      bytes: Number.isFinite(d.bytes) ? d.bytes : null,
+      modified: text(d.modified, 20),
+      ...(text(d.role, 20) ? { role: text(d.role, 20) } : {})
+    }));
+  return {
+    schema: 1,
+    capturedAt: text(raw.capturedAt, 40),
+    host: text(raw.host, 100),
+    software: Object.fromEntries(['alphapulldown', 'alphafold3', 'alphafold', 'jax', 'python'].map(name => [name, text(software[name], 50)])),
+    databases,
+    fingerprint: text(raw.fingerprint, 64)
+  };
+}
+
 // Adds what the finished job observed. Never overwrites a planned fact.
 function withEnvironment(record, environment) {
   if (!record || !environment || typeof environment !== 'object') return record;
@@ -281,6 +307,7 @@ module.exports = {
   proteomeRecords,
   featureRunRecord,
   cofoldRunRecord,
+  cleanEnvironment,
   withEnvironment,
   methodsText
 };

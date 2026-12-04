@@ -29,8 +29,19 @@ async function submitJob(coreApi, token, { workDir, jobName }) {
   const r = await coreApi.callModule(token, 'slurm', 'POST', '/external/jobs', {
     body: { workDir, jobName }
   });
-  if (!r.ok) return { success: false, error: r.error, status: r.status };
+  if (!r.ok) {
+    const data = r.data && typeof r.data === 'object' ? r.data : {};
+    return { success: false, error: r.error, status: r.status, message: typeof data.message === 'string' ? data.message : '' };
+  }
   return { success: true, jobId: r.data.jobId };
+}
+
+// What the user reads when a job was refused: the Slurm module's own message,
+// unchanged (it can hold a command to run), when it sent one.
+function refusalText(refusal) {
+  if (refusal.message) return refusal.message;
+  if (refusal.status === 403) return 'You are not a registered Slurm user, so the job could not be submitted.';
+  return `The Slurm module did not accept the job: ${refusal.error}`;
 }
 
 async function getJobStatus(coreApi, token, jobId) {
@@ -53,4 +64,4 @@ async function cancelJob(coreApi, token, jobId) {
 // it can't serve them back). This module wrote workDir in the first place,
 // so it reads its own files straight off disk itself.
 
-module.exports = { listGpuPartitions, submitJob, getJobStatus, cancelJob };
+module.exports = { listGpuPartitions, submitJob, refusalText, getJobStatus, cancelJob };

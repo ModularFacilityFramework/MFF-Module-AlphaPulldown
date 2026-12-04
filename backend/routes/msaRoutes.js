@@ -29,6 +29,9 @@ const FEATURES_DIRNAME = 'features';
 const MAX_LISTED_RUNS = 50;
 const MAX_FAILED_LISTED = 200;
 const LOG_TAIL_BYTES = 64 * 1024;
+// The run's own files are small; a job could leave anything in their place.
+const MAX_RUN_FILE_BYTES = 8 * 1024 * 1024;
+const MAX_ENVIRONMENT_BYTES = 256 * 1024;
 const LOG_FILES = ['slurm.out', 'slurm.err'];
 
 function toDate(value) {
@@ -39,9 +42,9 @@ function toDate(value) {
 
 // '' for a file that is not there, or that must not be read (a link out of the
 // workspace), so one bad file does not stop the list of runs.
-async function readTextIfExists(root, file) {
+async function readTextIfExists(root, file, maxBytes = MAX_RUN_FILE_BYTES) {
   try {
-    return await workspaceFiles.readFile(root, file, 'utf8');
+    return await workspaceFiles.readFile(root, file, 'utf8', { maxBytes });
   } catch (err) {
     if (err.code === 'ENOENT' || err.outsideWorkspace) return '';
     throw err;
@@ -134,9 +137,9 @@ module.exports = function buildRouter(coreApi) {
     let featuresDir = null;
     if (workspace.active) {
       featuresDir = path.join(projectDir(workspace.path, project.project_number), FEATURES_DIRNAME);
-      const own = await namesWithFeatures(featuresDir);
+      const own = await namesWithFeatures(workspace.path, featuresDir);
       const shared = new Map();
-      for (const group of groups) shared.set(group.dir, await namesWithFeatures(group.dir));
+      for (const group of groups) shared.set(group.dir, await namesWithFeatures(config.libraryDir, group.dir));
       // A shared feature is never rebuilt, so "search again" only concerns the user's own proteins.
       done = proteins.filter(p => (p.outDir ? shared.get(p.outDir).has(p.name) : !redo && own.has(p.name))).length;
     }
@@ -246,9 +249,7 @@ module.exports = function buildRouter(coreApi) {
       }
       const submitted = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: dir, jobName: `ap-msa-P${project.project_number}` });
       if (!submitted.success) {
-        throw httpError(502, submitted.status === 403
-          ? 'You are not a registered Slurm user, so the job could not be submitted.'
-          : `The Slurm module did not accept the job: ${submitted.error}`);
+        throw httpError(502, slurm.refusalText(submitted));
       }
       await conn.query(
         "UPDATE alphapulldown_msa_runs SET run_dir = ?, slurm_job_id = ?, state = 'PENDING' WHERE id = ?",
@@ -315,7 +316,7 @@ module.exports = function buildRouter(coreApi) {
     if (record.environment) return run;
     let environment;
     try {
-      environment = JSON.parse(await readTextIfExists(root, path.join(dir, 'environment.json')) || 'null');
+      environment = provenance.cleanEnvironment(JSON.parse(await readTextIfExists(root, path.join(dir, 'environment.json'), MAX_ENVIRONMENT_BYTES) || 'null'));
     } catch (err) {
       environment = null;
     }
