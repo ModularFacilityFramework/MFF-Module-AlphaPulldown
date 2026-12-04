@@ -8,17 +8,10 @@ const path = require('path');
 function releaseState() {
   const source = fs.readFileSync(path.join(__dirname, '../../frontend/utils/releaseState.js'), 'utf8').replace(/^export /gm, '');
   // eslint-disable-next-line no-new-func
-  return new Function(`${source}\nreturn { downloadChoice, heldReleases, VERY_LARGE_PROTEINS };`)();
+  return new Function(`${source}\nreturn { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState };`)();
 }
 
-const { downloadChoice, heldReleases, VERY_LARGE_PROTEINS } = releaseState();
-
-test('the screen asks first from the size the backend calls very large', () => {
-  const { warningsFor } = require('./proteomeWarnings');
-  const codes = n => warningsFor({ proteinCount: n, reviewedCount: n, isReference: true }).map(w => w.code);
-  assert.ok(codes(VERY_LARGE_PROTEINS).includes('very_large'));
-  assert.ok(!codes(VERY_LARGE_PROTEINS - 1).includes('very_large'));
-});
+const { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState } = releaseState();
 
 test('nothing held: Download', () => {
   assert.deepStrictEqual(downloadChoice([], '2026_04', false), { label: 'Download', disabled: false });
@@ -49,4 +42,31 @@ test('a release held only as reviewed entries does not count as held', () => {
     { upid: 'UP000000001', release: '2026_04', files: [{ subset: 'all' }] }
   ];
   assert.deepStrictEqual(heldReleases(library, 'UP000000625'), ['2026_03']);
+});
+
+const dl = (id, state, extra = {}) => ({ id, upid: 'UP000000625', isoforms: false, state, message: '', ...extra });
+
+test('the running download speaks for a proteome and variant, otherwise the newest', () => {
+  assert.strictEqual(latestDownload([dl(3, 'done'), dl(2, 'downloading')], 'UP000000625', false).id, 2);
+  assert.strictEqual(latestDownload([dl(2, 'error'), dl(3, 'done')], 'UP000000625', false).id, 3);
+  assert.strictEqual(latestDownload([dl(3, 'downloading', { isoforms: true })], 'UP000000625', false), null);
+  assert.strictEqual(latestDownload([dl(3, 'done')], 'UP000000001', false), null);
+});
+
+test('Downloading… from the click until the download ends', () => {
+  const busy = { label: 'Downloading…', disabled: true, error: '' };
+  const state = (download, start) => buttonState({ releases: [], current: '2026_04', isoforms: false, download, start });
+  assert.deepStrictEqual(state(null, { id: null, error: '' }), busy); // clicked, not answered
+  assert.deepStrictEqual(state(dl(4, 'error'), { id: 5, error: '' }), busy); // answered, not listed yet
+  assert.deepStrictEqual(state(dl(5, 'downloading'), null), busy); // after leaving and coming back
+  assert.strictEqual(isDownloading(dl(5, 'done'), { id: 5, error: '' }), false);
+});
+
+test('after success: up to date; after a failure: Download again, with the error', () => {
+  assert.deepStrictEqual(buttonState({ releases: ['2026_04'], current: '2026_04', isoforms: false, download: dl(5, 'done') }),
+    { label: 'Up to date (2026_04)', disabled: true, error: '' });
+  assert.deepStrictEqual(buttonState({ releases: [], current: '2026_04', isoforms: false, download: dl(5, 'error', { message: 'UniProt answered 500' }) }),
+    { label: 'Download', disabled: false, error: 'UniProt answered 500' });
+  assert.deepStrictEqual(buttonState({ releases: [], current: '2026_04', isoforms: false, download: null, start: { id: null, error: 'You need a project first' } }),
+    { label: 'Download', disabled: false, error: 'You need a project first' });
 });

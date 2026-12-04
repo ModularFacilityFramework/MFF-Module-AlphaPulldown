@@ -32,7 +32,8 @@ function setOf(d, held) {
   return there ? splitText(there.reviewedCount, there.unreviewedCount) : '';
 }
 
-function DownloadsPanel({ downloads, held, onRestart, forAnyProject }) {
+// `startFor(d)`: { busy, error } of that proteome and variant now.
+function DownloadsPanel({ downloads, held, startFor, onRestart, forAnyProject }) {
   const running = downloads.filter(d => d.state === 'downloading');
   const finished = downloads.filter(d => d.state !== 'downloading').slice(0, SHOWN_FINISHED);
   if (downloads.length === 0) return null;
@@ -41,6 +42,7 @@ function DownloadsPanel({ downloads, held, onRestart, forAnyProject }) {
       <h4 className={styles.sectionTitle}>Downloads</h4>
       {[...running, ...finished].map(d => {
         const { value, max } = progressOf(d);
+        const again = startFor(d);
         const label = `${d.upid}${d.organism ? ` ${d.organism}` : ''}${d.release ? `, release ${releaseText(d.release)}` : ''}`;
         return (
           <div key={d.id} className={own.downloadRow}>
@@ -50,7 +52,9 @@ function DownloadsPanel({ downloads, held, onRestart, forAnyProject }) {
               {d.isoforms && <span className={styles.muted}>with isoforms</span>}
               {setOf(d, held) && <span>{setOf(d, held)}</span>}
               {(d.state === 'error' || d.state === 'interrupted') && forAnyProject(
-                <button type="button" className={styles.btnBlue} onClick={() => onRestart(d)}>Start again</button>
+                <button type="button" className={again.busy ? styles.btnGray : styles.btnBlue} onClick={() => onRestart(d)} disabled={again.busy}>
+                  {again.busy ? 'Downloading…' : 'Start again'}
+                </button>
               )}
             </div>
             {d.state === 'downloading' && (
@@ -64,6 +68,7 @@ function DownloadsPanel({ downloads, held, onRestart, forAnyProject }) {
               </>
             )}
             {d.message && <div className={d.state === 'done' ? styles.hint : styles.errorText}>{d.message}</div>}
+            {again.error && <div className={styles.errorText}>{again.error}</div>}
             {d.state !== 'downloading' && d.finishedAt && <div className={styles.muted}>{formatDateTime(d.finishedAt)}</div>}
           </div>
         );

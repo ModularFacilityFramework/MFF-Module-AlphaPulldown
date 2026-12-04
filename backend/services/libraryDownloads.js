@@ -22,6 +22,7 @@ const dates = require('./dates');
 const stats = require('./proteomeStats');
 const { estimateDownloadBytes } = require('./proteomeWarnings');
 const { splitText, splitOfRelease } = require('./proteinSets');
+const { httpError } = require('./httpError');
 const manifest = require('../../module.manifest.json');
 
 const SOURCE = 'UniProt REST API (rest.uniprot.org): proteomes/{UPID}, uniprotkb/stream (fasta, tsv)';
@@ -244,10 +245,11 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
     }
   }
 
-  // Starts the download of one proteome (or returns the one already running).
+  // Starts the download of one proteome. While it runs, the same one (proteome
+  // and variant) is refused, whoever asks.
   async function start({ upid, isoforms = false, userId }) {
     const key = `${upid}:${variantOf(isoforms)}`;
-    if (live.has(key)) return live.get(key).public();
+    if (live.has(key)) throw httpError(409, 'This download is already running.');
     const s = {
       state: 'downloading', phase: 'starting', bytes: 0, estimatedBytes: 0, entries: 0, expectedEntries: 0,
       release: '', message: '', alreadyHeld: false, organism: ''
@@ -282,9 +284,10 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
     return s.public();
   }
 
-  // The recent downloads, newest first; a running one with live progress.
+  // The recent downloads: the running ones (always all of them, so a page can
+  // tell what is busy), then newest first; a running one with live progress.
   async function list(limit = 30) {
-    const rows = await withConn(conn => conn.query('SELECT * FROM alphapulldown_library_downloads ORDER BY id DESC LIMIT ?', [limit]));
+    const rows = await withConn(conn => conn.query("SELECT * FROM alphapulldown_library_downloads ORDER BY (state = 'downloading') DESC, id DESC LIMIT ?", [limit]));
     return rows.map(row => {
       const d = describeRow(row);
       const s = live.get(`${row.upid}:${row.variant}`);

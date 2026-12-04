@@ -51,10 +51,11 @@ function setup(t, { total = 3, reviewedTotal = 2, release = '2026_04', delivered
   };
   const rows = [];
   const dbRows = [];
+  let lastId = 6;
   const pool = {
     getConnection: async () => ({
       query: async (sql, params) => {
-        if (/^INSERT INTO alphapulldown_library_downloads/.test(sql)) return { insertId: 7 };
+        if (/^INSERT INTO alphapulldown_library_downloads/.test(sql)) return { insertId: ++lastId };
         dbRows.push({ sql, params });
         return [];
       },
@@ -75,8 +76,8 @@ test('a download makes one release folder with both files and a full metadata.js
   const { dir, downloads, rows } = setup(t);
   const first = await downloads.start({ upid: 'UP000000625', userId: 1 });
   assert.strictEqual(first.state, 'downloading');
-  // asking again while it runs returns that download
-  assert.strictEqual((await downloads.start({ upid: 'UP000000625', userId: 2 })).id, first.id);
+  // the same download is refused while it runs, whoever asks
+  await assert.rejects(downloads.start({ upid: 'UP000000625', userId: 2 }), { status: 409, message: 'This download is already running.' });
   const end = await downloads.wait(first.id);
   assert.strictEqual(end.state, 'done');
   const release = path.join(dir, 'proteomes', 'Escherichia_coli_K12_UP000000625', '2026_04');
@@ -101,6 +102,22 @@ test('a download makes one release folder with both files and a full metadata.js
   assert.match(meta.citation, /\d{2}\/\d{2}\/\d{4}/);
   assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'proteomes')), ['Escherichia_coli_K12_UP000000625']);
   assert.strictEqual(rows.length, 1);
+});
+
+test('two requests at once start one download; the other variant is its own', async t => {
+  const { downloads } = setup(t);
+  const both = await Promise.allSettled([downloads.start({ upid: 'UP000000625', userId: 1 }), downloads.start({ upid: 'UP000000625', userId: 1 })]);
+  assert.deepStrictEqual(both.map(r => r.status), ['fulfilled', 'rejected']);
+  assert.strictEqual(both[1].reason.status, 409);
+  const isoforms = await downloads.start({ upid: 'UP000000625', isoforms: true, userId: 1 });
+  assert.strictEqual(isoforms.state, 'downloading');
+  await Promise.all([downloads.wait(both[0].value.id), downloads.wait(isoforms.id)]);
+});
+
+test('once a download has ended, failed or not, it can be asked for again', async t => {
+  const { downloads } = setup(t, { deliveredEntries: 2 });
+  assert.strictEqual((await finished(downloads, 'UP000000625')).state, 'error');
+  assert.strictEqual((await finished(downloads, 'UP000000625')).state, 'error');
 });
 
 test('an entry count that differs from UniProt keeps nothing', async t => {
