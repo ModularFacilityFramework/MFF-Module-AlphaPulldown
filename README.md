@@ -116,7 +116,7 @@ Example: `proteomes/Escherichia_coli_K12_UP000000625/2026_04/`. Names are ASCII 
 
 ## Precomputing a proteome's features
 
-Library tab, per downloaded proteome: batches of Slurm jobs under the submitting user's account (`routes/featureRunRoutes.js`, `services/featureRunPlan.js`, `services/featureRuns.js`; tables `alphapulldown_feature_*`). Stop, resume, log, statistics and estimates. Page Access key `precompute`.
+Library tab, per downloaded proteome: batches of Slurm jobs under the submitting user's account (`routes/featureRunRoutes.js`, `services/featureRunPlan.js`, `services/featureRuns.js`; tables `alphapulldown_feature_*`). Stop, resume, log, statistics and estimates. Page Access key `precompute`. Job folders are `module-AlphaPulldown/features-runs/run-<id>/batch-<job>/` in that user's workspace (the Slurm module takes jobs only from under `module-AlphaPulldown/`).
 
 Shared sets: a feature file is built in the job folder, then published whole under its final name and never replaced; `index/<sha256 of sequence>.json` finds it by sequence; the first job's software and database record is `environment.json`, copied into `set.json` by the backend. Folder permissions: see the internal notes.
 
