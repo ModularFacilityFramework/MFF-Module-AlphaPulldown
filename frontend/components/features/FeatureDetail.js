@@ -5,7 +5,7 @@ import own from '../../styles/LibraryTab.module.css';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { count, formatBytes } from '../../utils/libraryFormat';
 import { formatDateTime } from '../../utils/dates';
-import { duration, jobsLine, proteinsLine } from '../../utils/featureRuns';
+import { duration, estimateNote, hoursMinutes, jobsLine, proteinsLine } from '../../utils/featureRuns';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 
@@ -81,6 +81,31 @@ function Proteins({ proteins, attempts }) {
   );
 }
 
+// How long a run has been going and when it should end.
+function Timing({ timing }) {
+  const e = timing.estimate;
+  return (
+    <div className={own.cardGrid} data-timing>
+      {timing.elapsedSeconds !== null && (
+        <>
+          <span className={own.cardLabel}>Running for</span>
+          <span>{`${hoursMinutes(timing.elapsedSeconds)} (since ${formatDateTime(timing.startedAt)})`}</span>
+        </>
+      )}
+      {e && (
+        <>
+          <span className={own.cardLabel}>Estimated end</span>
+          <span>
+            {`${formatDateTime(e.endsAt)}, about ${hoursMinutes(e.leftSeconds)} left `}
+            <HelpIcon page="library" anchor="precompute-log" label="Help on the estimated end" />
+            <div className={shared.muted}>{estimateNote(e)}</div>
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
 function FeatureDetail({ run, onDownload }) {
   const c = run.counts;
   const s = run.stats;
@@ -93,6 +118,7 @@ function FeatureDetail({ run, onDownload }) {
         {progress}
       </p>
       <progress className={own.progress} max={c.total || 1} value={c.done} />
+      {run.timing && <Timing timing={run.timing} />}
       {run.problem && <div className={shared.warningBanner}>{run.problem}</div>}
       <Section id="stats" title="Statistics">
         <div className={own.cardGrid}>
@@ -100,7 +126,6 @@ function FeatureDetail({ run, onDownload }) {
           <span>{s.average === null ? 'none searched yet' : `average ${duration(s.average)}, median ${duration(s.median)}, slowest ${duration(s.slowest)} (${count(s.proteins)} searched)`}</span>
           <span className={own.cardLabel}>CPU-hours used</span><span>{count(s.cpuHours)}</span>
           <span className={own.cardLabel}>Disk used</span><span>{formatBytes(s.bytes)}</span>
-          <span className={own.cardLabel}>Time left (estimate)</span><span>{s.leftSeconds === null || c.left + c.running === 0 ? '' : duration(s.leftSeconds)}</span>
         </div>
         {s.bands.length > 0 && <Bands bands={s.bands} />}
       </Section>

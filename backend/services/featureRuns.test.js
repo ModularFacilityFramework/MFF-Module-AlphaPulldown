@@ -145,6 +145,46 @@ test('the progress line counts each protein once, and the jobs apart', () => {
   assert.strictEqual(progressText(stopped), 'Features stopped. Proteins: 5 done, 14 left, 1 failed');
 });
 
+test('the end of a run follows the jobs, their proteins and the measured times', () => {
+  const ok = (name, length, seconds) => ({ job_id: 9, name, length, seconds, status: 'ok' });
+  // nine done: still the guess, or what earlier runs took
+  const nine = Array.from({ length: 9 }, (_, i) => ok(`D${i}`, 100, 60));
+  assert.deepStrictEqual([runPlan.expectedTimes(nine, null).basis, runPlan.expectedTimes(nine, null).secondsFor(100)], ['guess', 900]);
+  assert.deepStrictEqual([runPlan.expectedTimes(nine, 300).basis, runPlan.expectedTimes(nine, 300).secondsFor(100)], ['earlier', 300]);
+  // enough done: the median of the length band, the nearest band for one without
+  const many = [...nine, ok('E', 100, 60), ...[400, 500, 9000].map((s, i) => ok(`L${i}`, 700, s))];
+  const times = runPlan.expectedTimes(many, 300);
+  assert.deepStrictEqual([times.basis, times.measured, times.secondsFor(200), times.secondsFor(800), times.secondsFor(5000)], ['run', 13, 60, 500, 500]);
+
+  const jobs = [
+    { id: 1, state: 'RUNNING', slurm_job_id: '1', names_json: '["A","B","DONE"]' },
+    { id: 2, state: 'RUNNING', slurm_job_id: '2', names_json: '["C"]' },
+    { id: 3, state: 'PENDING', slurm_job_id: '3', names_json: '["E","F"]' },
+    { id: 4, state: 'COMPLETED', slurm_job_id: '4', names_json: '["G"]' }
+  ];
+  const lengths = new Map(['A', 'B', 'C', 'DONE', 'E', 'F', 'G'].map(n => [n, 100]));
+  const now = Date.parse('2026-12-04T22:00:00Z');
+  const results = [{ job_id: 1, name: 'A', status: 'running', started_at: new Date(now - 40000) }];
+  const work = runPlan.openWork(jobs, new Set(['DONE']), results, lengths, now);
+  assert.deepStrictEqual(work.map(j => [j.running, j.proteins.length]), [[true, 2], [true, 1], [false, 2]]);
+  assert.strictEqual(work[0].proteins[0].spent, 40);
+  // two at once: job 1 needs 20 + 60, job 2 needs 60, job 3 follows job 2
+  assert.strictEqual(runPlan.timeLeft(work, 2, () => 60), 180);
+  assert.strictEqual(runPlan.jobsAtOnce(work, 8, 800), 2);
+  const waiting = work.map(j => ({ ...j, running: false }));
+  assert.deepStrictEqual([runPlan.jobsAtOnce(waiting, 8, 16), runPlan.jobsAtOnce(waiting, 8, 0), runPlan.jobsAtOnce(waiting, 8, null)], [2, 1, 3]);
+});
+
+test('elapsed time and the estimate are written in words', () => {
+  const read = fs.readFileSync(path.join(__dirname, '../../frontend/utils/featureRuns.js'), 'utf8').replace(/^import .*$/gm, '').replace(/^export /gm, '');
+  // eslint-disable-next-line no-new-func
+  const { hoursMinutes, estimateNote } = new Function(`const count = n => String(n);\n${read}\nreturn { hoursMinutes, estimateNote };`)();
+  assert.deepStrictEqual([30, 840, 8040, 97200].map(hoursMinutes), ['less than 1 min', '14 min', '2 h 14 min', '1 d 3 h']);
+  const base = { perProtein: 900, needed: 10, measured: 3, atOnce: 41 };
+  assert.match(estimateNote({ ...base, basis: 'guess' }), /^Still the initial guess \(15 min per protein.*once 10 proteins are done \(3 so far\)\. Assumes 41 jobs run at once\.$/);
+  assert.match(estimateNote({ ...base, basis: 'run', measured: 120 }), /^From the times of the 120 proteins searched in this run/);
+});
+
 test('the service and users\' jobs fill the same set', () => {
   const build = { upid: 'UP000000625', release: '2026_04', subset: 'all', tag: 'v1', format: 'af3_json', maxTemplateDate: '2026-12-04', dataDir: '/db' };
   // (the name 0.1.64's runs gave their sets, so they can be resumed)
