@@ -18,6 +18,7 @@ const path = require('path');
 const uniprot = require('./uniprotClient');
 const store = require('./libraryStore');
 const paths = require('./libraryPaths');
+const guarded = require('./workspaceFiles');
 const dates = require('./dates');
 const stats = require('./proteomeStats');
 const { estimateDownloadBytes } = require('./proteomeWarnings');
@@ -156,7 +157,7 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
     const folder = (await store.findProteomeFolder(libraryDir, upid)) || paths.proteomeFolderName({ organism: card.organism, strain: card.strain, upid });
     const version = { upid, release: releaseLabel, subset: 'all', folder };
     const finalDir = paths.proteomeDir(libraryDir, version);
-    const held = await store.readJson(path.join(finalDir, paths.PROTEOME_META));
+    const held = await store.readJson(libraryDir, path.join(finalDir, paths.PROTEOME_META));
     if (held) {
       // Immutable: what is there stays. Make sure the database knows it.
       s.alreadyHeld = true;
@@ -239,7 +240,7 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
         if (err.code === 'ENOTEMPTY' || err.code === 'EEXIST') {
           // The same release appeared meanwhile (another download): keep that one.
           await fsp.rm(incoming, { recursive: true, force: true });
-          const there = await store.readJson(path.join(finalDir, paths.PROTEOME_META));
+          const there = await store.readJson(libraryDir, path.join(finalDir, paths.PROTEOME_META));
           if (!there) throw err;
           s.alreadyHeld = true;
           await withConn(conn => library.insertProteome(conn, there, userId));
@@ -247,8 +248,8 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
         }
         throw err;
       }
-      await fsp.chmod(finalDir, store.GROUP_WRITABLE).catch(() => {});
-      await fsp.chmod(path.dirname(finalDir), store.GROUP_WRITABLE).catch(() => {});
+      await guarded.chmodDir(libraryDir, finalDir, store.OWNER_WRITABLE).catch(() => {});
+      await guarded.chmodDir(libraryDir, path.dirname(finalDir), store.OWNER_WRITABLE).catch(() => {});
       await withConn(conn => library.insertProteome(conn, metadata, userId));
     } catch (err) {
       await fsp.rm(incoming, { recursive: true, force: true });

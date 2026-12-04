@@ -51,6 +51,8 @@
 .errorText {
   font-size: 13px;
   color: var(--danger);
+  white-space: pre-wrap;
+  user-select: text;
 }
 
 .failedText {
