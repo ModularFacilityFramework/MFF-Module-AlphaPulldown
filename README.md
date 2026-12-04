@@ -116,9 +116,15 @@ Example: `proteomes/Escherichia_coli_K12_UP000000625/2026_04/`. Names are ASCII 
 
 ## Precomputing a proteome's features
 
-Library tab, per downloaded proteome: batches of Slurm jobs under the submitting user's account (`routes/featureRunRoutes.js`, `services/featureRunPlan.js`, `services/featureRuns.js`; tables `alphapulldown_feature_*`). Stop, resume, log, statistics and estimates. Page Access key `precompute`. Job folders are `module-AlphaPulldown/features-runs/run-<id>/batch-<job>/` in that user's workspace (the Slurm module takes jobs only from under `module-AlphaPulldown/`).
+A facility service, started from the Library tab per downloaded proteome (`routes/featureRunRoutes.js`, `services/featureRunPlan.js`, `services/featureRuns.js`, `services/serviceSettings.js`; tables `alphapulldown_feature_*`). Stop, resume, log, statistics and estimates. Page Access key `precompute`: staff and the roles granted it may start, stop and resume any run; the run records who did.
 
-Shared sets: a feature file is built in the job folder, then published whole under its final name and never replaced; `index/<sha256 of sequence>.json` finds it by sequence; the first job's software and database record is `environment.json`, copied into `set.json` by the backend. Folder permissions: see the internal notes.
+- Jobs are the Slurm module's `precompute` kind (slurm 0.1.67 or later): they run as the facility's service account, from `<library>/features/<set>/runs/run-<id>-batch-<job>/`. The Slurm module needs the library folder in its own setting. Only the module's route decides who may start one.
+- Job settings are site-wide, saved by developers and administrators in Setup (partition, default `cpu`; CPUs; memory; wall time; environment), never anyone's own Setup.
+- Template cut-off date: today, or the date of the features that proteome already has; editable before starting. Resume uses the run's date.
+- A start the cluster turns down answers with its reason and leaves no run behind.
+- The service's sets have their own names and are written by the backend's account only (folders and files without group or other write), as the Slurm module requires.
+
+Shared sets: a feature file is built in the job folder, then published whole under its final name and never replaced; `index/<sha256 of sequence>.json` finds it by sequence; the first job's software and database record is `environment.json`, copied into `set.json` by the backend.
 
 ## Candidates tab
 

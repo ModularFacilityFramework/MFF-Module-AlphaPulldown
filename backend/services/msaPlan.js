@@ -216,7 +216,7 @@ function featuresArgs(settings, { redo }) {
 // moment compute it once. Every protein ends up linked into the project's
 // features folder. It exits non-zero when the search failed, so the job as a
 // whole ends FAILED if any did.
-function buildRunOneScript(settings, { featuresDir, redo }) {
+function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
   const lines = [
     '#!/bin/bash',
     '# Searches one protein: $1 is its 1-based position in msa_input.fasta.',
@@ -232,8 +232,9 @@ function buildRunOneScript(settings, { featuresDir, redo }) {
     'job=${SLURM_JOB_ID:-0}',
     // one line per event: index length seconds exit status start end node job
     'note() { printf \'%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\' "$i" "$len" "$1" "$2" "$3" "$4" "$5" "$node" "$job" >> timings.tsv; }',
-    // Shared files are group-writable so every user's job can add to the set.
-    'umask 002',
+    // Users' jobs add to a set together, so what they make is group-writable;
+    // what the precompute service makes is its own account's alone.
+    `umask ${service ? '022' : '002'}`,
     '[ -z "$link" ] || mkdir -p "$link"',
     '',
     'have() { [ -e "$out/${name}_af3_input.json.xz" ] || [ -e "$out/${name}_af3_input.json" ]; }',
@@ -347,7 +348,7 @@ function indexRecord(sequence) {
 
 // slug: a single dash-separated token (sbatch splits directive values on
 // whitespace). count: how many proteins msa_input.fasta holds.
-function buildSubmitScript({ slug, settings, email, resources, count }) {
+function buildSubmitScript({ slug, settings, email, resources, count, service = false }) {
   const lines = [
     // -i: needed for the micromamba/conda shell hook below to define its
     // shell function; non-interactive bash skips that setup.
@@ -375,7 +376,7 @@ function buildSubmitScript({ slug, settings, email, resources, count }) {
     '',
     ...activationLines(settings),
     '',
-    'umask 002',
+    `umask ${service ? '022' : '002'}`,
     'mkdir -p logs',
     '# Record the software and databases this job really runs with, and check',
     '# them against the shared feature sets it builds into (stops on a mismatch).',
@@ -392,7 +393,7 @@ function buildSubmitScript({ slug, settings, email, resources, count }) {
 // Everything written into a run's folder, as { name: content }. A protein
 // with an outDir is built into (and linked from) that shared feature set
 // folder; the others are built in featuresDir itself.
-function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir, redo }) {
+function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir, redo, service = false }) {
   const targets = proteins.map(p => p.outDir || featuresDir);
   const sets = [...new Set(targets.filter(t => t !== featuresDir))];
   const records = proteins.map(p => (p.outDir && p.sequence ? indexRecord(p.sequence) : null));
@@ -401,8 +402,8 @@ function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir
   return {
     ...index,
     'msa_sha.txt': records.map(r => `${r ? r.sha256 : '-'}\n`).join(''),
-    'submit.sh': buildSubmitScript({ slug, settings, email, resources, count: proteins.length }),
-    'run_one.sh': buildRunOneScript(settings, { featuresDir, redo }),
+    'submit.sh': buildSubmitScript({ slug, settings, email, resources, count: proteins.length, service }),
+    'run_one.sh': buildRunOneScript(settings, { featuresDir, redo, service }),
     'capture_env.py': CAPTURE_SCRIPT,
     'msa_input.fasta': formatFasta(proteins),
     'msa_names.txt': proteins.map(p => `${p.name}\n`).join(''),

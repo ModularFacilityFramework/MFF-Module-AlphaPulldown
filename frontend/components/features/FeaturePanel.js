@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import shared from '../../styles/SequencesTab.module.css';
 import own from '../../styles/LibraryTab.module.css';
 import FeatureDetail from './FeatureDetail';
+import DayInput from '../DayInput';
 import { count, formatBytes } from '../../utils/libraryFormat';
 import { formatDate } from '../../utils/dates';
 import { duration, isGoing, STATE_WORDS } from '../../utils/featureRuns';
@@ -19,6 +20,11 @@ const errorText = err => err.response?.data?.error || err.message;
 // onChanged: the list of runs should be read again.
 function FeaturePanel({ api, proteomeId, run, onChanged }) {
   const [scope, setScope] = usePageState('features:scope', 'all', v => v === 'all' || v === 'reviewed');
+  // The template date the user chose for this proteome; none = the default.
+  const [dates, setDates] = usePageState('features:templates', {}, v => !!v && typeof v === 'object');
+  const chosen = dates[proteomeId] || '';
+  const asked = /^\d{4}-\d{2}-\d{2}$/.test(chosen) ? chosen : '';
+  const choose = value => setDates(all => ({ ...all, [proteomeId]: value }));
   const [preview, setPreview] = useState(null);
   const [detail, setDetail] = useState(null);
   const [error, setError] = useState('');
@@ -41,11 +47,11 @@ function FeaturePanel({ api, proteomeId, run, onChanged }) {
   useEffect(() => {
     let live = true;
     setPreview(null);
-    api.get(`${URL}/preview`, { params: { proteomeId, scope } })
+    api.get(`${URL}/preview`, { params: asked ? { proteomeId, scope, templates: asked } : { proteomeId, scope } })
       .then(res => { if (live) setPreview(res.data); })
       .catch(err => { if (live) setError(errorText(err)); });
     return () => { live = false; };
-  }, [api, proteomeId, scope, state]);
+  }, [api, proteomeId, scope, state, asked]);
 
   function act(request) {
     setBusy(true);
@@ -56,11 +62,13 @@ function FeaturePanel({ api, proteomeId, run, onChanged }) {
       .then(() => Promise.all([onChanged(), loadDetail()]))
       .finally(() => setBusy(false));
   }
-  const start = sample => act(() => api.post(URL, { proteomeId, scope, sample }));
+  // The date shown is the date sent: what was previewed is what is started.
+  const start = sample => act(() => api.post(URL, { proteomeId, scope, sample, templates: preview.maxTemplateDate }));
   const download = () => api.get(`${URL}/${runId}/log`).then(res => saveFile(res.data)).catch(err => setError(errorText(err)));
 
   const e = preview && preview.estimate;
-  const blocked = busy || going || !preview || preview.problems.length > 0;
+  const wrongDate = chosen !== '' && !asked;
+  const blocked = busy || going || wrongDate || !preview || preview.problems.length > 0;
 
   return (
     <div className={own.cardPanel} data-features>
@@ -80,11 +88,17 @@ function FeaturePanel({ api, proteomeId, run, onChanged }) {
           <span className={own.cardLabel}>Disk (estimate)</span>
           <span>{`${formatBytes(e.bytes)}${e.sizeBasis === 'guess' ? ' (a rough guess)' : ''}`}</span>
           <span className={own.cardLabel}>Jobs</span>
-          <span>{`${count(preview.jobs)}, ${preview.cpusPerJob} CPUs and ${preview.memory} each, ${preview.partition ? `partition ${preview.partition}` : 'the default partition'}${preview.cpusFree === null ? '' : `; ${count(preview.cpusFree)} CPUs free now`}`}</span>
+          <span>{`${count(preview.jobs)}, ${preview.cpusPerJob} CPUs and ${preview.memory} each, partition ${preview.partition}${preview.cpusFree === null ? '' : `; ${count(preview.cpusFree)} CPUs free now`}; run as the facility's service account`}</span>
           <span className={own.cardLabel}>Templates up to</span>
-          <span>{formatDate(preview.maxTemplateDate)}</span>
+          <span>
+            <DayInput id="alphapulldown-features-templates" label="Templates up to" value={chosen || preview.maxTemplateDate} onChange={choose} disabled={going} />{' '}
+            {chosen !== '' && <button type="button" className={shared.btnGray} onClick={() => choose('')} disabled={going}>Use the default</button>}
+            {chosen === '' && preview.templatesFrom === 'existing' && <span className={shared.muted}>the date of the features already there; another date starts a separate set</span>}
+            {chosen === '' && preview.templatesFrom === 'today' && <span className={shared.muted}>today</span>}
+          </span>
         </div>
       )}
+      {wrongDate && <div className={shared.warningBanner}>Write the template date as day, month and year (DD/MM/YYYY).</div>}
       {preview && preview.problems.map(p => <div key={p} className={shared.warningBanner}>{p}</div>)}
       <p>
         <button type="button" className={shared.btnBlue} disabled={blocked || preview.toDo === 0} onClick={() => start(null)}>
@@ -96,7 +110,7 @@ function FeaturePanel({ api, proteomeId, run, onChanged }) {
       </p>
       {detail && (
         <>
-          <h4 className={shared.sectionTitle}>{`Last run: ${STATE_WORDS[detail.state] || detail.state}`}</h4>
+          <h4 className={shared.sectionTitle}>{`Last run: ${STATE_WORDS[detail.state] || detail.state}${detail.maxTemplateDate ? `, templates up to ${formatDate(detail.maxTemplateDate)}` : ''}`}</h4>
           <FeatureDetail run={detail} onDownload={download} />
         </>
       )}

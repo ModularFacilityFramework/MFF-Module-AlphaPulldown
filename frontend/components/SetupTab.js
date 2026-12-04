@@ -3,8 +3,8 @@
 // touches core through the coreApi prop - see docs/MFF-Core_module-core-api.md
 // for the contract.
 import React, { useCallback, useEffect, useState } from 'react';
-import { useCoreApi, usePageDraft } from '../utils/pageState';
-import { formatDate, typedDateToIso } from '../utils/dates';
+import { usePageDraft } from '../utils/pageState';
+import DayInput from './DayInput';
 import styles from '../styles/SetupTab.module.css';
 import { HelpIcon, HelpTip } from '../utils/help';
 
@@ -31,34 +31,14 @@ const LIMIT_FIELDS = [
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-// The template cut-off date, shown and typed day month year in core's date box.
-// The form holds ISO, and '' while the box is empty, half typed or wrong, which
-// Save refuses. On a core without that box, a text box does the same (never the
-// browser's own date box: that follows the browser's language).
+// The template cut-off date. The form holds ISO, and '' while the box is empty,
+// half typed or wrong, which Save refuses.
 function DayField({ field, value, onChange }) {
-  const core = useCoreApi();
-  const CoreDateInput = core && core.ui ? core.ui.DateInput : null;
-  const [typed, setTyped] = useState(null); // the text while the text box is in use
   const id = `alphapulldown-setup-${field.key}`;
-  const iso = ISO_DAY.test(value || '') ? value : '';
   return (
     <div className={styles.field}>
       <label htmlFor={id}><HelpTip tab="setup" tipKey={field.tip}>{field.label}</HelpTip></label>
-      {CoreDateInput ? (
-        <CoreDateInput id={id} aria-label={field.label} value={iso} onChange={next => onChange(next)} />
-      ) : (
-        <input
-          id={id}
-          type="text"
-          value={typed !== null ? typed : (iso ? formatDate(iso) : value ?? '')}
-          placeholder="DD/MM/YYYY"
-          onChange={e => {
-            setTyped(e.target.value);
-            onChange(typedDateToIso(e.target.value) || e.target.value);
-          }}
-          onBlur={() => setTyped(null)}
-        />
-      )}
+      <DayInput id={id} label={field.label} value={value} onChange={onChange} />
     </div>
   );
 }
@@ -137,11 +117,13 @@ function SetupTab({ coreApi, canAdminister }) {
   return (
     <>
     {canAdminister && <LibrarySettings api={api} />}
+    {canAdminister && <ServiceSettings api={api} />}
     <form className={styles.form} onSubmit={handleSubmit}>
       <p className={styles.hint}>
-        These are your own settings for cluster jobs. Precomputing a proteome&apos;s features (in the Library) uses
-        them; the other AlphaPulldown steps are not available yet. Account, email and every project&apos;s files come
-        from your core account and core-provisioned workspace.
+        These are your own settings for the jobs of the AlphaPulldown step, which is not available yet: nothing here
+        starts a job today. Precomputing a proteome&apos;s features (in the Library) is a facility service with its own
+        settings. Account, email and every project&apos;s files come from your core account and core-provisioned
+        workspace.
       </p>
 
       {!workspace.active && (
@@ -170,7 +152,7 @@ function SetupTab({ coreApi, canAdminister }) {
       <p className={styles.hint}>
         The step will build features with AlphaPulldown&apos;s AlphaFold 3 data pipeline, which searches local databases
         (it has no MMseqs2 mode). The database folder is the site's, set in core&apos;s .env, not here. Changing the
-        template cut-off date starts a separate feature set in the shared library; the old one is kept.
+        template cut-off date (today unless you set one) starts a separate feature set; the old one is kept.
       </p>
 
       <h4 className={styles.sectionTitle}>Resources per protein searched <HelpIcon page="setup" anchor="resources" label="Help on resources" /></h4>
@@ -277,6 +259,83 @@ function LibrarySettings({ api }) {
       <button type="submit" className={styles.saveButton} disabled={saving || !tag.trim()}>
         {saving ? 'Saving...' : 'Save library settings'}
       </button>
+    </form>
+  );
+}
+
+// Developers and administrators only: what the jobs of the precompute service
+// ask for. They run as the facility's service account, for everyone.
+const SERVICE_FIELDS = [
+  { key: 'msa_partition', label: 'Partition (blank = cpu)', type: 'text' },
+  { key: 'msa_cpus_per_task', label: 'CPUs per protein', type: 'number' },
+  { key: 'msa_mem', label: 'Memory per protein (e.g. 64G)', type: 'text' },
+  { key: 'msa_time', label: 'Wall time per protein (e.g. 10:00:00)', type: 'text' },
+  { key: 'env_name', label: 'Environment name', type: 'text' }
+];
+
+function ServiceSettings({ api }) {
+  const memory = usePageDraft('setup:service');
+  const [form, setForm] = useState(null);
+  const [base, setBase] = useState(null); // what the server holds
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    api.get('/alphapulldown/library/service-settings')
+      .then(res => {
+        setBase(res.data);
+        setForm(memory.restore(res.data) || res.data); // unsaved edits come back
+      })
+      .catch(err => setError(err.response?.data?.error || err.message));
+  }, [api, memory]);
+
+  useEffect(() => {
+    if (base && form) memory.remember(base, form);
+  }, [base, form, memory]);
+
+  const update = (key, value) => {
+    setForm(f => ({ ...f, [key]: value }));
+    setSaved(false);
+  };
+
+  function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    setSaved(false);
+    api.put('/alphapulldown/library/service-settings', form)
+      .then(res => { setBase(res.data); setForm(res.data); setSaved(true); })
+      .catch(err => setError(err.response?.data?.error || err.message))
+      .finally(() => setSaving(false));
+  }
+
+  if (!form) return error ? <p className={styles.fieldError}>{error}</p> : null;
+  return (
+    <form className={styles.form} onSubmit={save}>
+      <h4 className={styles.sectionTitle}>Precompute service (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the precompute service" /></h4>
+      <p className={styles.hint}>
+        What the cluster jobs of &quot;Precompute features&quot; ask for. They run as the facility&apos;s service account,
+        whoever presses the button, so the environment named here must work for that account.
+      </p>
+      <div className={styles.grid}>
+        <label className={styles.field}>
+          <span>Environment manager</span>
+          <select value={form.env_manager} onChange={e => update('env_manager', e.target.value)}>
+            <option value="micromamba">micromamba</option>
+            <option value="conda">conda</option>
+          </select>
+        </label>
+        {SERVICE_FIELDS.map(field => (
+          <label key={field.key} className={styles.field}>
+            <span>{field.label}</span>
+            <input type={field.type} value={form[field.key] ?? ''} onChange={e => update(field.key, field.type === 'number' ? Number(e.target.value) : e.target.value)} />
+          </label>
+        ))}
+      </div>
+      {error && <p className={styles.fieldError}>{error}</p>}
+      {saved && <p className={styles.success}>Service settings saved.</p>}
+      <button type="submit" className={styles.saveButton} disabled={saving}>{saving ? 'Saving...' : 'Save service settings'}</button>
     </form>
   );
 }

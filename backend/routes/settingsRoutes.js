@@ -5,6 +5,7 @@ const express = require('express');
 const { sendFailure } = require('../services/httpError');
 const { getRequestContext } = require('../services/requestContext');
 const siteConfig = require('../services/siteConfig');
+const { today } = require('../services/dates');
 
 // Used whenever a user has no alphapulldown_settings row yet, so GET always
 // returns something PUT can upsert without the frontend special-casing "no
@@ -16,7 +17,7 @@ const DEFAULT_SETTINGS = {
   slurm_mail_type: 'BEGIN,END,FAIL',
   env_manager: 'micromamba',
   env_name: 'alphafold3_alphapulldown',
-  max_template_date: '2050-01-01',
+  max_template_date: '', // today
   msa_partition: 'cpu',
   msa_cpus_per_task: 8,
   msa_mem: '64G',
@@ -29,6 +30,10 @@ const SETTINGS_FIELDS = Object.keys(DEFAULT_SETTINGS);
 
 // A blank partition (typed so, or saved before there was a default) means the default one.
 const partitionOf = value => value || DEFAULT_SETTINGS.msa_partition;
+
+// The template cut-off date is today unless one was chosen ('2050-01-01' was
+// the old default, never a choice).
+const templateDateOf = value => (value && value !== '2050-01-01' ? value : today());
 
 // Every string below is written verbatim into a generated sbatch script, so
 // each one must match a strict pattern - a newline or a shell metacharacter
@@ -61,6 +66,7 @@ function normalizeSettings(body) {
   if (!ENV_MANAGERS.includes(values.env_manager)) return { error: 'env_manager must be micromamba or conda' };
 
   values.msa_partition = partitionOf(values.msa_partition);
+  values.max_template_date = templateDateOf(values.max_template_date);
   for (const [field, pattern] of Object.entries(PATTERNS)) {
     if (typeof values[field] !== 'string' || !pattern.test(values[field])) return { error: `${field} has an invalid value` };
   }
@@ -77,8 +83,8 @@ function buildRouter(coreApi) {
 
   async function loadSettings(conn, ownerId) {
     const rows = await conn.query('SELECT * FROM alphapulldown_settings WHERE owner_id = ?', [ownerId]);
-    if (!rows[0]) return { ...DEFAULT_SETTINGS, owner_id: ownerId };
-    return { ...rows[0], msa_partition: partitionOf(rows[0].msa_partition) };
+    const row = rows[0] || { ...DEFAULT_SETTINGS, owner_id: ownerId };
+    return { ...row, msa_partition: partitionOf(row.msa_partition), max_template_date: templateDateOf(row.max_template_date) };
   }
 
   // The settings row plus what the Setup tab shows read-only (account,
@@ -117,7 +123,8 @@ function buildRouter(coreApi) {
       await conn.query(
         `INSERT INTO alphapulldown_settings (${columns.join(', ')}) VALUES (${placeholders})
          ON DUPLICATE KEY UPDATE ${updateClause}`,
-        [req.user.id, ...SETTINGS_FIELDS.map(f => values[f])]
+        // today's date is stored as "no choice", so it stays today's
+        [req.user.id, ...SETTINGS_FIELDS.map(f => (f === 'max_template_date' && values[f] === today() ? '' : values[f]))]
       );
       res.json(await buildResponse(req, await loadSettings(conn, req.user.id)));
     } catch (err) {
@@ -134,3 +141,4 @@ module.exports = buildRouter;
 module.exports.DEFAULT_SETTINGS = DEFAULT_SETTINGS;
 module.exports.normalizeSettings = normalizeSettings;
 module.exports.partitionOf = partitionOf;
+module.exports.templateDateOf = templateDateOf;

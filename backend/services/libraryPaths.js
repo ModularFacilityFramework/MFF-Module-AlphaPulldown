@@ -112,21 +112,24 @@ function proteomeMetaFile(libraryDir, version) {
 // folder) - not who asked for them. 8 hex characters of its hash.
 // The software environment counts when it is not the default one, so sets made
 // with the default keep their names.
-function configHash({ format, maxTemplateDate, dataDir, envName }) {
+// `service`: a set the facility's precompute service fills, which nobody else
+// writes, has a name of its own.
+function configHash({ format, maxTemplateDate, dataDir, envName, service }) {
   const parts = [format, maxTemplateDate, dataDir];
   if (envName && envName !== DEFAULT_ENV_NAME) parts.push(envName);
+  if (service) parts.push('service');
   const text = JSON.stringify(parts);
   return crypto.createHash('sha256').update(text).digest('hex').slice(0, 8);
 }
 
 // <UPID>_<release>_<subset>_<tag>_<config hash>: readable in a directory
 // listing, unique per proteome version and configuration.
-function featureSetKey({ upid, release, subset, tag, format, maxTemplateDate, dataDir, envName }) {
+function featureSetKey({ upid, release, subset, tag, format, maxTemplateDate, dataDir, envName, service }) {
   assertPart(upid, UPID, 'proteome id');
   assertPart(release, RELEASE, 'UniProt release');
   if (!SUBSETS.includes(subset)) throw new Error('Invalid proteome subset');
   assertPart(tag, TAG, 'feature set tag');
-  return `${upid}_${release}_${subset}_${tag}_${configHash({ format, maxTemplateDate, dataDir, envName })}`;
+  return `${upid}_${release}_${subset}_${tag}_${configHash({ format, maxTemplateDate, dataDir, envName, service })}`;
 }
 
 function featureSetDir(libraryDir, key) {

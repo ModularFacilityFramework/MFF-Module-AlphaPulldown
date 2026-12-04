@@ -99,13 +99,15 @@ async function readFile(root, file, encoding, { maxBytes = MAX_BYTES } = {}) {
   }
 }
 
-// As fs.writeFile: `mode` applies when the file is new.
-async function writeFile(root, file, content, { mode = 0o644 } = {}) {
+// As fs.writeFile: `mode` applies when the file is new, less the process's
+// umask; with `exact` the file ends up with just that mode.
+async function writeFile(root, file, content, { mode = 0o644, exact = false } = {}) {
   await assertInside(root, file);
   const handle = await openOrdinary(root, file, constants.O_WRONLY | constants.O_CREAT, mode);
   try {
     await handle.truncate(0);
     await handle.writeFile(content, 'utf8');
+    if (exact) await handle.chmod(mode);
   } finally {
     await handle.close();
   }
