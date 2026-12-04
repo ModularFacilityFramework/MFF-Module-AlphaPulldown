@@ -31,6 +31,11 @@ proteomes/<Genus_species>_<strain>_<UPID>/<UniProt release>/
     proteome_reviewed.fasta   its reviewed (Swiss-Prot) entries, when it has any
     metadata.json             organism, taxonomy, assembly, counts, release,
                               download date, SHA-256 of each file, source
+    genome.gff.gz             gene positions and strands of the assembly (NCBI)
+    genome_proteins.faa.gz    the protein sequences of those genes (NCBI)
+    uniprot_annotation.tsv.gz UniProt's annotation of the entries
+    annotation.json           source, date and checksum of those three files,
+                              fetched when the Candidates tab first needs them
 features/<feature set>/
     set.json                     the build configuration, software and databases
     <name>_af3_input.json.xz     AlphaPulldown input features, one per protein
