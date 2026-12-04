@@ -115,7 +115,8 @@ module.exports = function buildRouter(coreApi) {
           tag: config.featureSetTag,
           format: libraryPaths.FEATURE_FORMAT,
           maxTemplateDate: settings.max_template_date,
-          dataDir: settings.data_dir
+          dataDir: settings.data_dir,
+          envName: settings.env_name
         });
         const dir = libraryPaths.featureSetDir(config.libraryDir, key);
         const members = proteins.filter(p => p.proteomeId === id);

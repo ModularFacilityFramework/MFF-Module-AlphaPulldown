@@ -21,6 +21,14 @@ const THREE_TO_ONE = {
   MSE: 'M', SEP: 'S', TPO: 'T', PTR: 'Y', CSO: 'C', HYP: 'P', MLY: 'K', KCX: 'K', CME: 'C', SEC: 'U', PYL: 'O'
 };
 const MAX_MODEL_CHARS = 60 * 1024 * 1024;
+// Far more than any bait has; large assemblies still fit.
+const MAX_MODEL_CHAINS = 500;
+const MAX_MODEL_RESIDUES = 500 * 1000;
+
+function checkSize(chains, residues) {
+  if (chains > MAX_MODEL_CHAINS) throw new Error(`The model has more than ${MAX_MODEL_CHAINS} protein chains`);
+  if (residues > MAX_MODEL_RESIDUES) throw new Error(`The model has more than ${MAX_MODEL_RESIDUES.toLocaleString('en-GB')} protein residues`);
+}
 
 let ciftools = null;
 function loadCiftools() {
@@ -123,6 +131,12 @@ async function readMmcif(text) {
   }
 
   const chains = [];
+  let total = 0;
+  const add = chain => {
+    chains.push(chain);
+    total += chain.sequence.length;
+    checkSize(chains.length, total);
+  };
   const asymRows = cat.struct_asym;
   if (asymRows && asymRows.rowCount > 0) {
     for (let i = 0; i < asymRows.rowCount; i += 1) {
@@ -131,7 +145,7 @@ async function readMmcif(text) {
       if (!entity || !isProteinType(entity.type)) continue;
       const sequence = entity.sequence || toOneLetter(fallback.get(asym) || []);
       if (!sequence) continue;
-      chains.push({
+      add({
         id: authorOf.get(asym) || asym,
         asymId: asym,
         entityId: cell(asymRows, 'entity_id', i),
@@ -144,13 +158,19 @@ async function readMmcif(text) {
     // No struct_asym: take the atoms' own chains.
     for (const [asym, residues] of fallback) {
       const sequence = toOneLetter(residues);
-      if (sequence) chains.push({ id: authorOf.get(asym) || asym, asymId: asym, entityId: '', description: '', sequence, observedResidues: residues.length });
+      if (sequence) add({ id: authorOf.get(asym) || asym, asymId: asym, entityId: '', description: '', sequence, observedResidues: residues.length });
     }
   }
   return { format: 'mmcif', entryId, title, method, revisionDate, chains };
 }
 
 // ---- PDB -----------------------------------------------------------------
+
+function appendTo(map, key, items) {
+  const list = map.get(key);
+  if (!list) map.set(key, items);
+  else for (const item of items) list.push(item);
+}
 
 function readPdb(text) {
   const lines = text.split(/\r?\n/);
@@ -168,19 +188,20 @@ function readPdb(text) {
     else if (record === 'SEQRES') {
       const chain = line.slice(11, 12).trim() || '_';
       const residues = line.slice(19, 80).trim().split(/\s+/).filter(Boolean);
-      seqres.set(chain, (seqres.get(chain) || []).concat(residues));
+      appendTo(seqres, chain, residues);
     } else if (record === 'ATOM  ' && line.slice(12, 16).trim() === 'CA') {
       const chain = line.slice(21, 22).trim() || '_';
       const key = `${chain}|${line.slice(22, 27)}`;
       if (seenAtoms.has(key)) continue;
       seenAtoms.set(key, true);
-      atomResidues.set(chain, (atomResidues.get(chain) || []).concat(line.slice(17, 20).trim()));
+      appendTo(atomResidues, chain, [line.slice(17, 20).trim()]);
     } else if (record === 'ENDMDL') {
       break; // first model only
     }
   }
   const chains = [];
   const ids = [...new Set([...seqres.keys(), ...atomResidues.keys()])];
+  let total = 0;
   for (const id of ids) {
     const full = seqres.get(id);
     const ca = atomResidues.get(id) || [];
@@ -189,6 +210,8 @@ function readPdb(text) {
     const residues = full && full.some(code => THREE_TO_ONE[code]) ? full : ca;
     if (!residues.some(code => THREE_TO_ONE[code])) continue;
     chains.push({ id, asymId: id, entityId: '', description: '', sequence: toOneLetter(residues), observedResidues: ca.length });
+    total += residues.length;
+    checkSize(chains.length, total);
   }
   return { format: 'pdb', entryId, title: title.trim(), method, revisionDate: '', chains };
 }
@@ -209,4 +232,4 @@ async function readModel(text) {
   return model;
 }
 
-module.exports = { readModel, detectFormat, THREE_TO_ONE, MAX_MODEL_CHARS };
+module.exports = { readModel, detectFormat, THREE_TO_ONE, MAX_MODEL_CHARS, MAX_MODEL_CHAINS, MAX_MODEL_RESIDUES };

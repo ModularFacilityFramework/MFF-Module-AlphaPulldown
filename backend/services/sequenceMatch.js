@@ -89,8 +89,9 @@ function round(value) {
   return Math.round(value * 10000) / 10000;
 }
 
-// query and reference: upper-case one-letter strings.
-function compareSequences(query, reference) {
+// query and reference: upper-case one-letter strings. With align false only
+// whole stretches are looked for (cheap): anything else is "different".
+function compareSequences(query, reference, { align = true } = {}) {
   const q = String(query || '');
   const r = String(reference || '');
   const empty = { status: 'different', identity: 0, coverage: 0, referenceCoverage: 0, differences: 0, queryStart: 0, queryEnd: 0, referenceStart: 0, referenceEnd: 0 };
@@ -106,6 +107,7 @@ function compareSequences(query, reference) {
   if (outside >= 0) {
     return { ...empty, status: 'extended', identity: 1, coverage: round(r.length / q.length), referenceCoverage: 1, queryStart: outside + 1, queryEnd: outside + r.length, referenceStart: 1, referenceEnd: r.length };
   }
+  if (!align) return empty;
   const aligned = localAlign(q, r);
   if (!aligned || aligned.matches === 0) return empty;
   const columns = aligned.matches + aligned.mismatches + aligned.gaps;
@@ -176,4 +178,4 @@ function findBestMatches(query, records, { top = 3 } = {}) {
     .slice(0, top);
 }
 
-module.exports = { compareSequences, findBestMatches, localAlign, SIMILAR_IDENTITY, SIMILAR_COVERAGE };
+module.exports = { compareSequences, findBestMatches, localAlign, SIMILAR_IDENTITY, SIMILAR_COVERAGE, MAX_CELLS };

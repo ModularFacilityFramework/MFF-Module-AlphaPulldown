@@ -219,12 +219,22 @@ async function checkChains(conn, genome, chains) {
       }
     }
   }
-  const results = chains.map(chain => {
-    const result = rules.checkChain(chain, genome, entries);
+  // A proteome search takes a while: one per different sequence, and other
+  // requests are served between them.
+  const searched = new Map();
+  const results = [];
+  for (const chain of chains) {
+    const own = chain.origin !== 'uniprot';
+    let result = own ? searched.get(chain.sequence) : undefined;
+    if (!result) {
+      if (own && entries) await new Promise(resolve => setImmediate(resolve));
+      result = rules.checkChain(chain, genome, entries);
+      if (own) searched.set(chain.sequence, result);
+    }
     const out = { status: result.status, basis: result.basis, detail: result.detail, match: result.match };
-    if (used && chain.origin !== 'uniprot') out.proteome = used;
-    return out;
-  });
+    if (used && own) out.proteome = used;
+    results.push(out);
+  }
   return { results, used };
 }
 

@@ -106,7 +106,7 @@ module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const auth = coreApi.authenticateToken;
   const staff = coreApi.checkRole(ADMIN_ROLES);
-  const { withConn } = makeHelpers(coreApi);
+  const { db, handle, withConn } = makeHelpers(coreApi);
   const downloads = createDownloads({ pool: coreApi.pool, library, libraryDir: () => siteConfig.libraryDir() });
 
   // Downloads a stopped backend left running are marked as interrupted.
@@ -167,6 +167,14 @@ module.exports = function buildRouter(coreApi) {
     return out;
   }
 
+  // What the library holds now, by proteome id.
+  function heldNow() {
+    return db(async conn => {
+      const config = await library.loadConfig(conn);
+      return config.configured ? heldIndex(await heldProteomes(conn, config)) : new Map();
+    });
+  }
+
   function heldIndex(held) {
     const byUpid = new Map();
     for (const h of held) {
@@ -200,8 +208,8 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/library - the library as the Library tab shows it
-  router.get('/library', auth, withConn('Failed to read the library', async (req, res, conn) => {
-    const config = await library.loadConfig(conn);
+  router.get('/library', auth, handle('Failed to read the library', async (req, res) => {
+    const config = await db(conn => library.loadConfig(conn));
     const geneticDb = siteConfig.read().geneticDb;
     const base = {
       configured: config.configured,
@@ -211,7 +219,7 @@ module.exports = function buildRouter(coreApi) {
       currentRelease: await uniprotReleaseNow()
     };
     if (!config.configured) return res.json({ ...base, proteomes: [] });
-    res.json({ ...base, proteomes: await heldProteomes(conn, config) });
+    res.json({ ...base, proteomes: await db(conn => heldProteomes(conn, config)) });
   }));
 
   // PUT /api/alphapulldown/library/config - staff: { featureSetTag }
@@ -240,20 +248,17 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/library/suggested - the proteomes always listed, with live sizes
-  router.get('/library/suggested', auth, withConn('Failed to read the suggestions', async (req, res, conn) => {
-    const config = await library.loadConfig(conn);
-    const held = config.configured ? heldIndex(await heldProteomes(conn, config)) : new Map();
-    res.json({ results: await suggestions(LISTED, held) });
+  router.get('/library/suggested', auth, handle('Failed to read the suggestions', async (req, res) => {
+    res.json({ results: await suggestions(LISTED, await heldNow()) });
   }));
 
   // GET /api/alphapulldown/library/search?q= - UniProt proteomes by organism
   // name, taxon id or proteome id
-  router.get('/library/search', auth, withConn('Proteome search failed', async (req, res, conn) => {
+  router.get('/library/search', auth, handle('Proteome search failed', async (req, res) => {
     const q = String(req.query.q || '').trim();
     if (!q) throw httpError(400, 'q is required');
     if (q.length > 200) throw httpError(400, 'Search text is too long');
-    const config = await library.loadConfig(conn);
-    const held = config.configured ? heldIndex(await heldProteomes(conn, config)) : new Map();
+    const held = await heldNow();
     let found;
     try {
       found = await remembered(`search:${q.toLowerCase()}`, () => uniprot.searchProteomes({ query: q }));
@@ -266,11 +271,13 @@ module.exports = function buildRouter(coreApi) {
 
   // GET /api/alphapulldown/library/card/:upid - everything UniProt says about
   // one proteome before it is taken, and what the library holds of it.
-  router.get('/library/card/:upid', auth, withConn('Failed to read the proteome', async (req, res, conn) => {
+  router.get('/library/card/:upid', auth, handle('Failed to read the proteome', async (req, res) => {
     const upid = String(req.params.upid || '').toUpperCase();
     if (!uniprot.UPID.test(upid)) throw httpError(400, 'Not a proteome id (expected UP followed by 9 digits)');
-    const config = await library.loadConfig(conn);
-    const held = config.configured ? (await heldProteomes(conn, config)).filter(h => h.upid === upid) : [];
+    const held = await db(async conn => {
+      const config = await library.loadConfig(conn);
+      return config.configured ? (await heldProteomes(conn, config)).filter(h => h.upid === upid) : [];
+    });
     let card;
     let facets = null;
     let offline = '';
@@ -298,16 +305,16 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // GET /api/alphapulldown/library/downloads - recent downloads with progress
-  router.get('/library/downloads', auth, withConn('Failed to read the downloads', async (req, res) => {
+  router.get('/library/downloads', auth, handle('Failed to read the downloads', async (req, res) => {
     res.json({ downloads: await downloads.list() });
   }));
 
   // POST /api/alphapulldown/library/downloads - { upid, isoforms }. Starts the
   // download in the background; 409 while the same one is already running. The
   // same call restarts one that failed or was interrupted.
-  router.post('/library/downloads', auth, withConn('Failed to start the download', async (req, res, conn) => {
+  router.post('/library/downloads', auth, handle('Failed to start the download', async (req, res) => {
     await requireSomeProject(coreApi, req.user);
-    await requireLibrary(conn);
+    await db(conn => requireLibrary(conn));
     const body = req.body || {};
     const upid = String(body.upid || '').toUpperCase();
     if (!uniprot.UPID.test(upid)) throw httpError(400, 'Not a proteome id (expected UP followed by 9 digits)');

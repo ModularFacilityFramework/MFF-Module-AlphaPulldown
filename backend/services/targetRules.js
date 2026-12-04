@@ -13,13 +13,16 @@
 //           picked from, in the next step)
 //   chimera a multi-chain complex with a chain that is not confirmed to come
 //           from that genome - its chains may never meet in any real organism
-const { parseFasta, validateSequence, sanitizeName, uniqueNames } = require('./fastaTools');
-const { compareSequences, findBestMatches } = require('./sequenceMatch');
+const crypto = require('crypto');
+const { parseFasta, validateSequence, sanitizeName, uniqueNames, MAX_LENGTH } = require('./fastaTools');
+const { compareSequences, findBestMatches, MAX_CELLS } = require('./sequenceMatch');
 const { formatDate } = require('./dates');
 const { splitText } = require('./proteinSets');
 
 const MAX_CHAINS = 20;
 const MAX_COPIES = 24;
+// Residues of a bait's different chain sequences together (each is searched once).
+const MAX_TOTAL_RESIDUES = 50000;
 const ACCESSION = /^[A-Z][0-9][A-Z0-9]{3}[0-9]([A-Z][A-Z0-9]{2}[0-9])?(-\d+)?$/;
 
 const CHIMERA_WARNING = 'This bait is a chimeric complex: at least one of its chains is not confirmed to come from the chosen genome, '
@@ -40,6 +43,21 @@ function cleanSequence(raw) {
     return first ? first.sequence : '';
   }
   return text.replace(/\s+/g, '').replace(/\*/g, '').toUpperCase();
+}
+
+// The chains that can be checked at once: none longer than a protein may be,
+// and the different sequences together within the total.
+function withinLimits(chains) {
+  const seen = new Set();
+  let total = 0;
+  return chains.filter(c => {
+    if (c.sequence.length > MAX_LENGTH) return false;
+    if (seen.has(c.sequence)) return true;
+    if (total + c.sequence.length > MAX_TOTAL_RESIDUES) return false;
+    total += c.sequence.length;
+    seen.add(c.sequence);
+    return true;
+  });
 }
 
 // input: [{ origin: 'uniprot' | 'sequence', accession, sequence, copies, label }]
@@ -64,6 +82,8 @@ function normalizeChains(input) {
     const label = sanitizeName(raw && raw.label) || sanitizeName(accession) || `chain_${index + 1}`;
     return { origin, accession, sequence, copies: Number.isInteger(copies) && copies >= 1 ? Math.min(copies, MAX_COPIES) : 1, label };
   });
+  const different = [...new Set(chains.map(c => c.sequence))].reduce((n, sequence) => n + sequence.length, 0);
+  if (different > MAX_TOTAL_RESIDUES) errors.push(`The chains of a bait have at most ${MAX_TOTAL_RESIDUES.toLocaleString('en-GB')} residues together (identical chains count once).`);
   const named = uniqueNames(chains.map(c => ({ ...c, name: c.label }))).map(({ name, ...c }) => ({ ...c, label: name }));
   return { chains: named, errors };
 }
@@ -189,22 +209,59 @@ function confirmProblems(target) {
 
 const MAPPING_ORDER = { exact: 0, contained: 1, extended: 2, similar: 3, different: 4 };
 
+// Alignment work one mapping may do, in table cells (chain x model chain
+// residues), and how many mappings are kept: a bait is mapped every time it is
+// read, and the same pair gives the same answer.
+const ALIGN_BUDGET = 100 * 1000 * 1000;
+const MAPPINGS_KEPT = 100;
+const mappings = new Map();
+
+function bestOf(sequence, modelChains, options) {
+  let best = null;
+  for (const mc of modelChains) {
+    const cmp = compareSequences(sequence, mc.sequence, options);
+    const better = !best
+      || MAPPING_ORDER[cmp.status] < MAPPING_ORDER[best.cmp.status]
+      || (cmp.status === best.cmp.status && cmp.identity * cmp.coverage > best.cmp.identity * best.cmp.coverage);
+    if (better) best = { mc, cmp };
+  }
+  return best;
+}
+
 // For each target chain, the model chain that holds its sequence best:
 // [{ chain, modelChain, status, identity, coverage }]. modelChain is null
-// when nothing in the model resembles the chain.
+// when nothing in the model resembles the chain. Whole stretches are looked
+// for first; only a chain with none is aligned, within the budget.
 function mapModelToChains(chains, modelChains) {
-  return chains.map(chain => {
-    let best = null;
-    for (const mc of modelChains) {
-      const cmp = compareSequences(chain.sequence, mc.sequence);
-      const better = !best
-        || MAPPING_ORDER[cmp.status] < MAPPING_ORDER[best.cmp.status]
-        || (cmp.status === best.cmp.status && cmp.identity * cmp.coverage > best.cmp.identity * best.cmp.coverage);
-      if (better) best = { mc, cmp };
+  const key = crypto.createHash('sha256')
+    .update(JSON.stringify([chains.map(c => [c.label, c.sequence]), modelChains.map(m => [m.id, m.sequence])]))
+    .digest('hex');
+  if (mappings.has(key)) return mappings.get(key).map(m => ({ ...m }));
+
+  // Copies of one sequence compare alike: the first stands for them.
+  const bySequence = new Map();
+  for (const mc of modelChains) if (!bySequence.has(mc.sequence)) bySequence.set(mc.sequence, mc);
+  const references = [...bySequence.values()];
+
+  let budget = ALIGN_BUDGET;
+  const result = chains.map(chain => {
+    let best = bestOf(chain.sequence, references, { align: false });
+    if (!best || best.cmp.status === 'different') {
+      const affordable = references.filter(mc => {
+        const cells = chain.sequence.length * mc.sequence.length;
+        if (cells > Math.min(budget, MAX_CELLS)) return false;
+        budget -= cells;
+        return true;
+      });
+      best = bestOf(chain.sequence, affordable);
     }
     if (!best || best.cmp.status === 'different') return { chain: chain.label, modelChain: null, status: 'none', identity: 0, coverage: 0 };
     return { chain: chain.label, modelChain: best.mc.id, status: best.cmp.status, identity: best.cmp.identity, coverage: best.cmp.coverage };
   });
+
+  if (mappings.size >= MAPPINGS_KEPT) mappings.delete(mappings.keys().next().value);
+  mappings.set(key, result);
+  return result.map(m => ({ ...m }));
 }
 
 // A model "covers" a chain when it holds the whole chain sequence.
@@ -323,6 +380,8 @@ function methodsText(target) {
 module.exports = {
   MAX_CHAINS,
   MAX_COPIES,
+  MAX_TOTAL_RESIDUES,
+  withinLimits,
   ACCESSION,
   CHIMERA_WARNING,
   MODEL_SOURCES,
