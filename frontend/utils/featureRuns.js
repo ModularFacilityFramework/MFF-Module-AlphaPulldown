@@ -31,6 +31,27 @@ export function progressText(run) {
   return `Features ${STATE_WORDS[run.state] || run.state}. ${proteinsLine(run)}${jobs ? ` · ${jobs}` : ''}`;
 }
 
+// A time to the minute: "2 h 14 min".
+export function hoursMinutes(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 1) return 'less than 1 min';
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor(minutes / 60) % 24;
+  if (days > 0) return `${days} d ${hours} h`;
+  return hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
+}
+
+// What an estimated end rests on, and says when it is still the first guess.
+export function estimateNote(e) {
+  const later = `This run's own times are used once ${count(e.needed)} proteins are done (${count(e.measured)} so far).`;
+  const basis = {
+    run: `From the times of the ${count(e.measured)} proteins searched in this run (median ${duration(e.perProtein)}, by length).`,
+    earlier: `Still the initial estimate, from searches measured here before (about ${duration(e.perProtein)} per protein). ${later}`,
+    guess: `Still the initial guess (${duration(e.perProtein)} per protein, nothing measured yet). ${later}`
+  }[e.basis];
+  return `${basis} Assumes ${count(e.atOnce)} ${e.atOnce === 1 ? 'job runs' : 'jobs run'} at once.`;
+}
+
 // About how long, in the two largest units.
 export function duration(seconds) {
   if (seconds === null || seconds === undefined) return '';

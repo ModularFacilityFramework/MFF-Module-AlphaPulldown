@@ -11,6 +11,11 @@ const MAX_JOB_SECONDS = 7 * 86400;
 // Until this site has measured its own: labelled as a rough guess on screen.
 const GUESS_SECONDS = 15 * 60;
 const GUESS_BYTES = 2 * 1024 * 1024;
+// A run's own times are used once this many of its proteins are done, and a
+// length band's own once it has this many.
+const ENOUGH_PROTEINS = 10;
+const ENOUGH_IN_BAND = 3;
+const RUNNING_STATES = ['CONFIGURING', 'RUNNING', 'COMPLETING'];
 const BANDS = [[0, 250], [250, 500], [500, 1000], [1000, 2000], [2000, null]];
 const NAME = /^[A-Za-z0-9][\w.-]{0,119}$/;
 
@@ -54,7 +59,7 @@ function jobCounts(jobs) {
   return {
     total: jobs.length,
     waiting: jobs.filter(j => j.state === 'WAITING').length,
-    running: live.filter(j => ['CONFIGURING', 'RUNNING', 'COMPLETING'].includes(j.state)).length,
+    running: live.filter(j => RUNNING_STATES.includes(j.state)).length,
     queued: live.filter(j => j.state === 'PENDING').length,
     perJob: live.length ? Math.round(proteins / live.length) : 0
   };
@@ -114,20 +119,82 @@ function spread(rows) {
 const bandOf = length => BANDS.findIndex(([from, to]) => length >= from && (to === null || length < to));
 const bandLabel = ([from, to]) => (to === null ? `${from} residues or more` : `${from} to ${to - 1} residues`);
 
-// Times of the proteins searched so far (not the skipped ones), CPU-hours of
-// every attempt, and the time the rest should take at this speed. remaining:
-// [length] of the proteins not yet done; slots: how many are searched at once.
-function stats(results, cpusByJob, remaining, slots) {
+// Times of the proteins searched so far (not the skipped ones) and CPU-hours
+// of every attempt.
+function stats(results, cpusByJob) {
   const ok = results.filter(r => r.status === 'ok');
   const all = spread(ok);
   const bands = BANDS.map((band, i) => ({ label: bandLabel(band), ...spread(ok.filter(r => bandOf(r.length) === i)) }));
   const cpuHours = results.reduce((n, r) => n + r.seconds * (cpusByJob.get(Number(r.job_id)) || 0), 0) / 3600;
-  let leftSeconds = null;
-  if (all.average !== null) {
-    const work = remaining.reduce((n, length) => n + (bands[bandOf(length)].average || all.average), 0);
-    leftSeconds = Math.round(work / Math.max(1, slots));
+  return { ...all, bands: bands.filter(b => b.proteins > 0), cpuHours: Math.round(cpuHours * 10) / 10 };
+}
+
+// How long a protein of a length should take: the median of this run's own
+// searches in that length band (of the nearest band that has a few, else), once
+// enough proteins are done. Until then `earlier`, the seconds per protein of
+// earlier runs here, or the guess.
+function expectedTimes(results, earlier) {
+  const ok = results.filter(r => r.status === 'ok');
+  if (ok.length < ENOUGH_PROTEINS) {
+    const seconds = earlier || GUESS_SECONDS;
+    return { basis: earlier ? 'earlier' : 'guess', measured: ok.length, needed: ENOUGH_PROTEINS, perProtein: seconds, secondsFor: () => seconds };
   }
-  return { ...all, bands: bands.filter(b => b.proteins > 0), cpuHours: Math.round(cpuHours * 10) / 10, leftSeconds };
+  const overall = spread(ok).median;
+  const medians = BANDS.map((band, i) => {
+    const found = spread(ok.filter(r => bandOf(r.length) === i));
+    return found.proteins >= ENOUGH_IN_BAND ? found.median : null;
+  });
+  const secondsFor = length => {
+    const at = bandOf(length);
+    for (let away = 0; away < BANDS.length; away += 1) {
+      const near = [medians[at - away], medians[at + away]].find(m => m !== null && m !== undefined);
+      if (near !== undefined) return near;
+    }
+    return overall;
+  };
+  return { basis: 'run', measured: ok.length, needed: ENOUGH_PROTEINS, perProtein: overall, secondsFor };
+}
+
+// What each live job still has to search. names: its proteins less those with
+// features or an answer from it; spent: seconds on the one it is searching.
+// now: milliseconds.
+function openWork(jobs, done, results, lengths, now) {
+  const answers = new Map(results.map(r => [`${r.job_id}/${r.name}`, r]));
+  return jobs.filter(isLive).map(job => ({
+    running: RUNNING_STATES.includes(job.state),
+    proteins: JSON.parse(job.names_json || '[]').filter(name => lengths.has(name) && !done.has(name)).flatMap(name => {
+      const r = answers.get(`${job.id}/${name}`);
+      if (r && r.status !== 'running') return [];
+      const spent = r && r.started_at ? Math.max(0, (now - new Date(r.started_at).getTime()) / 1000) : 0;
+      return [{ length: lengths.get(name), spent }];
+    })
+  }));
+}
+
+// Seconds until the last job ends. Each job searches its proteins one after
+// another and `atOnce` jobs run at a time, a queued one starting when another
+// ends. A protein that has taken longer than expected counts a tenth more.
+function timeLeft(work, atOnce, secondsFor) {
+  const need = job => job.proteins.reduce((n, p) => {
+    const expected = secondsFor(p.length);
+    return n + (p.spent ? Math.max(expected - p.spent, expected / 10) : expected);
+  }, 0);
+  const running = work.filter(j => j.running);
+  const slots = new Array(Math.max(1, atOnce, running.length)).fill(0);
+  running.forEach((job, i) => { slots[i] = need(job); });
+  work.filter(j => !j.running).forEach(job => {
+    const first = slots.indexOf(Math.min(...slots));
+    slots[first] += need(job);
+  });
+  return Math.round(Math.max(...slots));
+}
+
+// How many of the run's jobs run at a time: as many as run now. Before any
+// does, as many as the free CPUs hold (all of them when that is not known).
+function jobsAtOnce(work, cpus, cpusFree) {
+  const running = work.filter(j => j.running).length;
+  if (running > 0) return running;
+  return Math.max(1, Math.min(work.length, cpusFree === null ? work.length : Math.floor(cpusFree / Math.max(1, cpus))));
 }
 
 // Before a start. measured: the speed database's estimate (or null); bytes:
@@ -170,5 +237,5 @@ function logCsv({ events, results, jobs, who, showNodes }) {
 
 module.exports = {
   MAX_JOBS, GUESS_SECONDS, GUESS_BYTES, NAME,
-  chooseProteins, batches, batchResources, isLive, jobCounts, runState, neverStarted, counts, stats, estimate, logCsv
+  chooseProteins, batches, batchResources, isLive, jobCounts, runState, neverStarted, counts, stats, expectedTimes, openWork, timeLeft, jobsAtOnce, estimate, logCsv
 };

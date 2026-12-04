@@ -103,10 +103,53 @@ module.exports = function buildRouter(coreApi) {
       updatedAt: run.updated_at
     };
     if (!detail) return summary;
-    const remaining = proteins.filter(p => !done.has(p.name)).map(p => p.length);
     const cpus = new Map(jobs.map(j => [Number(j.id), j.cpus]));
     const size = await runs.sizeOf(config.libraryDir, run.set_key, proteins.filter(p => done.has(p.name)).map(p => p.name));
-    return { run, jobs, results, summary, failed, stats: { ...runPlan.stats(results, cpus, remaining, summary.jobs.running || counts.running || 1), bytes: size.bytes } };
+    return { run, jobs, results, summary, failed, proteins, done, stats: { ...runPlan.stats(results, cpus), bytes: size.bytes } };
+  }
+
+  // Seconds a protein took in earlier runs here with these job settings; null
+  // when too few are recorded.
+  async function earlierSeconds(profile, lengths) {
+    if (lengths.length === 0) return null;
+    const samples = await db(conn => loadSamples(conn, 'msa'));
+    const sorted = lengths.slice().sort((a, b) => a - b);
+    const found = estimateRun({
+      samples,
+      profile,
+      complexes: { count: sorted.length, min: sorted[0], max: sorted[sorted.length - 1], atMost: x => sorted.filter(l => l <= x).length }
+    });
+    return found.available ? Math.round(found.workSeconds.typical / sorted.length) : null;
+  }
+
+  // For a run that is going: how long since it was last started or resumed,
+  // and when it should end.
+  async function timing(req, found) {
+    const { state } = found.summary;
+    if (state !== 'running' && state !== 'stopping') return null;
+    const [since] = await db(conn => conn.query(
+      `SELECT created_at, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS seconds FROM alphapulldown_feature_events
+       WHERE run_id = ? AND action IN ('started', 'resumed') ORDER BY id DESC LIMIT 1`,
+      [found.run.id]
+    ));
+    const out = { startedAt: since ? since.created_at : null, elapsedSeconds: since ? Math.max(0, Number(since.seconds)) : null, estimate: null };
+    if (state !== 'running') return out;
+    const lengths = new Map(found.proteins.map(p => [p.name, p.length]));
+    const work = runPlan.openWork(found.jobs, found.done, found.results, lengths, Date.now());
+    if (work.length === 0) return out;
+    const job = found.jobs.filter(runPlan.isLive)[0];
+    const open = work.flatMap(j => j.proteins.map(p => p.length));
+    const times = runPlan.expectedTimes(found.results, await earlierSeconds({ method: job.method, hardware: job.hardware }, open));
+    let free = null;
+    if (!work.some(j => j.running)) {
+      const site = await db(conn => serviceSettings.load(conn, today()));
+      free = await cpusFree(req, site.msa_partition);
+    }
+    const atOnce = runPlan.jobsAtOnce(work, job.cpus, free);
+    const leftSeconds = runPlan.timeLeft(work, atOnce, times.secondsFor);
+    const { secondsFor, ...basis } = times;
+    out.estimate = { ...basis, atOnce, leftSeconds, endsAt: new Date(Date.now() + leftSeconds * 1000).toISOString() };
+    return out;
   }
 
   async function findRun(id) {
@@ -172,13 +215,7 @@ module.exports = function buildRouter(coreApi) {
     const wanted = wantedFrom(req.query);
     const info = await consider(req, wanted);
     const jobs = runPlan.batches(info.toDo).length;
-    const samples = await db(conn => loadSamples(conn, 'msa'));
-    const lengths = info.toDo.map(p => p.length).sort((a, b) => a - b);
-    const measured = lengths.length ? estimateRun({
-      samples,
-      profile: msaProfile(info.settings),
-      complexes: { count: lengths.length, min: lengths[0], max: lengths[lengths.length - 1], atMost: x => lengths.filter(l => l <= x).length }
-    }) : { available: false };
+    const measured = await earlierSeconds(msaProfile(info.settings), info.toDo.map(p => p.length));
     const doneNames = info.proteins.filter(p => info.done.has(p.name)).slice(0, 200).map(p => p.name);
     const size = await runs.sizeOf(info.config.libraryDir, info.key, doneNames);
     const free = await cpusFree(req, info.settings.msa_partition);
@@ -204,7 +241,7 @@ module.exports = function buildRouter(coreApi) {
         toDo: info.toDo.length,
         jobs,
         cpus: info.settings.msa_cpus_per_task,
-        measured: measured.available ? Math.round(measured.workSeconds.typical / lengths.length) : null,
+        measured,
         bytes: size.found ? Math.round(size.bytes / size.found) : null,
         cpusFree: free
       }),
@@ -325,6 +362,7 @@ module.exports = function buildRouter(coreApi) {
     res.json({
       ...found.summary,
       stats: found.stats,
+      timing: await timing(req, found),
       failed: found.failed,
       events: (await db(conn => conn.query('SELECT * FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY id DESC LIMIT 200', [found.run.id])))
         .map(e => ({ id: Number(e.id), at: e.created_at, by: who(e.user_id), action: e.action, detail: e.detail })),
