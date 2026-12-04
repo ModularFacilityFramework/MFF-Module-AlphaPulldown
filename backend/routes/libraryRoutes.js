@@ -296,8 +296,8 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // POST /api/alphapulldown/library/downloads - { upid, isoforms }. Starts the
-  // download in the background (or returns the one already running); the same
-  // call restarts one that failed or was interrupted.
+  // download in the background; 409 while the same one is already running. The
+  // same call restarts one that failed or was interrupted.
   router.post('/library/downloads', auth, withConn('Failed to start the download', async (req, res, conn) => {
     await requireSomeProject(coreApi, req.user);
     await requireLibrary(conn);

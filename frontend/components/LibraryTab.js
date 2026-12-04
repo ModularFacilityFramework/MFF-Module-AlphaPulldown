@@ -5,11 +5,13 @@
 // can remove one. The suggested list shows before any search. Downloads run
 // in the backend and go on when the page is left. The library folder is set
 // in core's .env, not here. Only ever touches core through the coreApi prop.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { formatDate } from '../utils/dates';
 import { formatBytes, count, splitText, releaseText } from '../utils/libraryFormat';
+import { buttonState, heldReleases, isDownloading, latestDownload } from '../utils/releaseState';
+import { hasUnsettledStarts, settleStarts, startDownload, startedIds, startOf, useDownloadStarts } from '../utils/downloadStarts';
 import ProteinSetHelp from './ProteinSetHelp';
 import ProteomeList from './ProteomeList';
 import ProteomeCard from './ProteomeCard';
@@ -28,7 +30,7 @@ function LibraryTab({ coreApi, selection }) {
   const [library, setLibrary] = useState(null);
   const [suggested, setSuggested] = useState(null);
   const [emblModels, setEmblModels] = useState(null);
-  const [downloads, setDownloads] = useState([]);
+  const [downloads, setDownloads] = useState(null); // null: not read yet
   const [error, setError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
   // Search text, results, the opened card and the isoform choice are remembered per user.
@@ -41,34 +43,46 @@ function LibraryTab({ coreApi, selection }) {
   const load = useCallback(() => api.get('/alphapulldown/library')
     .then(res => setLibrary(res.data))
     .catch(err => setError(err.response?.data?.error || err.message)), [api]);
-  const loadDownloads = useCallback(() => api.get('/alphapulldown/library/downloads')
-    .then(res => setDownloads(res.data.downloads || []))
-    .catch(() => {}), [api]);
   const loadSuggested = useCallback(() => api.get('/alphapulldown/library/suggested')
     .then(res => { setSuggested(res.data.results); setEmblModels(res.data.emblModels || []); })
     .catch(err => setError(err.response?.data?.error || err.message)), [api]);
 
-  useEffect(() => { load(); loadDownloads(); }, [load, loadDownloads]);
+  // The downloads. When one that was watched has ended, the library is read
+  // before the list is shown, so a button goes from "Downloading…" straight to
+  // "Up to date".
+  const watched = useRef([]);
+  const loadDownloads = useCallback(() => api.get('/alphapulldown/library/downloads')
+    .then(res => {
+      const list = res.data.downloads || [];
+      const ids = [...watched.current, ...startedIds()];
+      const ended = list.some(d => d.state !== 'downloading' && ids.includes(d.id));
+      const show = () => {
+        watched.current = list.filter(d => d.state === 'downloading').map(d => d.id);
+        setDownloads(list);
+        settleStarts(list);
+      };
+      if (!ended) return show();
+      return load().then(() => {
+        show();
+        loadSuggested();
+        setReloadKey(k => k + 1);
+      });
+    })
+    .catch(() => setDownloads(prev => prev || [])), [api, load, loadSuggested]);
+
+  useEffect(() => { load(); }, [load]);
+  // On opening, and after each click and its answer.
+  const clicks = useDownloadStarts();
+  useEffect(() => { loadDownloads(); }, [loadDownloads, clicks]);
   const configured = !!library && library.configured;
   useEffect(() => { if (configured || library) loadSuggested(); }, [configured, library, loadSuggested]);
 
-  // While something downloads, watch it; when it ends, the library has changed.
-  const running = downloads.some(d => d.state === 'downloading');
-  const [wasRunning, setWasRunning] = useState(false);
+  const watching = (downloads || []).some(d => d.state === 'downloading') || hasUnsettledStarts();
   useEffect(() => {
-    if (!running) {
-      if (wasRunning) {
-        setWasRunning(false);
-        load();
-        loadSuggested();
-        setReloadKey(k => k + 1);
-      }
-      return undefined;
-    }
-    setWasRunning(true);
+    if (!watching) return undefined;
     const timer = setInterval(loadDownloads, POLL_MS);
     return () => clearInterval(timer);
-  }, [running, wasRunning, load, loadDownloads, loadSuggested]);
+  }, [watching, loadDownloads]);
 
   const forAnyProject = node => (ProjectTask ? <ProjectTask selection={selection} need="any">{node}</ProjectTask> : node);
 
@@ -84,17 +98,28 @@ function LibraryTab({ coreApi, selection }) {
   }
 
   function download(upid) {
-    setError('');
-    api.post('/alphapulldown/library/downloads', { upid, isoforms })
-      .then(loadDownloads)
-      .catch(err => setError(err.response?.data?.error || err.message));
+    startDownload(api, upid, isoforms);
   }
 
   function restart(d) {
-    setError('');
-    api.post('/alphapulldown/library/downloads', { upid: d.upid, isoforms: d.isoforms })
-      .then(loadDownloads)
-      .catch(err => setError(err.response?.data?.error || err.message));
+    startDownload(api, d.upid, d.isoforms);
+  }
+
+  // The download button of a proteome; unusable until the downloads are read.
+  function buttonFor(upid) {
+    const state = buttonState({
+      releases: heldReleases(library.proteomes, upid),
+      current: library.currentRelease,
+      isoforms,
+      download: latestDownload(downloads, upid, isoforms),
+      start: startOf(upid, isoforms)
+    });
+    return downloads === null ? { ...state, disabled: true } : state;
+  }
+
+  function startFor(d) {
+    const start = startOf(d.upid, d.isoforms);
+    return { busy: isDownloading(latestDownload(downloads, d.upid, d.isoforms), start), error: (start && start.error) || '' };
   }
 
   function remove(h) {
@@ -125,6 +150,7 @@ function LibraryTab({ coreApi, selection }) {
       canManage={canManageUsers}
       isoforms={isoforms}
       onIsoforms={setIsoforms}
+      buttonFor={buttonFor}
       onDownload={download}
       onRemove={remove}
       forAnyProject={forAnyProject}
@@ -150,7 +176,7 @@ function LibraryTab({ coreApi, selection }) {
       </p>
       {error && <p className={styles.errorText}>{error}</p>}
 
-      <DownloadsPanel downloads={downloads} held={library.proteomes} onRestart={restart} forAnyProject={forAnyProject} />
+      <DownloadsPanel downloads={downloads || []} held={library.proteomes} startFor={startFor} onRestart={restart} forAnyProject={forAnyProject} />
 
       <h4 className={styles.sectionTitle}>Find a proteome in UniProt</h4>
       <form className={styles.controls} onSubmit={find}>
@@ -173,21 +199,21 @@ function LibraryTab({ coreApi, selection }) {
           <h4 className={styles.sectionTitle}>{`Search results (${found.length})`}</h4>
           {found.length === 0
             ? <p className={styles.empty}>No proteomes found.</p>
-            : <ProteomeList rows={found} tableKey="alphapulldown.library.search" held={library.proteomes} currentRelease={library.currentRelease} isoforms={isoforms} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
+            : <ProteomeList rows={found} tableKey="alphapulldown.library.search" held={library.proteomes} buttonFor={buttonFor} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
         </>
       ) : (
         <>
           <h4 className={styles.sectionTitle}>Suggested proteomes</h4>
           {!suggested
             ? <p className={styles.empty}>Asking UniProt...</p>
-            : <ProteomeList rows={suggested} tableKey="alphapulldown.library.suggested" suggested held={library.proteomes} currentRelease={library.currentRelease} isoforms={isoforms} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
+            : <ProteomeList rows={suggested} tableKey="alphapulldown.library.suggested" suggested held={library.proteomes} buttonFor={buttonFor} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />}
           {emblModels && emblModels.length > 0 && (
             <>
               <h4 className={styles.sectionTitle}>EMBL model organisms</h4>
               <p className={styles.hint}>
                 The 16 organisms EMBL offers precomputed AlphaPulldown features for. Downloading here takes their UniProt proteome, not EMBL&apos;s features, which are AlphaFold 2 ones.
               </p>
-              <ProteomeList rows={emblModels} tableKey="alphapulldown.library.embl" suggested held={library.proteomes} currentRelease={library.currentRelease} isoforms={isoforms} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />
+              <ProteomeList rows={emblModels} tableKey="alphapulldown.library.embl" suggested held={library.proteomes} buttonFor={buttonFor} openUpid={open} onOpen={setOpen} onDownload={download} forAnyProject={forAnyProject} />
             </>
           )}
         </>

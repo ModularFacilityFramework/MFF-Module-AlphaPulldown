@@ -4,7 +4,6 @@
 import React from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
 import { formatBytes, count, percentText, splitText, releaseText } from '../utils/libraryFormat';
-import { downloadChoice, heldReleases } from '../utils/releaseState';
 import DownloadButton from './DownloadButton';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
@@ -13,9 +12,9 @@ function bytesNumber(p) {
   return p.estimatedBytes || 0;
 }
 
-// `held` is the library listing and `currentRelease` UniProt's release now:
-// they say what is held today, even for a search kept from an earlier visit.
-function ProteomeList({ rows, tableKey, suggested, held, currentRelease, isoforms, openUpid, onOpen, onDownload, forAnyProject }) {
+// `held` is the library listing: it says what is held today, even for a search
+// kept from an earlier visit. `buttonFor(upid)` is the download button's state.
+function ProteomeList({ rows, tableKey, suggested, held, buttonFor, openUpid, onOpen, onDownload, forAnyProject }) {
   const releasesOf = p => (held || []).filter(h => h.upid === p.upid).map(h => h.release);
   const table = useSortedRows(rows, {
     organism: p => p.suggestedName || `${p.organism} ${p.strain || ''}`,
@@ -81,13 +80,7 @@ function ProteomeList({ rows, tableKey, suggested, held, currentRelease, isoform
                     {openUpid === p.upid ? 'Hide card' : 'ID card'}
                   </button>
                   {' '}
-                  <DownloadButton
-                    choice={downloadChoice(heldReleases(held, p.upid), currentRelease, isoforms)}
-                    proteins={p.proteinCount}
-                    bytes={p.estimatedBytes}
-                    onClick={() => onDownload(p.upid)}
-                    forAnyProject={forAnyProject}
-                  />
+                  <DownloadButton choice={buttonFor(p.upid)} onClick={() => onDownload(p.upid)} forAnyProject={forAnyProject} />
                 </td>
               </tr>
               {(p.error || (p.warnings && p.warnings.length > 0)) && (

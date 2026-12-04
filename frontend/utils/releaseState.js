@@ -1,10 +1,6 @@
 // What the download button of a proteome says, from what the library holds of
-// it and UniProt's current release. A pure function with no imports (it is
-// unit-tested from the backend's test run).
-//
-// From this many proteins a download asks first (the same size from which the
-// backend warns "very large").
-export const VERY_LARGE_PROTEINS = 20000;
+// it, UniProt's current release and the downloads. Pure functions with no
+// imports (they are unit-tested from the backend's test run).
 
 // releases: the release labels held in full (all entries), e.g. '2026_04', or
 // '2026_04i' for one taken with isoforms. current: UniProt's release now, ''
@@ -29,4 +25,31 @@ export function heldReleases(proteomes, upid) {
   return (proteomes || [])
     .filter(p => p.upid === upid && p.files.some(f => f.subset === 'all'))
     .map(p => p.release);
+}
+
+// The download that speaks for one proteome and variant: the running one,
+// otherwise the newest.
+export function latestDownload(downloads, upid, isoforms) {
+  const mine = (downloads || []).filter(d => d.upid === upid && d.isoforms === !!isoforms);
+  return mine.find(d => d.state === 'downloading') || mine.sort((a, b) => b.id - a.id)[0] || null;
+}
+
+// Running, or asked for with a click the download list does not show yet.
+// start: what utils/downloadStarts knows of that click ({ id, error }).
+export function isDownloading(download, start) {
+  if (download && download.state === 'downloading') return true;
+  if (!start || start.error) return false;
+  return !(start.id && download && download.id >= start.id);
+}
+
+// The button: "Downloading…" until the download ends, then what downloadChoice
+// says, with why the last attempt failed if it did.
+export function buttonState({ releases, current, isoforms, download, start }) {
+  if (isDownloading(download, start)) return { label: 'Downloading…', disabled: true, error: '' };
+  const choice = downloadChoice(releases, current, isoforms);
+  let error = (start && start.error) || '';
+  if (!error && download && (download.state === 'error' || download.state === 'interrupted')) {
+    error = download.message || 'The download did not finish.';
+  }
+  return { ...choice, error: choice.disabled ? '' : error };
 }

@@ -1,11 +1,14 @@
 // The bait's genome as it stands: its name and proteome id, how many of its
 // proteins are reviewed and unreviewed, UniProt's warnings, and whether the
 // shared library holds it. A genome taken from a chain's UniProt entry that
-// the library does not hold is downloaded at once, with progress; a very large
-// one asks first. onReady is called when the download has landed.
+// the library does not hold is downloaded at once, with progress, whatever its
+// size. The button is the Library's own. onReady is called when a download has
+// landed.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { count, formatBytes, splitText, releaseText } from '../utils/libraryFormat';
-import { VERY_LARGE_PROTEINS } from '../utils/releaseState';
+import { buttonState, heldReleases, isDownloading, latestDownload } from '../utils/releaseState';
+import { hasUnsettledStarts, settleStarts, startDownload, startOf, useDownloadStarts } from '../utils/downloadStarts';
+import DownloadButton from './DownloadButton';
 import shared from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 
@@ -22,63 +25,74 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
   const ready = useRef(onReady);
   ready.current = onReady;
 
-  const loadDownload = useCallback(() => api.get('/alphapulldown/library/downloads')
-    .then(res => setDownload((res.data.downloads || []).find(d => d.upid === upid && !d.isoforms) || null))
-    .catch(() => setDownload(null)), [api, upid]);
   const loadInfo = useCallback(() => api.get(`/alphapulldown/library/card/${upid}`)
     .then(res => setInfo(res.data))
     .catch(err => setError(err.response?.data?.error || err.message)), [api, upid]);
+
+  // This proteome's download. When one that was watched has landed, the library
+  // is read before the list is shown, so the button goes from "Downloading…"
+  // straight to "Up to date" and nothing is started twice.
+  const watched = useRef(0);
+  const landing = useRef(0);
+  const loadDownload = useCallback(() => api.get('/alphapulldown/library/downloads')
+    .then(res => {
+      const list = res.data.downloads || [];
+      const d = latestDownload(list, upid, false);
+      const click = startOf(upid, false);
+      const show = () => {
+        watched.current = d && d.state === 'downloading' ? d.id : 0;
+        setDownload(d);
+        settleStarts(list);
+      };
+      const landed = !!d && d.state === 'done' && (d.id === watched.current || (!!click && click.id === d.id));
+      if (!landed) return show();
+      if (landing.current === d.id) return undefined;
+      landing.current = d.id;
+      return loadInfo().then(() => {
+        show();
+        if (ready.current) ready.current();
+      });
+    })
+    .catch(() => setDownload(prev => prev || null)), [api, upid, loadInfo]);
 
   useEffect(() => {
     setInfo(null);
     setDownload(undefined);
     setError('');
     loadInfo();
-    loadDownload();
     api.get('/alphapulldown/library')
       .then(res => setLibrary({ configured: res.data.configured, problem: res.data.problem }))
       .catch(err => setError(err.response?.data?.error || err.message));
-  }, [api, upid, loadInfo, loadDownload]);
+  }, [api, upid, loadInfo]);
+  const clicks = useDownloadStarts();
+  useEffect(() => { loadDownload(); }, [loadDownload, clicks]);
 
-  const running = !!download && download.state === 'downloading';
+  const click = startOf(upid, false);
+  const running = isDownloading(download, click);
+  const watching = running || hasUnsettledStarts();
   useEffect(() => {
-    if (!running) return undefined;
+    if (!watching) return undefined;
     const timer = setInterval(loadDownload, POLL_MS);
     return () => clearInterval(timer);
-  }, [running, loadDownload]);
-
-  // A download seen running that has now finished: the library has the proteome.
-  const wasRunning = useRef(false);
-  const state = download ? download.state : '';
-  useEffect(() => {
-    if (running) {
-      wasRunning.current = true;
-    } else if (wasRunning.current) {
-      wasRunning.current = false;
-      if (state === 'done') loadInfo().then(() => ready.current && ready.current());
-    }
-  }, [running, state, loadInfo]);
+  }, [watching, loadDownload]);
 
   const start = useCallback(() => {
-    setError('');
     started.current = upid;
-    return api.post('/alphapulldown/library/downloads', { upid, isoforms: false })
-      .then(res => { wasRunning.current = true; setDownload(res.data); return loadDownload(); })
-      .catch(err => setError(err.response?.data?.error || err.message));
-  }, [api, upid, loadDownload]);
+    startDownload(api, upid, false);
+  }, [api, upid]);
 
   const loaded = !!info && info.card.upid === upid && !!library && download !== undefined;
   const held = loaded && info.held.length > 0 ? info.held : null;
-  const large = loaded && (info.card.proteinCount || 0) >= VERY_LARGE_PROTEINS;
-  const failed = !!download && (download.state === 'error' || download.state === 'interrupted');
+  const failed = !!(click && click.error) || (!!download && (download.state === 'error' || download.state === 'interrupted'));
   // Started by itself only for a genome the app took, once, never again after a failure.
-  const startNow = loaded && auto && !readOnly && library.configured && !held && !running && !failed && !large && started.current !== upid;
+  const startNow = loaded && auto && !readOnly && library.configured && !held && !running && !failed && started.current !== upid;
   useEffect(() => {
     if (startNow) start();
   }, [startNow, start]);
 
   if (!loaded) return error ? <p className={shared.errorText}>{error}</p> : <p className={shared.hint}>Reading the proteome...</p>;
   const c = info.card;
+  const choice = buttonState({ releases: heldReleases(info.held, upid), current: info.currentRelease, isoforms: false, download, start: click });
   const split = splitText(c.reviewedCount, c.unreviewedCount);
 
   return (
@@ -94,29 +108,28 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
       )}
       {held && <p className={shared.hint}>{`In the shared library: release ${held.map(h => releaseText(h.release)).join(', ')}.`}</p>}
       {!held && !library.configured && <p className={shared.errorText}>{`${library.problem} The proteome cannot be downloaded until then.`}</p>}
-      {!held && running && (
+      {running && (
         <div>
           <progress
             className={own.progress}
-            value={download.expectedEntries ? download.entries : 0}
-            max={download.expectedEntries || 1}
+            value={download && download.expectedEntries ? download.entries : 0}
+            max={(download && download.expectedEntries) || 1}
             aria-label={`Download of ${upid}`}
           />
           <div className={shared.hint}>
-            {`Downloading into the shared library${download.expectedEntries ? `: ${count(download.entries)} of ${count(download.expectedEntries)} entries` : ''}. It goes on if you leave this page.`}
+            {`Downloading into the shared library${download && download.expectedEntries ? `: ${count(download.entries)} of ${count(download.expectedEntries)} entries` : ''}. It goes on if you leave this page.`}
           </div>
         </div>
       )}
       {!held && !running && library.configured && (
-        <div>
-          {failed && <p className={shared.errorText}>{`The download did not finish${download.message ? `: ${download.message}` : '.'}`}</p>}
-          <p className={shared.hint}>
-            {large
-              ? `Not in the shared library yet. This is a very large proteome: ${count(c.proteinCount)} proteins, about ${formatBytes(info.estimatedBytes)} to download (an estimate). Download it?`
-              : `Not in the shared library yet (about ${formatBytes(info.estimatedBytes)}, an estimate). It takes all entries, reviewed and unreviewed, canonical sequences only.`}
-          </p>
-          {!readOnly && !startNow && <button type="button" className={shared.btnBlue} onClick={start}>{failed ? 'Start again' : 'Download it'}</button>}
-        </div>
+        <p className={shared.hint}>{`Not in the shared library yet (about ${formatBytes(info.estimatedBytes)}, an estimate). It takes all entries, reviewed and unreviewed, canonical sequences only.`}</p>
+      )}
+      {!readOnly && library.configured && (
+        <DownloadButton
+          choice={{ ...choice, disabled: choice.disabled || startNow }}
+          onClick={start}
+          forAnyProject={node => node}
+        />
       )}
       {error && <p className={shared.errorText}>{error}</p>}
     </div>
