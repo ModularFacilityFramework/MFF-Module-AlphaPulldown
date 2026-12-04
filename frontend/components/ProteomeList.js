@@ -5,6 +5,7 @@ import React from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
 import { formatBytes, percentText, splitText } from '../utils/libraryFormat';
 import DownloadButton from './DownloadButton';
+import { reviewedOrder } from '../utils/proteomeRows';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 import { HelpTip } from '../utils/help';
@@ -22,14 +23,15 @@ function opensCard(event) {
   return !String(window.getSelection ? window.getSelection() : '');
 }
 
-// `statusFor(upid)` is what the library has of it, `buttonFor(upid)` the
-// download button's state.
-function ProteomeList({ rows, runsOf, canCompute, statusFor, buttonFor, openUpid, onOpen, onDownload, forAnyProject }) {
+// `statusFor(upid)` is what the library has of it, `sizeFor(row)` the size shown
+// and sorted by ({ bytes, estimate }), `buttonFor(upid)` the download button's
+// state; a button that would only repeat the status is left out.
+function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor, openUpid, onOpen, onDownload, forAnyProject }) {
   const table = useSortedRows(rows, {
     organism: p => `${nameOf(p)} ${p.strain || ''}`,
     upid: p => p.upid,
-    reviewed: { value: p => p.reviewedCount, type: 'number' },
-    size: { value: p => p.estimatedBytes || null, type: 'number' },
+    reviewed: { value: reviewedOrder, type: 'number' },
+    size: { value: p => sizeFor(p).bytes, type: 'number' },
     status: p => statusFor(p.upid).text
   }, { rememberAs: 'alphapulldown.library.list', defaultSort: { column: 'organism', direction: 'asc' } });
   const open = upid => event => { if (opensCard(event)) onOpen(upid); };
@@ -49,6 +51,8 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, buttonFor, openUpid
         <tbody>
           {table.rows.map(p => {
             const status = statusFor(p.upid);
+            const size = sizeFor(p);
+            const choice = buttonFor(p.upid);
             const noted = p.error || (p.warnings && p.warnings.length > 0);
             const rowClass = `${own.proteomeRow}${openUpid === p.upid ? ` ${own.openRow}` : ''}`;
             return (
@@ -66,14 +70,14 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, buttonFor, openUpid
                     {p.advice && p.advice.use && <div className={styles.muted} title={p.advice.text}>{`suggested set: ${p.advice.use === 'either' ? 'either' : p.advice.use}`}</div>}
                   </td>
                   <td className={styles.numeric}>
-                    {p.estimatedBytes ? <>{formatBytes(p.estimatedBytes)} <span className={own.estimate}>estimate</span></> : ''}
+                    {size.bytes ? <>{formatBytes(size.bytes)} <span className={own.estimate}>{size.estimate ? 'estimate' : 'on disk'}</span></> : ''}
                   </td>
                   <td>
                     <span className={`${styles.chip} ${styles[TONES[status.tone]] || ''}`}>{status.text}</span>
                     {runsOf && runsOf(p.upid).slice(0, 1).map(run => <div key={run.id} className={styles.muted} data-progress>{progressText(run)}</div>)}
                   </td>
                   <td onClick={e => e.stopPropagation()}>
-                    <DownloadButton choice={buttonFor(p.upid)} onClick={() => onDownload(p.upid)} forAnyProject={forAnyProject} />
+                    {choice.label !== status.text && <DownloadButton choice={choice} onClick={() => onDownload(p.upid)} forAnyProject={forAnyProject} />}
                     {canCompute && canCompute(p.upid) && (
                       <>
                         {' '}

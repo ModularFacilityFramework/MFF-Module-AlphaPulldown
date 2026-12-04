@@ -8,7 +8,7 @@
 // .env, not here. Only ever touches core through the coreApi prop.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePageState } from '../utils/pageState';
-import { buttonState, heldReleases, isDownloading, latestDownload, libraryStatus } from '../utils/releaseState';
+import { buttonState, heldReleases, isDownloading, latestDownload, libraryStatus, sizeOnDisk } from '../utils/releaseState';
 import { proteomeRows } from '../utils/proteomeRows';
 import { hasUnsettledStarts, settleStarts, startDownload, startedIds, startOf, useDownloadStarts } from '../utils/downloadStarts';
 import ProteinSetHelp from './ProteinSetHelp';
@@ -150,6 +150,12 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
     });
   }
 
+  // The real size of a downloaded proteome; UniProt gives none, so otherwise an estimate.
+  function sizeFor(row) {
+    const disk = sizeOnDisk(library.proteomes, row.upid, isoforms);
+    return disk ? { bytes: disk, estimate: false } : { bytes: row.estimatedBytes || null, estimate: true };
+  }
+
   function show(upid) {
     setRemoveError('');
     setOpen(upid);
@@ -184,7 +190,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
       <p className={styles.hint}>
         {'One copy of each UniProt proteome, shared by everyone, with the features built from it. '}
         {'A new UniProt release is added next to the old one, never over it. '}
-        {'Everything shown about a proteome is what UniProt says; "estimate" marks sizes that UniProt does not give.'}
+        {'What is shown about a proteome is what UniProt says. A size is what a downloaded proteome takes on disk; otherwise it is marked "estimate".'}
       </p>
       {error && <p className={styles.errorText}>{error}</p>}
 
@@ -212,7 +218,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
       </p>
       {!suggested && <p className={styles.hint}>Asking UniProt for the suggested proteomes...</p>}
       {rows.length > 0 ? (
-        <ProteomeList rows={rows} runsOf={runsOf} canCompute={upid => !!runs && heldReleases(library.proteomes, upid).length > 0} statusFor={statusFor} buttonFor={buttonFor} openUpid={open} onOpen={show} onDownload={download} forAnyProject={forAnyProject} />
+        <ProteomeList rows={rows} runsOf={runsOf} canCompute={upid => !!runs && heldReleases(library.proteomes, upid).length > 0} statusFor={statusFor} sizeFor={sizeFor} buttonFor={buttonFor} openUpid={open} onOpen={show} onDownload={download} forAnyProject={forAnyProject} />
       ) : (
         query.trim() && (
           <p className={styles.empty}>{searched ? 'No proteomes found.' : 'None of the listed proteomes matches. Press Search UniProt to look further.'}</p>

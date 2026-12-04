@@ -8,10 +8,10 @@ const path = require('path');
 function releaseState() {
   const source = fs.readFileSync(path.join(__dirname, '../../frontend/utils/releaseState.js'), 'utf8').replace(/^export /gm, '');
   // eslint-disable-next-line no-new-func
-  return new Function(`${source}\nreturn { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState, libraryStatus };`)();
+  return new Function(`${source}\nreturn { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState, libraryStatus, sizeOnDisk };`)();
 }
 
-const { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState, libraryStatus } = releaseState();
+const { downloadChoice, heldReleases, latestDownload, isDownloading, buttonState, libraryStatus, sizeOnDisk } = releaseState();
 
 test('nothing held: Download', () => {
   assert.deepStrictEqual(downloadChoice([], '2026_04', false), { label: 'Download', disabled: false });
@@ -86,3 +86,13 @@ test('the status column says what the library has of a proteome', () => {
   assert.strictEqual(of({ isoforms: true }), 'Downloaded without isoforms (2026_04)');
   assert.strictEqual(of({ upid: 'UP000000757' }), 'Reviewed entries only (2025_01)');
 });
+
+test('the size on disk is that of the release the status speaks of', () => {
+  const held = (release, bytesOnDisk, subset = 'all') => ({ upid: 'UP000000625', release, bytesOnDisk, files: [{ subset }] });
+  assert.strictEqual(sizeOnDisk([], 'UP000000625', false), null);
+  assert.strictEqual(sizeOnDisk([held('2026_04', 200), held('2026_02', 100), held('2026_05i', 900)], 'UP000000625', false), 200);
+  assert.strictEqual(sizeOnDisk([held('2026_04', 200), held('2026_04i', 900)], 'UP000000625', true), 900);
+  assert.strictEqual(sizeOnDisk([held('2026_04', 50, 'reviewed')], 'UP000000625', false), 50);
+  assert.strictEqual(sizeOnDisk([held('2026_04', 0)], 'UP000000625', false), null);
+});
+

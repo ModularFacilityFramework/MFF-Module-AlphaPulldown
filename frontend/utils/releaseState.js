@@ -47,6 +47,17 @@ export function libraryStatus({ proteomes, upid, current, isoforms, downloading 
   return { text: `New release available (have ${have})`, tone: 'warn' };
 }
 
+// The bytes on disk of the release the status speaks of; null when nothing of
+// the proteome is held.
+export function sizeOnDisk(proteomes, upid, isoforms) {
+  const mine = (proteomes || []).filter(p => p.upid === upid);
+  const full = mine.filter(p => p.files.some(f => f.subset === 'all'));
+  const same = full.filter(p => p.release.endsWith('i') === !!isoforms);
+  const from = same.length ? same : full.length ? full : mine;
+  const newest = [...from].sort((a, b) => a.release.localeCompare(b.release)).pop();
+  return (newest && newest.bytesOnDisk) || null;
+}
+
 // The download that speaks for one proteome and variant: the running one,
 // otherwise the newest.
 export function latestDownload(downloads, upid, isoforms) {
