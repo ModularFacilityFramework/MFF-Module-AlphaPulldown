@@ -9,7 +9,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { formatDate } from '../utils/dates';
-import { formatBytes, count, releaseText } from '../utils/libraryFormat';
+import { formatBytes, count, splitText, releaseText } from '../utils/libraryFormat';
+import ProteinSetHelp from './ProteinSetHelp';
 import ProteomeList from './ProteomeList';
 import ProteomeCard from './ProteomeCard';
 import DownloadsPanel from './DownloadsPanel';
@@ -40,7 +41,7 @@ function LibraryTab({ coreApi, selection }) {
     .then(res => setLibrary(res.data))
     .catch(err => setError(err.response?.data?.error || err.message)), [api]);
   const loadDownloads = useCallback(() => api.get('/alphapulldown/library/downloads')
-    .then(res => setDownloads(res.data.downloads))
+    .then(res => setDownloads(res.data.downloads || []))
     .catch(() => {}), [api]);
   const loadSuggested = useCallback(() => api.get('/alphapulldown/library/suggested')
     .then(res => setSuggested(res.data.results))
@@ -107,6 +108,7 @@ function LibraryTab({ coreApi, selection }) {
     upid: p => p.upid,
     release: { value: p => p.release, type: 'text' },
     sequences: { value: p => (p.files[0] ? p.files[0].entries : 0), type: 'number' },
+    reviewed: { value: p => p.reviewedCount, type: 'number' },
     size: { value: p => p.bytesOnDisk, type: 'number' },
     added: { value: p => p.downloadedAt, type: 'date' },
     featureSets: { value: p => p.featureSets.length, type: 'number' },
@@ -137,7 +139,7 @@ function LibraryTab({ coreApi, selection }) {
           {' Until it is set the library cannot hold or read any proteome; you can still search UniProt and read ID cards.'}
         </p>
       )}
-      {!library.geneticDb.configured && (
+      {library.geneticDb && !library.geneticDb.configured && (
         <p className={styles.warningBanner}>{`${library.geneticDb.problem} Features cannot be built until it is set.`}</p>
       )}
       <p className={styles.hint}>
@@ -147,7 +149,7 @@ function LibraryTab({ coreApi, selection }) {
       </p>
       {error && <p className={styles.errorText}>{error}</p>}
 
-      <DownloadsPanel downloads={downloads} onRestart={restart} forAnyProject={forAnyProject} />
+      <DownloadsPanel downloads={downloads} held={library.proteomes} onRestart={restart} forAnyProject={forAnyProject} />
 
       <h4 className={styles.sectionTitle}>Find a proteome in UniProt</h4>
       <form className={styles.controls} onSubmit={find}>
@@ -162,6 +164,8 @@ function LibraryTab({ coreApi, selection }) {
         <button type="submit" className={styles.btnBlue} disabled={finding || !query.trim()}>{finding ? 'Searching...' : 'Search'}</button>
         {found && <button type="button" className={styles.btnGray} onClick={() => setFound(null)}>Back to the suggested list</button>}
       </form>
+
+      <ProteinSetHelp />
 
       {found ? (
         <>
@@ -193,7 +197,8 @@ function LibraryTab({ coreApi, selection }) {
                 <SortHeader table={heldTable} column="organism">Organism</SortHeader>
                 <SortHeader table={heldTable} column="upid">Proteome</SortHeader>
                 <SortHeader table={heldTable} column="release">UniProt release</SortHeader>
-                <SortHeader table={heldTable} column="sequences" className={styles.numeric}>Sequences</SortHeader>
+                <SortHeader table={heldTable} column="sequences" className={styles.numeric}>Proteins</SortHeader>
+                <SortHeader table={heldTable} column="reviewed">Reviewed, unreviewed</SortHeader>
                 <SortHeader table={heldTable} column="size" className={styles.numeric}>On disk</SortHeader>
                 <SortHeader table={heldTable} column="added">Added</SortHeader>
                 <SortHeader table={heldTable} column="featureSets" className={styles.numeric}>Feature sets</SortHeader>
@@ -207,7 +212,11 @@ function LibraryTab({ coreApi, selection }) {
                   <td>{p.organism}{p.strain ? <div className={styles.muted}>{`strain ${p.strain}`}</div> : null}</td>
                   <td className={styles.mono}>{p.upid}</td>
                   <td>{`${releaseText(p.release)}${p.releaseDate ? ` (${formatDate(p.releaseDate)})` : ''}`}</td>
-                  <td className={styles.numeric}>{p.files.map(f => `${f.subset === 'reviewed' ? 'reviewed' : 'all'} ${count(f.entries)}`).join(', ')}</td>
+                  <td className={styles.numeric}>{count(Math.max(0, ...p.files.map(f => f.entries)))}</td>
+                  <td>
+                    {splitText(p.reviewedCount, p.unreviewedCount) || 'not recorded'}
+                    <div className={styles.muted}>{`${p.files.some(f => f.subset === 'all') ? (p.files.some(f => f.subset === 'reviewed') ? 'sets: all, reviewed' : 'set: all') : 'set: reviewed only'}${p.isoforms ? ', with isoforms' : ', canonical'}`}</div>
+                  </td>
                   <td className={styles.numeric}>{formatBytes(p.bytesOnDisk)}</td>
                   <td>{formatDate(p.downloadedAt)}</td>
                   <td className={styles.numeric}>{p.featureSets.length}</td>

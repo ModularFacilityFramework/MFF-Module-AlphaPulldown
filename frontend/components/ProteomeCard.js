@@ -3,7 +3,8 @@
 // Opened from the suggested list, a search result or the library table.
 import React, { useEffect, useState } from 'react';
 import { formatDate, formatDateTime } from '../utils/dates';
-import { formatBytes, count, percentText, releaseText, safeUrl } from '../utils/libraryFormat';
+import { formatBytes, count, percentText, splitText, releaseText, safeUrl } from '../utils/libraryFormat';
+import ProteinSetHelp from './ProteinSetHelp';
 import FeatureSets from './FeatureSets';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
@@ -33,6 +34,7 @@ function Bars({ items, total }) {
           <span>{i.label}</span>
           <div className={own.barTrack}><div className={own.barFill} style={{ width: `${Math.min(100, (100 * i.count) / max)}%` }} /></div>
           <span>{`${count(i.count)}${total ? ` (${percentText(i.count, total)})` : ''}`}</span>
+          {i.reviewed !== undefined && <span className={own.barSplit}>{`${count(i.reviewed)} curated, ${count(i.count - i.reviewed)} automatic`}</span>}
         </div>
       ))}
     </div>
@@ -45,6 +47,16 @@ function existenceItems(map) {
 
 function scoreItems(map) {
   return [5, 4, 3, 2, 1].map(score => ({ label: `Annotation score ${score}`, count: (map && map[score]) || 0 }));
+}
+
+// How many proteins UniProt names "Uncharacterized ...": counted from the
+// downloaded entries when there are any, else asked of UniProt.
+function uncharacterizedText(stats, facets, total) {
+  const held = stats && stats.uncharacterized;
+  const n = held ? held.count : facets && facets.uncharacterized;
+  if (n === null || n === undefined) return '';
+  const split = held ? `: ${splitText(held.reviewed, held.count - held.reviewed)}` : '';
+  return `${count(n)}${total ? ` (${percentText(n, total)})` : ''}${split}`;
 }
 
 function Warnings({ warnings }) {
@@ -75,6 +87,8 @@ function LocalState({ h, canRemove, onRemove, removing }) {
       <h4 className={styles.sectionTitle}>{`In the library: release ${releaseText(h.release)}${h.releaseDate ? `, ${formatDate(h.releaseDate)}` : ''}`}</h4>
       <Grid rows={[
         ['Folder', <span key="p" className={styles.mono}>{h.path}</span>],
+        ['Proteins held', splitText(h.reviewedCount, h.unreviewedCount) || 'reviewed and unreviewed numbers not recorded'],
+        ['Sequences', h.isoforms ? 'canonical and isoforms' : 'canonical only'],
         ['Size on disk', formatBytes(h.bytesOnDisk)],
         ['Downloaded', formatDateTime(h.downloadedAt)],
         ['Source', h.source],
@@ -84,12 +98,13 @@ function LocalState({ h, canRemove, onRemove, removing }) {
       />
       <div className={styles.tableWrapper}>
         <table className={styles.table}>
-          <thead><tr><th>File</th><th className={styles.numeric}>Entries</th><th className={styles.numeric}>Size</th><th>SHA-256</th></tr></thead>
+          <thead><tr><th>File</th><th className={styles.numeric}>Entries</th><th>Reviewed, unreviewed</th><th className={styles.numeric}>Size</th><th>SHA-256</th></tr></thead>
           <tbody>
             {h.files.map(f => (
               <tr key={f.id}>
                 <td>{f.subset === 'reviewed' ? 'Reviewed (Swiss-Prot) only' : 'All entries'}</td>
                 <td className={styles.numeric}>{count(f.entries)}</td>
+                <td>{f.subset === 'reviewed' ? splitText(f.entries, 0) : splitText(h.reviewedCount, h.unreviewedCount)}</td>
                 <td className={styles.numeric}>{formatBytes(f.bytes)}</td>
                 <td className={styles.mono}>{f.sha256}</td>
               </tr>
@@ -109,19 +124,24 @@ function LocalState({ h, canRemove, onRemove, removing }) {
       {h.stats && (
         <>
           <h4 className={styles.sectionTitle}>What the entries say (counted from UniProt when it was downloaded)</h4>
+          <p className={styles.hint}>
+            {h.stats.reviewedEntries === undefined
+              ? 'How much of each count is curated or automatic was not recorded for this download.'
+              : `Counted over ${count(h.stats.entries)} entries: ${splitText(h.stats.reviewedEntries, h.stats.entries - h.stats.reviewedEntries)}. "Curated" is the part from reviewed entries, "automatic" the part from unreviewed ones (a reviewed entry can still carry some automatic GO terms).`}
+          </p>
           <div className={own.columns}>
             <div>
               <strong>Subcellular location</strong>
-              <Bars items={h.stats.locationGroups.map(g => ({ label: g.group, count: g.count }))} total={h.stats.entries} />
+              <Bars items={h.stats.locationGroups.map(g => ({ label: g.group, count: g.count, reviewed: g.reviewed }))} total={h.stats.entries} />
             </div>
             <div>
               <strong>Top keywords</strong>
-              <Bars items={h.stats.topKeywords.slice(0, 12).map(k => ({ label: k.keyword, count: k.count }))} total={h.stats.entries} />
+              <Bars items={h.stats.topKeywords.slice(0, 12).map(k => ({ label: k.keyword, count: k.count, reviewed: k.reviewed }))} total={h.stats.entries} />
             </div>
             {[['process', 'GO biological process'], ['function', 'GO molecular function'], ['component', 'GO cellular component']].map(([aspect, title]) => (
               <div key={aspect}>
                 <strong>{title}</strong>
-                <Bars items={(h.stats.go[aspect] || []).slice(0, 8).map(t => ({ label: t.term, count: t.count }))} total={h.stats.entries} />
+                <Bars items={(h.stats.go[aspect] || []).slice(0, 8).map(t => ({ label: t.term, count: t.count, reviewed: t.reviewed }))} total={h.stats.entries} />
               </div>
             ))}
           </div>
@@ -164,6 +184,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, onDownload, 
       <h4 className={styles.sectionTitle}>{`${c.organism} - ${c.upid}`}</h4>
       {data.offline && <p className={styles.warningBanner}>{data.offline}</p>}
       <Warnings warnings={data.warnings} />
+      <ProteinSetHelp proteome={c} advice={data.advice} />
       <div className={own.columns}>
         <div>
           <strong>Organism</strong>
@@ -205,8 +226,9 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, onDownload, 
           <strong>Proteins</strong>
           <Grid rows={[
             ['Proteins', count(c.proteinCount)],
-            ['Reviewed (Swiss-Prot)', c.reviewedCount === null ? '' : `${count(c.reviewedCount)} (${percentText(c.reviewedCount, c.proteinCount)})`],
-            ['Unreviewed (TrEMBL)', count(c.unreviewedCount)],
+            ['Reviewed (Swiss-Prot)', c.reviewedCount === null || c.reviewedCount === undefined ? '' : `${count(c.reviewedCount)} (${percentText(c.reviewedCount, c.proteinCount)})`],
+            ['Unreviewed (TrEMBL)', c.unreviewedCount === null || c.unreviewedCount === undefined ? '' : `${count(c.unreviewedCount)} (${percentText(c.unreviewedCount, c.proteinCount)})`],
+            ['Named "Uncharacterized"', uncharacterizedText(latestStats && latestStats.stats, facets, c.proteinCount)],
             ['Isoforms (extra sequences)', count(c.isoformCount)],
             ['BUSCO', c.busco ? `${c.busco.score}% complete: ${count(c.busco.complete)} of ${count(c.busco.total)} (${count(c.busco.single)} single, ${count(c.busco.duplicated)} duplicated), ${count(c.busco.fragmented)} fragmented, ${count(c.busco.missing)} missing; lineage ${c.busco.lineage}` : 'not given'],
             ['CPD', c.cpd ? c.cpd.status : '']
@@ -223,6 +245,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, onDownload, 
         </div>
         <div>
           <strong>Annotation score</strong>
+          <p className={styles.hint}>UniProt&apos;s 1 (little is annotated) to 5 (much is) score of each entry; it is not a measure of correctness.</p>
           {scores && Object.keys(scores).length > 0
             ? <Bars items={scoreItems(scores)} total={c.proteinCount} />
             : <p className={styles.hint}>UniProt holds no entries to count for this proteome.</p>}
@@ -231,6 +254,11 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, onDownload, 
       {!latestStats && <p className={styles.hint}>Location, keyword and GO counts are made when the proteome is downloaded.</p>}
 
       <h4 className={styles.sectionTitle}>Take it into the library</h4>
+      <p className={styles.hint}>
+        {'The download keeps all entries and, when there are any, the reviewed ones as a separate file, so you do not have to choose between them now. '}
+        {c.reviewedCount === null || c.reviewedCount === undefined ? '' : `This one: ${splitText(c.reviewedCount, c.unreviewedCount)}. `}
+        {data.advice && data.advice.text}
+      </p>
       <p className={styles.hint}>
         {`The download is about ${formatBytes(data.estimatedBytes)} (an estimate: UniProt does not give the size). `}
         {data.emblFeatures ? 'EMBL has precomputed AlphaPulldown features for this proteome; they are AlphaFold 2 features, not the AlphaFold 3 input built here.' : ''}

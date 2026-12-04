@@ -16,6 +16,7 @@
 const { parseFasta, validateSequence, sanitizeName, uniqueNames } = require('./fastaTools');
 const { compareSequences, findBestMatches } = require('./sequenceMatch');
 const { formatDate } = require('./dates');
+const { splitText } = require('./proteinSets');
 
 const MAX_CHAINS = 20;
 const MAX_COPIES = 24;
@@ -150,6 +151,7 @@ function checkChain(chain, genome, libraryEntries) {
       entry: entry.entry,
       gene: entry.gene,
       description: entry.description,
+      reviewed: !!entry.reviewed,
       status: c.status,
       identity: c.identity,
       coverage: c.coverage,
@@ -215,13 +217,57 @@ function plural(n, word) {
   return `${n} ${word.endsWith('y') ? `${word.slice(0, -1)}ies` : `${word}s`}`;
 }
 
+const statusWords = reviewed => (reviewed ? 'reviewed, Swiss-Prot' : 'unreviewed, TrEMBL');
+
+// The bait's chains as a set: how many are reviewed and unreviewed UniProt
+// entries, and how many are the user's own sequences (which are neither).
+function chainSplit(chains) {
+  const entries = chains.filter(c => c.origin === 'uniprot' && c.uniprot);
+  const reviewed = entries.filter(c => c.uniprot.reviewed === true).length;
+  const unreviewed = entries.filter(c => c.uniprot.reviewed === false).length;
+  const own = chains.filter(c => c.origin !== 'uniprot').length;
+  const parts = [`${reviewed} reviewed, ${unreviewed} unreviewed UniProt ${reviewed + unreviewed === 1 ? 'entry' : 'entries'}`];
+  if (own > 0) parts.push(`${own} sequence${own === 1 ? '' : 's'} supplied by the user`);
+  return parts.join('; ');
+}
+
+// What the chosen proteome held, and which copy of it (release, all or
+// reviewed entries, with or without isoforms) own sequences were searched in.
+function genomeSetSentences(target) {
+  const g = target.genome;
+  const out = [];
+  const split = splitText(g.reviewedCount, g.unreviewedCount);
+  if (split) {
+    out.push(`When it was chosen UniProt had ${(g.reviewedCount + g.unreviewedCount).toLocaleString('en-GB')} proteins for it: ${split}.`);
+  }
+  if (g.uniparcOnly) out.push('UniProt keeps no protein entries for this proteome, only unannotated sequences (UniParc).');
+  const used = new Map();
+  for (const chain of target.chains) {
+    const p = chain.origin !== 'uniprot' && chain.validation && chain.validation.proteome;
+    if (!p) continue;
+    const key = `${p.release}:${p.subset}:${p.sha256}`;
+    if (!used.has(key)) used.set(key, { p, labels: [] });
+    used.get(key).labels.push(chain.label);
+  }
+  for (const { p, labels } of used.values()) {
+    const release = String(p.release).replace(/i$/, '');
+    const date = p.releaseDate && formatDate(p.releaseDate) ? ` (${formatDate(p.releaseDate)})` : '';
+    const content = p.subset === 'reviewed' ? 'reviewed entries only' : 'all entries, reviewed and unreviewed';
+    const iso = p.isoforms || String(p.release).endsWith('i') ? 'canonical sequences and isoforms' : 'canonical sequences only';
+    const counts = splitText(p.reviewed, p.unreviewed);
+    out.push(`${labels.length === 1 ? 'Chain' : 'Chains'} ${labels.join(', ')} ${labels.length === 1 ? 'was' : 'were'} searched for in the library copy of this proteome, `
+      + `UniProt release ${release}${date}: ${content}, ${iso}${counts ? ` (${counts})` : ''}.`);
+  }
+  return out;
+}
+
 // The methods paragraph for the bait, from what was recorded. A fact that
 // was not recorded is left out rather than guessed.
 function methodsText(target) {
   if (!target || target.chains.length === 0) return '';
   const sentences = [];
   const total = target.chains.reduce((n, c) => n + c.copies, 0);
-  sentences.push(`The bait was defined as ${plural(target.chains.length, 'chain')}${total !== target.chains.length ? ` (${plural(total, 'copy')} in the complex)` : ''}.`);
+  sentences.push(`The bait was defined as ${plural(target.chains.length, 'chain')}${total !== target.chains.length ? ` (${plural(total, 'copy')} in the complex)` : ''}: ${chainSplit(target.chains)}.`);
 
   for (const chain of target.chains) {
     const copies = chain.copies > 1 ? `, present in ${chain.copies} copies` : '';
@@ -229,9 +275,12 @@ function methodsText(target) {
       const u = chain.uniprot;
       const release = u.release ? ` (UniProt release ${u.release}${u.releaseDate ? `, ${formatDate(u.releaseDate)}` : ''})` : '';
       const edit = chain.edited ? `, with the sequence edited: ${chain.editSummary}` : ', with the UniProt sequence used unchanged';
-      sentences.push(`Chain ${chain.label} (${chain.length} residues${copies}) is UniProt entry ${chain.accession}${u.organism ? ` from ${u.organism}` : ''}${release}${edit}.`);
+      const checkedStatus = typeof u.reviewed === 'boolean' ? ` (${statusWords(u.reviewed)})` : '';
+      sentences.push(`Chain ${chain.label} (${chain.length} residues${copies}) is UniProt entry ${chain.accession}${checkedStatus}${u.organism ? ` from ${u.organism}` : ''}${release}${edit}.`);
     } else {
-      sentences.push(`Chain ${chain.label} (${chain.length} residues${copies}) is a sequence supplied by the user.`);
+      const match = chain.validation && chain.validation.match;
+      const closest = match && typeof match.reviewed === 'boolean' ? `, closest to UniProt entry ${match.accession} (${statusWords(match.reviewed)})` : '';
+      sentences.push(`Chain ${chain.label} (${chain.length} residues${copies}) is a sequence supplied by the user${closest}.`);
     }
   }
 
@@ -240,6 +289,7 @@ function methodsText(target) {
     const assembly = g.genomeAssembly && g.genomeAssembly.id ? `, genome assembly ${g.genomeAssembly.id}` : '';
     const type = g.proteomeType ? `, ${g.proteomeType.toLowerCase()}` : '';
     sentences.push(`The source genome was chosen by the user as the UniProt proteome ${g.upid} (${g.organism}, taxon ${g.taxId}${type}${assembly}).`);
+    sentences.push(...genomeSetSentences(target));
     const checked = target.chains.filter(c => c.validation && c.validation.status === 'matched');
     const notMatched = target.chains.filter(c => !c.validation || c.validation.status !== 'matched');
     if (checked.length > 0) sentences.push(`${plural(checked.length, 'chain')} (${checked.map(c => c.label).join(', ')}) ${checked.length === 1 ? 'was' : 'were'} confirmed to come from this genome.`);

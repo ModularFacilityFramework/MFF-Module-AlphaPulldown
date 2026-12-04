@@ -21,6 +21,7 @@ const paths = require('./libraryPaths');
 const dates = require('./dates');
 const stats = require('./proteomeStats');
 const { estimateDownloadBytes } = require('./proteomeWarnings');
+const { splitText, splitOfRelease } = require('./proteinSets');
 const manifest = require('../../module.manifest.json');
 
 const SOURCE = 'UniProt REST API (rest.uniprot.org): proteomes/{UPID}, uniprotkb/stream (fasta, tsv)';
@@ -58,8 +59,14 @@ function citationText({ card, release, releaseDateIso, downloadedAt, files }) {
   const when = dates.formatDate(downloadedAt) || '';
   const released = dates.formatDate(releaseDateIso) || releaseDateIso || '';
   const sums = Object.entries(files).map(([subset, f]) => `${f.name} SHA-256 ${f.sha256}`).join('; ');
+  // a download with no reviewed file has none (its counts were checked)
+  const { reviewed, unreviewed } = splitOfRelease(Object.entries(files).map(([subset, f]) => ({ subset, entries: f.entries })), { uniprot: { expectedReviewed: 0 } });
+  const held = files.all
+    ? `It holds ${files.all.entries.toLocaleString('en-GB')} proteins (${splitText(reviewed, unreviewed)}), `
+      + `${String(release).endsWith('i') ? 'canonical sequences and isoforms' : 'canonical sequences only'}. `
+    : '';
   return `The proteome of ${card.organism} (UniProt proteome ${card.upid}, ${card.proteomeType || 'proteome'}) was taken from UniProt release ${String(release).replace(/i$/, '')}`
-    + `${released ? ` (${released})` : ''} and downloaded on ${when} from rest.uniprot.org (${sums}). ${CITATION}`;
+    + `${released ? ` (${released})` : ''} and downloaded on ${when} from rest.uniprot.org (${sums}). ${held}${CITATION}`;
 }
 
 // Writes the reviewed (Swiss-Prot, ">sp|") records of a FASTA file to another
@@ -131,6 +138,7 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
     const releaseLabel = isoforms ? `${all.release}i` : all.release;
     s.release = releaseLabel;
     s.expectedEntries = all.total;
+    s.expectedReviewed = reviewed.total;
     s.estimatedBytes = estimateDownloadBytes(all.total);
 
     const folder = (await store.findProteomeFolder(libraryDir, upid)) || paths.proteomeFolderName({ organism: card.organism, strain: card.strain, upid });

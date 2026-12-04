@@ -19,6 +19,7 @@ function CandidatesTab({ target, onNavigate }) {
     <div className={shared.panel}>
       <h3 className={shared.panelTitle}>{`Candidates for ${target.name}`}</h3>
       <p className={shared.hint}>{`The bait is confirmed${target.genome ? ` (genome ${target.genome})` : ''}. Picking the candidates from its genome comes next.`}</p>
+      {target.genome && target.genomeSplit && <p className={shared.hint}>{`Starting proteome: ${target.genomeSplit}.`}</p>}
     </div>
   );
 }

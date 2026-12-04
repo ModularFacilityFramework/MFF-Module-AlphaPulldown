@@ -1,6 +1,9 @@
 // What a proteome's entries say about themselves, counted from UniProt's
 // table download (accession, existence level, annotation score, keywords, GO
 // terms) while the proteome is downloaded: the ID card shows these counts.
+// Every count says how much of it comes from reviewed entries (Swiss-Prot,
+// checked by a curator); the rest is UniProt's automatic annotation of
+// unreviewed entries (TrEMBL).
 // Pure functions fed one line at a time, so a large proteome is never held in
 // memory and the counting is unit-tested.
 
@@ -36,17 +39,23 @@ const GO_COLUMNS = {
   'Gene Ontology (molecular function)': 'function'
 };
 
-function bump(map, key) {
-  map.set(key, (map.get(key) || 0) + 1);
+function bump(map, key, reviewed) {
+  const held = map.get(key) || { count: 0, reviewed: 0 };
+  held.count += 1;
+  if (reviewed) held.reviewed += 1;
+  map.set(key, held);
 }
 
 function topOf(map, n) {
-  return [...map.entries()].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, n);
+  return [...map.entries()].sort((a, b) => b[1].count - a[1].count || String(a[0]).localeCompare(String(b[0]))).slice(0, n);
 }
 
 function createAccumulator() {
   let columns = null;
   let entries = 0;
+  let reviewedEntries = 0;
+  // proteins UniProt names "Uncharacterized ..."
+  const uncharacterized = { count: 0, reviewed: 0 };
   const existence = {};
   const scores = {};
   const keywords = new Map();
@@ -68,6 +77,13 @@ function createAccumulator() {
     }
     entries += 1;
     const at = name => (columns[name] === undefined ? '' : cells[columns[name]] || '');
+    const reviewed = at('Reviewed') === 'reviewed';
+    if (reviewed) reviewedEntries += 1;
+    // the recommended name comes first; other names follow in brackets
+    if (/uncharacteri[sz]ed/i.test(at('Protein names').split(' (')[0])) {
+      uncharacterized.count += 1;
+      if (reviewed) uncharacterized.reviewed += 1;
+    }
     const level = EXISTENCE.find(([re]) => re.test(at('Protein existence')));
     if (level) existence[level[1]] = (existence[level[1]] || 0) + 1;
     const score = Math.floor(Number(at('Annotation')));
@@ -75,29 +91,31 @@ function createAccumulator() {
     const words = at('Keywords').split(';').map(w => w.trim()).filter(Boolean);
     const seenGroups = new Set();
     for (const w of new Set(words)) {
-      if (!SKIP_KEYWORDS.has(w)) bump(keywords, w);
+      if (!SKIP_KEYWORDS.has(w)) bump(keywords, w, reviewed);
       for (const g of keywordToGroups.get(w) || []) seenGroups.add(g);
     }
-    for (const g of seenGroups) bump(groups, g);
+    for (const g of seenGroups) bump(groups, g, reviewed);
     for (const [column, aspect] of Object.entries(GO_COLUMNS)) {
-      for (const term of new Set(at(column).split(';').map(t => t.trim()).filter(Boolean))) bump(go[aspect], term);
+      for (const term of new Set(at(column).split(';').map(t => t.trim()).filter(Boolean))) bump(go[aspect], term, reviewed);
     }
   }
 
   function result() {
     const goOut = {};
     for (const aspect of Object.keys(go)) {
-      goOut[aspect] = topOf(go[aspect], TOP_GO).map(([term, count]) => {
+      goOut[aspect] = topOf(go[aspect], TOP_GO).map(([term, held]) => {
         const m = /^(.*?)\s*\[(GO:\d+)\]$/.exec(term);
-        return { term: m ? m[1] : term, id: m ? m[2] : '', count };
+        return { term: m ? m[1] : term, id: m ? m[2] : '', ...held };
       });
     }
     return {
       entries,
+      reviewedEntries,
+      uncharacterized: { ...uncharacterized },
       existence,
       annotationScore: scores,
-      locationGroups: LOCATION_GROUPS.map(([group]) => ({ group, count: groups.get(group) || 0 })),
-      topKeywords: topOf(keywords, TOP_KEYWORDS).map(([keyword, count]) => ({ keyword, count })),
+      locationGroups: LOCATION_GROUPS.map(([group]) => ({ group, ...(groups.get(group) || { count: 0, reviewed: 0 }) })),
+      topKeywords: topOf(keywords, TOP_KEYWORDS).map(([keyword, held]) => ({ keyword, ...held })),
       go: goOut
     };
   }

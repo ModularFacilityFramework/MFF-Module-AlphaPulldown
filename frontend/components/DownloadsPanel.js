@@ -3,7 +3,7 @@
 // the beginning: UniProt's stream cannot be resumed).
 import React from 'react';
 import { formatDateTime } from '../utils/dates';
-import { formatBytes, count, releaseText } from '../utils/libraryFormat';
+import { formatBytes, count, splitText, releaseText } from '../utils/libraryFormat';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 
@@ -22,7 +22,17 @@ function stateText(d) {
   return d.phase || 'downloading';
 }
 
-function DownloadsPanel({ downloads, onRestart, forAnyProject }) {
+// Reviewed and unreviewed numbers of a download: UniProt's while it runs,
+// then those of the release in the library.
+function setOf(d, held) {
+  if (d.state === 'downloading') {
+    return d.expectedReviewed === undefined ? '' : splitText(d.expectedReviewed, d.expectedEntries - d.expectedReviewed);
+  }
+  const there = d.state === 'done' && held.find(h => h.upid === d.upid && h.release === d.release);
+  return there ? splitText(there.reviewedCount, there.unreviewedCount) : '';
+}
+
+function DownloadsPanel({ downloads, held, onRestart, forAnyProject }) {
   const running = downloads.filter(d => d.state === 'downloading');
   const finished = downloads.filter(d => d.state !== 'downloading').slice(0, SHOWN_FINISHED);
   if (downloads.length === 0) return null;
@@ -38,6 +48,7 @@ function DownloadsPanel({ downloads, onRestart, forAnyProject }) {
               <strong>{label}</strong>
               <span className={`${styles.chip} ${d.state === 'done' ? styles.chipGreen : d.state === 'downloading' ? styles.chipBlue : styles.chipAmber}`}>{stateText(d)}</span>
               {d.isoforms && <span className={styles.muted}>with isoforms</span>}
+              {setOf(d, held) && <span>{setOf(d, held)}</span>}
               {(d.state === 'error' || d.state === 'interrupted') && forAnyProject(
                 <button type="button" className={styles.btnBlue} onClick={() => onRestart(d)}>Start again</button>
               )}

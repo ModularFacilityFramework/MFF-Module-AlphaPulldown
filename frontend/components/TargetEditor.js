@@ -24,6 +24,21 @@ const EVENT_WORDS = {
   model_removed: 'Model removed'
 };
 
+// How many of the draft's chains are reviewed and unreviewed UniProt entries,
+// and how many are neither: own sequences, or an accession not fetched yet.
+function chainSplit(chains) {
+  const status = chains.map(c => (c.origin === 'uniprot' && c.info && c.info.accession === c.accession.trim().toUpperCase() ? c.info.reviewed : undefined));
+  const reviewed = status.filter(r => r === true).length;
+  const unreviewed = status.filter(r => r === false).length;
+  const own = chains.filter(c => c.origin === 'sequence').length;
+  const waiting = chains.length - reviewed - unreviewed - own;
+  return [
+    `${reviewed} reviewed, ${unreviewed} unreviewed`,
+    own ? `${own} own sequence${own === 1 ? '' : 's'} (neither)` : '',
+    waiting ? `${waiting} not fetched yet` : ''
+  ].filter(Boolean).join('; ');
+}
+
 function normalizedAccession(chain) {
   return chain.origin === 'uniprot' ? chain.accession.trim().toUpperCase() : null;
 }
@@ -218,6 +233,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
             <input className={shared.inputWide} type="text" value={draft.name} maxLength={255} disabled={readOnly} onChange={e => setDraft(prev => ({ ...prev, name: e.target.value }))} />
           </label>
         </div>
+        <p className={shared.hint}>{`Bait chains: ${chainSplit(draft.chains)}.`}</p>
         {draft.chains.map((chain, index) => (
           <TargetChain
             key={chain.key}
