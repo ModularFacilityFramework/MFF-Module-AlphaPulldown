@@ -2,7 +2,7 @@
 // anything not saved yet - what every route that builds a script or an
 // estimate starts from. The genetic database folder (and the pdb_seqres file
 // in it) is the site's, from core's .env, and is the same for everyone.
-const { DEFAULT_SETTINGS, partitionOf } = require('../routes/settingsRoutes');
+const { DEFAULT_SETTINGS, partitionOf, templateDateOf } = require('../routes/settingsRoutes');
 const siteConfig = require('./siteConfig');
 
 async function loadSettings(conn, ownerId) {
@@ -12,6 +12,7 @@ async function loadSettings(conn, ownerId) {
     ...DEFAULT_SETTINGS,
     ...(rows[0] || {}),
     msa_partition: partitionOf(rows[0] && rows[0].msa_partition),
+    max_template_date: templateDateOf(rows[0] && rows[0].max_template_date),
     data_dir: dataDir,
     pdb_seqres_path: siteConfig.pdbSeqresPath(dataDir)
   };

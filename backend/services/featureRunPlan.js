@@ -55,6 +55,13 @@ function runState(run, jobs, counts, submitting) {
   return counts.left === 0 && counts.failed === 0 ? 'finished' : 'interrupted';
 }
 
+// A run whose jobs were all turned down: nothing was ever started, so it is not
+// shown. (A stopped one is somebody's own doing, and is.)
+function neverStarted(run, jobs, results, submitting) {
+  return run.status !== 'stopped' && !submitting && jobs.length > 0 && results.length === 0
+    && jobs.every(j => !j.slurm_job_id && (j.state === 'REFUSED' || j.state === 'NOT_SENT'));
+}
+
 // results: rows { name, status, ... } oldest first. done: Set of names with a
 // feature file. Each protein of `names` counts once.
 function counts(names, done, results, liveJobIds) {
@@ -149,5 +156,5 @@ function logCsv({ events, results, jobs, who, showNodes }) {
 
 module.exports = {
   MAX_JOBS, GUESS_SECONDS, GUESS_BYTES, NAME,
-  chooseProteins, batches, batchResources, isLive, runState, counts, stats, estimate, logCsv
+  chooseProteins, batches, batchResources, isLive, runState, neverStarted, counts, stats, estimate, logCsv
 };

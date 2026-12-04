@@ -13,14 +13,16 @@ const path = require('path');
 const { parseUniprotFasta } = require('./proteomeIndex');
 const paths = require('./libraryPaths');
 const files = require('./workspaceFiles');
+const { httpError } = require('./httpError');
 const { cleanEnvironment } = require('./provenance');
 
 const MAX_CACHED_INDEXES = 2;
 const FEATURE_FILE = /_af3_input\.json(\.xz)?$/;
-// Jobs add to the feature sets, each under the user's own account; everything
-// else only the backend writes. In the sticky folders an account can add files
-// but not rename or remove another's. The lock folders are not sticky: every
-// job opens the same lock files.
+// A set of the precompute service is written by the backend's account only (its
+// jobs run as that account). The other sets are added to by users' jobs: in
+// their sticky folders an account can add files but not rename or remove
+// another's; their lock folders are not sticky, since every job opens the same
+// lock files. Everything else only the backend writes.
 const GROUP_WRITABLE = 0o2775;
 const ADD_ONLY = 0o3775;
 const OWNER_WRITABLE = 0o2755;
@@ -42,6 +44,7 @@ proteomes/<Genus_species>_<strain>_<UPID>/<UniProt release>/
     annotation.json           source, date and checksum of those three files,
                               fetched when the Candidates tab first needs them
 features/<feature set>/
+    runs/                        the job folders of the precompute service
     set.json                     the build configuration, software and databases
     environment.json             what the first job found (copied into set.json)
     <name>_af3_input.json.xz     AlphaPulldown input features, one per protein
@@ -61,7 +64,7 @@ proteomes/<UPID>/<release>/<all|reviewed>/proteome.fasta are still read.)
 async function ensureLayout(libraryDir) {
   if (!paths.isValidLibraryDir(libraryDir)) throw new Error('The library folder must be an absolute path of plain characters.');
   await fs.mkdir(libraryDir, { recursive: true });
-  const folders = [[libraryDir, OWNER_WRITABLE], [path.join(libraryDir, 'proteomes'), OWNER_WRITABLE], [path.join(libraryDir, 'features'), ADD_ONLY]];
+  const folders = [[libraryDir, OWNER_WRITABLE], [path.join(libraryDir, 'proteomes'), OWNER_WRITABLE], [path.join(libraryDir, 'features'), OWNER_WRITABLE]];
   for (const [dir, mode] of folders) {
     await files.mkdir(libraryDir, dir);
     await files.chmodDir(libraryDir, dir, mode).catch(() => {});
@@ -69,7 +72,7 @@ async function ensureLayout(libraryDir) {
   const probe = path.join(libraryDir, `.write-test-${crypto.randomBytes(8).toString('hex')}`);
   await fs.writeFile(probe, 'ok', { flag: 'wx' });
   await fs.rm(probe, { force: true });
-  await fs.writeFile(path.join(libraryDir, 'README.txt'), README, { flag: 'wx' }).catch(err => {
+  await fs.writeFile(path.join(libraryDir, 'README.txt'), README, { flag: 'wx', mode: 0o644 }).catch(err => {
     if (err.code !== 'EEXIST') throw err;
   });
 }
@@ -152,19 +155,39 @@ async function removeProteome(libraryDir, version) {
 // Creates the folder of one feature set and its set.json (the immutable part:
 // which proteome version and which build configuration). The software and
 // database record is added by the first job that builds into the set.
-async function ensureFeatureSet(libraryDir, key, description) {
+// Makes a folder the backend's alone to write, and says so when it cannot: the
+// precompute service's jobs are refused from anything another account could
+// write.
+async function keepToBackend(libraryDir, dir) {
+  await files.mkdir(libraryDir, dir);
+  await files.chmodDir(libraryDir, dir, OWNER_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
+  // (mkdir and chmodDir above have refused a place outside the library)
+  const info = await fs.lstat(dir);
+  if (info.uid !== process.getuid() || (info.mode & 0o022) !== 0) {
+    const name = path.relative(libraryDir, dir) || 'the library folder';
+    throw httpError(503, `The shared library is not set up for the precompute service: ${name} must belong to the account that runs MFF and be writable by it only. Tell whoever runs the server.`);
+  }
+}
+
+// service: the set the precompute service fills (see libraryPaths.configHash).
+async function ensureFeatureSet(libraryDir, key, description, { service = false } = {}) {
   const dir = paths.featureSetDir(libraryDir, key);
   const locks = path.join(dir, paths.LOCKS_DIRNAME);
-  await files.mkdir(libraryDir, locks);
   const index = path.join(dir, 'index');
-  await files.mkdir(libraryDir, index);
-  // (fails, harmlessly, for a folder another account made)
-  await files.chmodDir(libraryDir, index, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
-  await files.chmodDir(libraryDir, dir, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
-  await files.chmodDir(libraryDir, locks, GROUP_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
+  if (service) {
+    const chain = [libraryDir, path.join(libraryDir, 'features'), dir, locks, index, path.join(dir, 'runs')];
+    for (const folder of chain) await keepToBackend(libraryDir, folder);
+  } else {
+    await files.mkdir(libraryDir, locks);
+    await files.mkdir(libraryDir, index);
+    // (fails, harmlessly, for a folder another account made)
+    await files.chmodDir(libraryDir, index, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
+    await files.chmodDir(libraryDir, dir, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
+    await files.chmodDir(libraryDir, locks, GROUP_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
+  }
   const file = path.join(dir, paths.SET_FILE);
   const body = { schema: 1, key, ...description, createdAt: new Date().toISOString(), environment: null };
-  await fs.writeFile(file, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: 0o664 }).catch(err => {
+  await fs.writeFile(file, `${JSON.stringify(body, null, 2)}\n`, { flag: 'wx', mode: service ? 0o644 : 0o664 }).catch(err => {
     if (err.code !== 'EEXIST') throw err;
   });
   return dir;

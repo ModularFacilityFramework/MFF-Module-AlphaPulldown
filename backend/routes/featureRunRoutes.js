@@ -1,17 +1,18 @@
 // Precompute the features of every protein of a library proteome into the
 // shared library: look before starting, start, stop, resume, follow, and the
-// log. Jobs run under the account of whoever starts or resumes. Only for
-// staff and the roles granted "precompute" on the module's Page Access tab.
+// log. A service of the facility for everyone: the jobs run as its service
+// account, built from the site's own settings, and the run records who started,
+// stopped or resumed it. Only for staff and the roles granted "precompute" on
+// the module's Page Access tab, any of whom may do each of those.
 const express = require('express');
 const { makeHelpers, httpError } = require('../services/routeHelpers');
 const { pageGate, SEES_ALL } = require('../services/pageGate');
-const { loadSettings } = require('../services/settingsStore');
+const serviceSettings = require('../services/serviceSettings');
 const { msaProfile } = require('../services/speedProfiles');
 const { loadSamples } = require('../services/speedRecorder');
 const { estimateRun } = require('../services/speedEstimator');
 const { namesWithFeatures } = require('../services/featureFiles');
-const { getRequestContext } = require('../services/requestContext');
-const { formatDateTime } = require('../services/dates');
+const { formatDateTime, today } = require('../services/dates');
 const library = require('../services/libraryService');
 const store = require('../services/libraryStore');
 const paths = require('../services/libraryPaths');
@@ -51,15 +52,24 @@ module.exports = function buildRouter(coreApi) {
     return list.map(e => ({ accession: e.accession, length: e.length || e.sequence.length, sequence: e.sequence, reviewed: !!e.reviewed }));
   }
 
-  function setKeyFor(config, proteome, settings) {
-    return paths.featureSetKey({
-      ...library.versionOf(proteome),
-      tag: config.featureSetTag,
-      format: paths.FEATURE_FORMAT,
-      maxTemplateDate: settings.max_template_date,
-      dataDir: settings.data_dir,
-      envName: settings.env_name
-    });
+  const setKeyFor = (config, proteome, settings) => library.setKeyOf(config, proteome, settings, { service: true });
+
+  // The template date a set was made with; '' when the set is not known.
+  async function dateOfSet(key) {
+    const [set] = await db(conn => conn.query('SELECT max_template_date FROM alphapulldown_library_feature_sets WHERE set_key = ?', [key]));
+    return set ? set.max_template_date : '';
+  }
+
+  // When nobody has chosen a date: the one of the features this proteome already
+  // has, so a later start carries on with them; otherwise today.
+  async function defaultDate(config, proteome, settings) {
+    const old = await db(conn => conn.query('SELECT set_key FROM alphapulldown_feature_runs WHERE proteome_id = ? ORDER BY updated_at DESC', [proteome.id]));
+    for (const row of old) {
+      const date = await dateOfSet(row.set_key);
+      if (!date || setKeyFor(config, proteome, { ...settings, max_template_date: date }) !== row.set_key) continue;
+      if ((await doneIn(config, row.set_key)).size > 0) return { date, from: 'existing' };
+    }
+    return { date: today(), from: 'today' };
   }
 
   const doneIn = (config, key) => namesWithFeatures(config.libraryDir, paths.featureSetDir(config.libraryDir, key));
@@ -74,7 +84,8 @@ module.exports = function buildRouter(coreApi) {
     const results = await runs.resultsOf(run.id);
     const liveIds = new Set(jobs.filter(runPlan.isLive).map(j => Number(j.id)));
     const { counts, failed } = runPlan.counts(proteins.map(p => p.name), done, results, liveIds);
-    const state = runPlan.runState(run, jobs, counts, runs.isSending(run.id));
+    if (runPlan.neverStarted(run, jobs, results, runs.isSending(Number(run.id)))) return null;
+    const state = runPlan.runState(run, jobs, counts, runs.isSending(Number(run.id)));
     const troubled = jobs.filter(j => j.message && ['REFUSED', 'UNKNOWN', 'FAILED', 'TIMEOUT', 'NODE_FAIL', 'OUT_OF_MEMORY'].includes(j.state));
     const summary = {
       id: Number(run.id),
@@ -82,6 +93,7 @@ module.exports = function buildRouter(coreApi) {
       upid: proteome.upid,
       release: proteome.release_name,
       featureSet: run.set_key,
+      maxTemplateDate: await dateOfSet(run.set_key),
       scope: run.scope,
       sample: run.sample_size,
       state,
@@ -117,28 +129,31 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // Everything a start depends on, for the preview and the start alike.
-  async function consider(req, { proteomeId, scope, sample }) {
+  // templates: the date asked for (ISO), '' to take the default.
+  async function consider(req, { proteomeId, scope, sample, templates }) {
     const config = await libraryConfig();
     const proteome = await proteomeFor(proteomeId);
-    const settings = await db(conn => loadSettings(conn, req.user.id));
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const site = await db(conn => serviceSettings.load(conn, today()));
+    if (templates && !serviceSettings.isDay(templates)) throw httpError(400, 'Write the template date as day, month and year.');
+    const chosen = templates ? { date: templates, from: 'chosen' } : await defaultDate(config, proteome, site);
+    const settings = { ...site, max_template_date: chosen.date };
     const entries = await entriesOf(config, proteome);
     const reviewedCount = entries.filter(e => e.reviewed).length;
     const proteins = runPlan.chooseProteins(entries, { scope, sample });
     const problems = plan.msaProblems(settings);
-    if (!workspace.active) problems.push('Workspace storage is not available for your account, so there is nowhere to write the jobs.');
     if (proteins.length === 0) problems.push(scope === 'reviewed' ? 'This proteome has no reviewed entries.' : 'This proteome has no entries.');
     const key = setKeyFor(config, proteome, settings);
     const done = await doneIn(config, key);
     const toDo = proteins.filter(p => !done.has(p.name));
     const [run] = await db(conn => conn.query('SELECT * FROM alphapulldown_feature_runs WHERE set_key = ?', [key]));
-    return { config, proteome, settings, workspace, entries, reviewedCount, proteins, problems, key, toDo, done, run: run || null };
+    return { config, proteome, settings, templatesFrom: chosen.from, entries, reviewedCount, proteins, problems, key, toDo, done, run: run || null };
   }
 
   const wantedFrom = source => ({
     proteomeId: Number(source.proteomeId),
     scope: source.scope === 'reviewed' ? 'reviewed' : 'all',
-    sample: String(source.sample) === String(SAMPLE) ? SAMPLE : null
+    sample: String(source.sample) === String(SAMPLE) ? SAMPLE : null,
+    templates: String(source.templates || '')
   });
 
   // GET /feature-runs - every run, for the rows of the proteome table
@@ -182,6 +197,8 @@ module.exports = function buildRouter(coreApi) {
       partition: info.settings.msa_partition || null,
       cpusFree: free,
       maxTemplateDate: info.settings.max_template_date,
+      templatesFrom: info.templatesFrom,
+      environment: info.settings.env_name,
       featureSet: info.key,
       estimate: runPlan.estimate({
         toDo: info.toDo.length,
@@ -192,20 +209,48 @@ module.exports = function buildRouter(coreApi) {
         cpusFree: free
       }),
       problems: info.problems,
-      runId: info.run ? Number(info.run.id) : null
+      runId: info.run && !(await hidden(info.run)) ? Number(info.run.id) : null
     });
   }));
 
-  // Prepares the jobs for what is not done, records who asked, and sends them.
-  async function launch(req, info, run, action) {
-    const set = await db(conn => library.ensureSet(conn, info.config, info.proteome, info.settings, req.user.id));
-    const { email } = await getRequestContext(coreApi, req);
+  const hidden = async run => runPlan.neverStarted(run, await runs.jobsOf(run.id), await runs.resultsOf(run.id), runs.isSending(Number(run.id)));
+
+  // Takes a run that never started out of the database altogether.
+  async function forget(id) {
+    await runs.discard((await runs.jobsOf(id)).map(job => Number(job.id)));
+    await db(async conn => {
+      await conn.query('DELETE FROM alphapulldown_feature_events WHERE run_id = ?', [id]);
+      await conn.query('DELETE FROM alphapulldown_feature_runs WHERE id = ?', [id]);
+    });
+  }
+
+  // Prepares the jobs for what is not done and sends them. The answer waits for
+  // the first job's: when that is turned down nothing was started, what was
+  // prepared is taken back (all of a new run) and the reason is the answer.
+  async function launch(req, info, run, action, { isNew = false } = {}) {
+    const set = await db(conn => library.ensureSet(conn, info.config, info.proteome, info.settings, req.user.id, { service: true }));
     const profile = msaProfile(info.settings);
     await db(conn => conn.query("UPDATE alphapulldown_feature_runs SET status = 'running', updated_at = NOW() WHERE id = ?", [run.id]));
     await runs.dropWaiting(run.id);
-    await runs.prepareJobs({ run, proteins: info.toDo, setDir: set.dir, settings: info.settings, user: req.user, email, workspace: info.workspace, ...profile });
+    let ids = [];
+    let first;
+    try {
+      ids = await runs.prepareJobs({ run, proteins: info.toDo, libraryDir: info.config.libraryDir, setDir: set.dir, settings: info.settings, user: req.user, ...profile });
+      first = await runs.launch(Number(run.id));
+    } catch (err) {
+      if (isNew) await forget(run.id);
+      throw err;
+    }
+    if (first.refused) {
+      if (isNew) {
+        await forget(run.id);
+      } else {
+        await runs.discard(ids);
+        await db(conn => conn.query('UPDATE alphapulldown_feature_runs SET status = ? WHERE id = ?', [run.status, run.id]));
+      }
+      throw httpError(502, `Nothing was started. The cluster did not accept the job: ${first.refused}`);
+    }
     await runs.addEvent(run.id, req.user.id, action, `${info.toDo.length} proteins to do, ${info.proteins.length - info.toDo.length} already done`);
-    runs.send(Number(run.id)).catch(err => console.error(`[alphapulldown] sending the jobs of feature run ${run.id} failed:`, err));
   }
 
   async function mustBeIdle(config, run) {
@@ -215,14 +260,18 @@ module.exports = function buildRouter(coreApi) {
     }
   }
 
-  // POST /feature-runs { proteomeId, scope, sample? }
+  // POST /feature-runs { proteomeId, scope, sample?, templates? }
   router.post('/feature-runs', ...gate, handle('Failed to start the run', async (req, res) => {
     const wanted = wantedFrom(req.body || {});
     const info = await consider(req, wanted);
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     if (info.toDo.length === 0) throw httpError(400, 'Every one of these proteins already has its features.');
     const id = await runs.exclusive(info.key, async () => {
-      const [old] = await db(conn => conn.query('SELECT * FROM alphapulldown_feature_runs WHERE set_key = ?', [info.key]));
+      let [old] = await db(conn => conn.query('SELECT * FROM alphapulldown_feature_runs WHERE set_key = ?', [info.key]));
+      if (old && await hidden(old)) {
+        await forget(old.id);
+        old = null;
+      }
       if (old) {
         await mustBeIdle(info.config, old);
         await db(conn => conn.query('UPDATE alphapulldown_feature_runs SET proteome_id = ?, scope = ?, sample_size = ? WHERE id = ?', [info.proteome.id, wanted.scope, wanted.sample, old.id]));
@@ -233,8 +282,8 @@ module.exports = function buildRouter(coreApi) {
         'INSERT INTO alphapulldown_feature_runs (proteome_id, set_key, scope, sample_size, created_by) VALUES (?, ?, ?, ?, ?)',
         [info.proteome.id, info.key, wanted.scope, wanted.sample, req.user.id]
       ));
-      const run = { id: Number(insert.insertId) };
-      await launch(req, info, run, 'started');
+      const run = { id: Number(insert.insertId), status: 'running' };
+      await launch(req, info, run, 'started', { isNew: true });
       return run.id;
     });
     res.status(201).json({ id });
@@ -243,10 +292,10 @@ module.exports = function buildRouter(coreApi) {
   // POST /feature-runs/:id/resume - the missing and failed proteins only
   router.post('/feature-runs/:id/resume', ...gate, handle('Failed to resume the run', async (req, res) => {
     const run = await findRun(req.params.id);
-    const info = await consider(req, { proteomeId: run.proteome_id, scope: run.scope, sample: run.sample_size });
+    const info = await consider(req, { proteomeId: run.proteome_id, scope: run.scope, sample: run.sample_size, templates: await dateOfSet(run.set_key) });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     if (info.key !== run.set_key) {
-      throw httpError(409, 'Your Setup values, or the feature set tag, differ from the ones this run was made with, so resuming would fill another set. Start a new run instead.');
+      throw httpError(409, 'The feature set tag or the service\'s environment differs from what this run was made with, so resuming would fill another set. Start a new run instead.');
     }
     if (info.toDo.length === 0) throw httpError(400, 'Nothing is left to do.');
     await runs.exclusive(info.key, async () => {
@@ -258,9 +307,6 @@ module.exports = function buildRouter(coreApi) {
 
   router.post('/feature-runs/:id/stop', ...gate, handle('Failed to stop the run', async (req, res) => {
     const run = await findRun(req.params.id);
-    const jobs = await runs.jobsOf(run.id);
-    const others = jobs.some(j => runPlan.isLive(j) && Number(j.user_id) !== Number(req.user.id));
-    if (others && !isStaff(req.user)) throw httpError(403, 'Only the person whose jobs these are, or staff, can stop them.');
     await db(conn => conn.query("UPDATE alphapulldown_feature_runs SET status = 'stopped' WHERE id = ?", [run.id]));
     await runs.addEvent(run.id, req.user.id, 'stopped');
     const failures = await runs.cancel(Number(run.id));
@@ -290,7 +336,7 @@ module.exports = function buildRouter(coreApi) {
         startedAt: r.started_at, endedAt: r.ended_at, error: r.error
       })),
       attempts: found.results.length,
-      canStop: staff || found.jobs.filter(runPlan.isLive).every(j => Number(j.user_id) === Number(req.user.id))
+      canStop: true
     });
   }));
 

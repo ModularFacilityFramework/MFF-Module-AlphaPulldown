@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS alphapulldown_settings (
   -- user's: the folder comes from core's .env (MODULE_ALPHAPULLDOWN_GENETIC_DB_DIR)
   -- and pdb_seqres is looked for in it. Older databases still hold two columns
   -- for them (data_dir, pdb_seqres_path); nothing reads or writes them any more.
-  max_template_date VARCHAR(10) NOT NULL DEFAULT '2050-01-01',
+  -- Empty (or the old default 2050-01-01) = today.
+  max_template_date VARCHAR(10) NOT NULL DEFAULT '',
   -- Resource request of ONE MSA array task (one protein).
   -- The searches use CPUs only. An empty value (older rows) is read as 'cpu'.
   msa_partition VARCHAR(100) NOT NULL DEFAULT 'cpu',
@@ -72,6 +73,15 @@ CREATE TABLE IF NOT EXISTS alphapulldown_settings (
 CREATE TABLE IF NOT EXISTS alphapulldown_library_config (
   id TINYINT NOT NULL PRIMARY KEY,
   feature_set_tag VARCHAR(32) NOT NULL DEFAULT 'v1',
+  -- What the jobs of the precompute service ask for. They run as the facility's
+  -- service account, so nobody's own Setup values are used. Saved by
+  -- developers and administrators; validated like the Setup values.
+  service_partition VARCHAR(100) NOT NULL DEFAULT 'cpu',
+  service_cpus INT NOT NULL DEFAULT 8,
+  service_mem VARCHAR(20) NOT NULL DEFAULT '64G',
+  service_time VARCHAR(20) NOT NULL DEFAULT '10:00:00',
+  service_env_manager VARCHAR(20) NOT NULL DEFAULT 'micromamba',
+  service_env_name VARCHAR(255) NOT NULL DEFAULT 'alphafold3_alphapulldown',
   updated_by BIGINT NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

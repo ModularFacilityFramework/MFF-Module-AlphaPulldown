@@ -74,19 +74,27 @@ async function findProteome(conn, id) {
   return rows[0] || null;
 }
 
-// The feature set of one proteome version under the caller's build
-// configuration, created (row and folder) when it does not exist yet.
-// settings: the caller's Setup values. Returns { row, dir }.
-async function ensureSet(conn, config, proteome, settings, userId) {
+// The name of the feature set of one proteome version built with `settings`.
+function setKeyOf(config, proteome, settings, { service = false } = {}) {
+  return paths.featureSetKey({
+    ...versionOf(proteome), tag: config.featureSetTag, format: paths.FEATURE_FORMAT,
+    maxTemplateDate: settings.max_template_date, dataDir: settings.data_dir, envName: settings.env_name, service
+  });
+}
+
+// The feature set of one proteome version under one build configuration,
+// created (row and folder) when it does not exist yet. settings: the values it
+// is built with. service: the precompute service's own set. Returns { row, dir }.
+async function ensureSet(conn, config, proteome, settings, userId, { service = false } = {}) {
   const build = { format: paths.FEATURE_FORMAT, maxTemplateDate: settings.max_template_date, dataDir: settings.data_dir };
-  const key = paths.featureSetKey({ ...versionOf(proteome), tag: config.featureSetTag, ...build, envName: settings.env_name });
+  const key = setKeyOf(config, proteome, settings, { service });
   const dir = await store.ensureFeatureSet(config.libraryDir, key, {
     proteome: {
       upid: proteome.upid, organism: proteome.organism, taxId: proteome.tax_id, release: proteome.release_name,
       releaseDate: proteome.release_date, subset: proteome.subset, sha256: proteome.sha256
     },
     config: { tag: config.featureSetTag, format: build.format, maxTemplateDate: build.maxTemplateDate, databaseDir: build.dataDir }
-  });
+  }, { service });
   await conn.query(
     `INSERT INTO alphapulldown_library_feature_sets (proteome_id, set_key, tag, format, max_template_date, data_dir, created_by)
      VALUES (?, ?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id`,
@@ -96,4 +104,4 @@ async function ensureSet(conn, config, proteome, settings, userId) {
   return { row: rows[0], dir };
 }
 
-module.exports = { DEFAULT_TAG, loadConfig, saveConfig, parseMetadata, versionOf, insertProteome, findProteome, ensureSet };
+module.exports = { DEFAULT_TAG, loadConfig, saveConfig, parseMetadata, versionOf, insertProteome, findProteome, setKeyOf, ensureSet };

@@ -12,6 +12,7 @@ const store = require('../services/libraryStore');
 const paths = require('../services/libraryPaths');
 const library = require('../services/libraryService');
 const siteConfig = require('../services/siteConfig');
+const serviceSettings = require('../services/serviceSettings');
 const dates = require('../services/dates');
 const { adviseSet, splitOfRelease } = require('../services/proteinSets');
 const { warningsFor, estimateDownloadBytes } = require('../services/proteomeWarnings');
@@ -229,6 +230,18 @@ module.exports = function buildRouter(coreApi) {
     if (!paths.TAG.test(featureSetTag)) throw httpError(400, 'The feature set tag must be 1 to 32 letters, digits, dots, dashes or underscores.');
     await library.saveConfig(conn, { featureSetTag }, req.user.id);
     res.json({ featureSetTag });
+  }));
+
+  // What the jobs of the precompute service ask for (developers and
+  // administrators): they run as the facility's account, not as a person.
+  router.get('/library/service-settings', auth, staff, withConn('Failed to read the service settings', async (req, res, conn) => {
+    res.json(await serviceSettings.read(conn));
+  }));
+
+  router.put('/library/service-settings', auth, staff, withConn('Failed to save the service settings', async (req, res, conn) => {
+    const { values, error } = await serviceSettings.save(conn, req.body, req.user.id);
+    if (error) throw httpError(400, error);
+    res.json(values);
   }));
 
   // The rows of the proteomes always listed, with live sizes; UniProt is asked a few at
