@@ -4,45 +4,69 @@
 // themselves are libraryStore.js; names and layout are libraryPaths.js.
 const paths = require('./libraryPaths');
 const store = require('./libraryStore');
+const siteConfig = require('./siteConfig');
 
 const DEFAULT_TAG = 'v1';
 
+// The library's settings: the folder comes from core's .env (siteConfig) and
+// is never stored here; only the feature set tag, bumped by staff, is.
+// `problem` says why the folder cannot be used when `configured` is false.
 async function loadConfig(conn) {
   const rows = await conn.query('SELECT * FROM alphapulldown_library_config WHERE id = 1');
   const row = rows[0];
+  const folder = siteConfig.read().library;
   return {
-    libraryDir: row ? row.library_dir : '',
+    libraryDir: folder.dir,
     featureSetTag: row ? row.feature_set_tag : DEFAULT_TAG,
-    configured: !!(row && row.library_dir),
+    configured: !!folder.dir,
+    problem: folder.problem,
     updatedAt: row ? row.updated_at : null
   };
 }
 
-async function saveConfig(conn, { libraryDir, featureSetTag }, userId) {
+async function saveConfig(conn, { featureSetTag }, userId) {
   await conn.query(
-    `INSERT INTO alphapulldown_library_config (id, library_dir, feature_set_tag, updated_by) VALUES (1, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE library_dir = VALUES(library_dir), feature_set_tag = VALUES(feature_set_tag), updated_by = VALUES(updated_by)`,
-    [libraryDir, featureSetTag, userId]
+    `INSERT INTO alphapulldown_library_config (id, feature_set_tag, updated_by) VALUES (1, ?, ?)
+     ON DUPLICATE KEY UPDATE feature_set_tag = VALUES(feature_set_tag), updated_by = VALUES(updated_by)`,
+    [featureSetTag, userId]
   );
 }
 
-function versionOf(row) {
-  return { upid: row.upid, release: row.release_name, subset: row.subset };
+function parseMetadata(text) {
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch (err) {
+    return {};
+  }
 }
 
+// What names a proteome version on disk. folder is set for a proteome kept in
+// the current layout and absent for one in the older layout.
+function versionOf(row) {
+  const meta = parseMetadata(row.metadata_json);
+  return { upid: row.upid, release: row.release_name, subset: row.subset, folder: meta.folder || null };
+}
+
+// One row per FASTA file of a downloaded proteome (all, and reviewed when it
+// has reviewed entries). Each row keeps the whole metadata plus its own file.
 async function insertProteome(conn, metadata, userId) {
   const uni = metadata.uniprot || {};
-  await conn.query(
-    `INSERT INTO alphapulldown_library_proteomes
-       (upid, release_name, release_date, subset, organism, tax_id, proteome_type, entries, bytes, sha256, source, metadata_json, downloaded_at, added_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE id = id`,
-    [
-      metadata.upid, uni.release, uni.releaseDate || '', metadata.subset, metadata.organism || '', metadata.taxId || null,
-      metadata.proteomeType || '', uni.entries || 0, (metadata.file && metadata.file.bytes) || 0, (metadata.file && metadata.file.sha256) || '',
-      metadata.source || '', JSON.stringify(metadata), new Date(metadata.downloadedAt), userId || null
-    ]
-  );
+  const files = metadata.files || {};
+  for (const subset of paths.SUBSETS) {
+    const file = files[subset];
+    if (!file) continue;
+    await conn.query(
+      `INSERT INTO alphapulldown_library_proteomes
+         (upid, release_name, release_date, subset, organism, tax_id, proteome_type, entries, bytes, sha256, source, metadata_json, downloaded_at, added_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE id = id`,
+      [
+        metadata.upid, uni.releaseLabel, uni.releaseDate || '', subset, metadata.organism || '', metadata.taxId || null,
+        metadata.proteomeType || '', file.entries || 0, file.bytes || 0, file.sha256 || '',
+        metadata.source || '', JSON.stringify({ ...metadata, subset, file }), new Date(metadata.downloadedAt), userId || null
+      ]
+    );
+  }
 }
 
 async function findProteome(conn, id) {
@@ -72,4 +96,4 @@ async function ensureSet(conn, config, proteome, settings, userId) {
   return { row: rows[0], dir };
 }
 
-module.exports = { DEFAULT_TAG, loadConfig, saveConfig, versionOf, insertProteome, findProteome, ensureSet };
+module.exports = { DEFAULT_TAG, loadConfig, saveConfig, parseMetadata, versionOf, insertProteome, findProteome, ensureSet };

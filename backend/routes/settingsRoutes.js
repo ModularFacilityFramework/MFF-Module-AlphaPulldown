@@ -3,19 +3,18 @@
 // into an mff-core checkout. See docs/MFF-Core_module-core-api.md for the full contract.
 const express = require('express');
 const { getRequestContext } = require('../services/requestContext');
+const siteConfig = require('../services/siteConfig');
 
 // Used whenever a user has no alphapulldown_settings row yet, so GET always
 // returns something PUT can upsert without the frontend special-casing "no
 // settings saved yet" vs "existing settings". Mirrors the column DEFAULTs in
-// backend/db/schema.sql. The paths are this cluster's installed AlphaPulldown
-// and genetic databases; msa_partition is empty on purpose (the cluster's
-// default partition is used).
+// backend/db/schema.sql. msa_partition is empty on purpose (the cluster's default partition
+// is used). The genetic database folder is the site's, from core's .env: see
+// services/siteConfig.js and settingsStore.js.
 const DEFAULT_SETTINGS = {
   slurm_mail_type: 'BEGIN,END,FAIL',
   env_manager: 'micromamba',
   env_name: 'alphafold3_alphapulldown',
-  data_dir: '/path/to/genetic_db',
-  pdb_seqres_path: '/path/to/genetic_db/pdb_seqres/pdb_seqres.txt',
   max_template_date: '2050-01-01',
   msa_partition: '',
   msa_cpus_per_task: 8,
@@ -34,8 +33,6 @@ const ENV_MANAGERS = ['micromamba', 'conda'];
 const PATTERNS = {
   slurm_mail_type: /^[A-Z_,]{0,50}$/,
   env_name: /^[\w.-]{1,255}$/,
-  data_dir: /^(\/[\w./-]{0,499})?$/,
-  pdb_seqres_path: /^(\/[\w./-]{0,499})?$/,
   max_template_date: /^\d{4}-\d{2}-\d{2}$/,
   msa_partition: /^[\w.,-]{0,100}$/,
   msa_mem: /^\d{1,6}[KMGT]?$/i,
@@ -82,7 +79,11 @@ function buildRouter(coreApi) {
   // email, workspace) - all of it from coreApi, none of it stored here.
   async function buildResponse(req, settings) {
     const { account, email, workspace } = await getRequestContext(coreApi, req);
-    return { ...settings, account, email, workspace };
+    // The genetic database folder is the site's (core's .env), not the user's:
+    // older rows still carry data_dir and pdb_seqres_path, which are not used.
+    const { data_dir: oldDataDir, pdb_seqres_path: oldSeqres, ...own } = settings;
+    const geneticDb = siteConfig.read().geneticDb;
+    return { ...own, account, email, workspace, geneticDb: { configured: !!geneticDb.dir, problem: geneticDb.problem } };
   }
 
   // GET /api/alphapulldown/settings - the caller's own settings

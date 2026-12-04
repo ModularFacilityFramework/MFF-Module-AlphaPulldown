@@ -1,44 +1,89 @@
-// The shared library's backend: where it lives (staff), which proteomes it
-// holds and what each one is (everyone), adding a proteome (everyone - it is
-// one shared copy per UniProt release, so a repeat costs nothing), removing
-// one (staff). Everything this module needs from core comes through coreApi
-// (see docs/MFF-Core_module-core-api.md).
+// The shared library's backend: which proteomes it holds and what each one is
+// (everyone), searching UniProt's proteomes and describing one before it is
+// taken (everyone), downloading one into the library in the background
+// (everyone - it is one shared copy per UniProt release, so a repeat costs
+// nothing), removing one and the feature set tag (staff). The library folder is
+// not set here: it comes from core's .env (services/siteConfig.js). Everything
+// this module needs from core comes through coreApi (see
+// docs/MFF-Core_module-core-api.md).
 const express = require('express');
 const uniprot = require('../services/uniprotClient');
 const store = require('../services/libraryStore');
 const paths = require('../services/libraryPaths');
 const library = require('../services/libraryService');
+const siteConfig = require('../services/siteConfig');
+const dates = require('../services/dates');
+const { warningsFor, estimateDownloadBytes } = require('../services/proteomeWarnings');
+const { SUGGESTED } = require('../services/suggestedProteomes');
+const { createDownloads } = require('../services/libraryDownloads');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const { requireSomeProject } = require('../services/scienceProjects');
 
-function parseMetadata(text) {
-  try {
-    return text ? JSON.parse(text) : {};
-  } catch (err) {
-    return {};
-  }
+const REMOTE_TTL_MS = 12 * 60 * 60 * 1000;
+const remote = new Map(); // key -> { at, value }
+
+async function remembered(key, load) {
+  const hit = remote.get(key);
+  if (hit && Date.now() - hit.at < REMOTE_TTL_MS) return hit.value;
+  const value = await load();
+  remote.set(key, { at: Date.now(), value });
+  return value;
 }
 
-function describeProteome(row) {
-  const meta = parseMetadata(row.metadata_json);
+// The card of a proteome version that is held, from its metadata.json as
+// stored in the database row. Proteomes kept in the older layout have only
+// what that layout recorded.
+function cardOf(meta, row) {
+  if (meta.card) return meta.card;
   return {
-    strain: meta.strain || '',
-    genomeAssembly: meta.genomeAssembly || null,
-    busco: meta.busco || null,
-    proteomeModified: meta.proteomeModified || '',
-    id: Number(row.id),
     upid: row.upid,
-    release: row.release_name,
-    releaseDate: row.release_date,
-    subset: row.subset,
-    organism: row.organism,
-    taxId: row.tax_id,
-    proteomeType: row.proteome_type,
-    entries: row.entries,
-    bytes: Number(row.bytes),
-    sha256: row.sha256,
-    source: row.source,
-    downloadedAt: row.downloaded_at
+    organism: meta.organism || row.organism,
+    taxId: meta.taxId || row.tax_id,
+    strain: meta.strain || '',
+    proteomeType: meta.proteomeType || row.proteome_type || '',
+    isReference: /^reference/i.test(meta.proteomeType || row.proteome_type || ''),
+    modified: meta.proteomeModified || '',
+    genomeAssembly: meta.genomeAssembly || null,
+    busco: meta.busco
+      ? { complete: meta.busco.complete, total: meta.busco.total, score: meta.busco.score, lineage: meta.busco.lineage || '', duplicated: undefined }
+      : null,
+    proteinCount: (meta.uniprot && meta.uniprot.proteomeProteinCount) || row.entries || 0,
+    reviewedCount: null,
+    components: [],
+    lineage: []
+  };
+}
+
+// One release of one proteome as the tab shows it: the rows (all, reviewed)
+// of that release together.
+function describeHeld(rows, { featureSets, usedBy, disk }) {
+  const first = rows[0];
+  const meta = library.parseMetadata(first.metadata_json);
+  const card = cardOf(meta, first);
+  const uni = meta.uniprot || {};
+  const release = first.release_name;
+  const releaseDateIso = uni.releaseDateIso || dates.fromUniprot(first.release_date) || '';
+  return {
+    upid: first.upid,
+    release,
+    isoforms: release.endsWith('i'),
+    releaseDate: releaseDateIso,
+    organism: card.organism,
+    taxId: card.taxId,
+    strain: card.strain,
+    folder: meta.folder || null,
+    legacy: !meta.folder,
+    path: meta.folder ? `proteomes/${meta.folder}/${paths.releaseDirName(release)}` : `proteomes/${first.upid}/${release}`,
+    files: rows.map(r => ({ id: Number(r.id), subset: r.subset, entries: r.entries, bytes: Number(r.bytes), sha256: r.sha256 })),
+    bytesOnDisk: disk,
+    downloadedAt: first.downloaded_at,
+    source: first.source,
+    card,
+    warnings: warningsFor(card),
+    stats: meta.stats || null,
+    citation: meta.citation || '',
+    projectProteins: rows.reduce((n, r) => n + (usedBy.get(Number(r.id)) || 0), 0),
+    featureSets: featureSets.filter(s => rows.some(r => Number(r.id) === Number(s.proteomeId)))
   };
 }
 
@@ -47,10 +92,14 @@ module.exports = function buildRouter(coreApi) {
   const auth = coreApi.authenticateToken;
   const staff = coreApi.checkRole(['developer', 'administrator']);
   const { withConn } = makeHelpers(coreApi);
+  const downloads = createDownloads({ pool: coreApi.pool, library, libraryDir: () => siteConfig.libraryDir() });
+
+  // Downloads a stopped backend left running are marked as interrupted.
+  downloads.markInterrupted().catch(() => {});
 
   async function requireLibrary(conn) {
     const config = await library.loadConfig(conn);
-    if (!config.configured) throw httpError(503, 'The shared library has no folder yet. Ask staff to set it in Setup.');
+    if (!config.configured) throw httpError(503, config.problem);
     return config;
   }
 
@@ -60,11 +109,11 @@ module.exports = function buildRouter(coreApi) {
     const environment = record && record.environment;
     return {
       id: Number(row.id),
+      proteomeId: Number(row.proteome_id),
       key: row.set_key,
       tag: row.tag,
       format: row.format,
       maxTemplateDate: row.max_template_date,
-      databaseDir: row.data_dir,
       createdAt: row.created_at,
       features: await store.countFeatures(config.libraryDir, row.set_key),
       environment: environment
@@ -73,88 +122,182 @@ module.exports = function buildRouter(coreApi) {
     };
   }
 
-  // GET /api/alphapulldown/library - the library as the Library tab shows it
-  router.get('/library', auth, withConn('Failed to read the library', async (req, res, conn) => {
-    const config = await library.loadConfig(conn);
-    if (!config.configured) {
-      return res.json({ configured: false, libraryDir: '', featureSetTag: config.featureSetTag, proteomes: [], downloads: [] });
-    }
+  // The proteomes the library holds, one entry per UniProt release.
+  async function heldProteomes(conn, config) {
     const rows = await conn.query('SELECT * FROM alphapulldown_library_proteomes ORDER BY organism, upid, release_name DESC, subset');
     const sets = await conn.query('SELECT * FROM alphapulldown_library_feature_sets ORDER BY id');
+    const featureSets = [];
+    for (const s of sets) featureSets.push(await describeSet(config, s));
     const used = await conn.query(
       'SELECT proteome_id, COUNT(*) AS n FROM alphapulldown_project_sequences WHERE proteome_id IS NOT NULL GROUP BY proteome_id'
     );
     const usedBy = new Map(used.map(r => [Number(r.proteome_id), Number(r.n)]));
-    const proteomes = [];
+    const groups = new Map();
     for (const row of rows) {
-      const own = sets.filter(s => Number(s.proteome_id) === Number(row.id));
-      proteomes.push({
-        ...describeProteome(row),
-        projectProteins: usedBy.get(Number(row.id)) || 0,
-        featureSets: await Promise.all(own.map(s => describeSet(config, s)))
-      });
+      const key = `${row.upid}:${row.release_name}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
     }
-    res.json({ configured: true, libraryDir: config.libraryDir, featureSetTag: config.featureSetTag, proteomes, downloads: store.downloadsList() });
+    const out = [];
+    for (const group of groups.values()) {
+      let disk = 0;
+      for (const row of group) disk += (await store.diskState(config.libraryDir, library.versionOf(row))).bytes;
+      out.push(describeHeld(group, { featureSets, usedBy, disk }));
+    }
+    return out;
+  }
+
+  function heldIndex(held) {
+    const byUpid = new Map();
+    for (const h of held) {
+      if (!byUpid.has(h.upid)) byUpid.set(h.upid, []);
+      byUpid.get(h.upid).push({ release: h.release, isoforms: h.isoforms });
+    }
+    return byUpid;
+  }
+
+  // A search result or suggestion: the record, its warnings and the size.
+  function summaryOf(card, held) {
+    return {
+      upid: card.upid,
+      organism: card.organism,
+      strain: card.strain,
+      taxId: card.taxId,
+      proteomeType: card.proteomeType,
+      isReference: card.isReference,
+      proteinCount: card.proteinCount,
+      reviewedCount: card.reviewedCount,
+      busco: card.busco ? { score: card.busco.score, duplicated: card.busco.duplicated, total: card.busco.total } : null,
+      assemblyId: card.genomeAssembly ? card.genomeAssembly.id : '',
+      estimatedBytes: estimateDownloadBytes(card.proteinCount),
+      sizeIsEstimate: true,
+      warnings: warningsFor(card),
+      inLibrary: (held.get(card.upid) || []).map(h => h.release)
+    };
+  }
+
+  // GET /api/alphapulldown/library - the library as the Library tab shows it
+  router.get('/library', auth, withConn('Failed to read the library', async (req, res, conn) => {
+    const config = await library.loadConfig(conn);
+    const geneticDb = siteConfig.read().geneticDb;
+    const base = {
+      configured: config.configured,
+      problem: config.problem,
+      featureSetTag: config.featureSetTag,
+      geneticDb: { configured: !!geneticDb.dir, problem: geneticDb.problem }
+    };
+    if (!config.configured) return res.json({ ...base, proteomes: [] });
+    res.json({ ...base, proteomes: await heldProteomes(conn, config) });
   }));
 
-  // PUT /api/alphapulldown/library/config - staff: { libraryDir, featureSetTag }
+  // PUT /api/alphapulldown/library/config - staff: { featureSetTag }
   router.put('/library/config', auth, staff, withConn('Failed to save the library settings', async (req, res, conn) => {
-    const body = req.body || {};
-    const libraryDir = String(body.libraryDir || '').trim().replace(/\/+$/, '');
-    const featureSetTag = String(body.featureSetTag || library.DEFAULT_TAG).trim();
-    if (!paths.isValidLibraryDir(libraryDir)) throw httpError(400, 'The library folder must be an absolute path made of letters, digits, dots, dashes and underscores.');
+    const featureSetTag = String((req.body || {}).featureSetTag || library.DEFAULT_TAG).trim();
     if (!paths.TAG.test(featureSetTag)) throw httpError(400, 'The feature set tag must be 1 to 32 letters, digits, dots, dashes or underscores.');
-    const current = await library.loadConfig(conn);
-    if (current.configured && current.libraryDir !== libraryDir) {
-      const [{ n }] = await conn.query('SELECT COUNT(*) AS n FROM alphapulldown_library_proteomes');
-      if (Number(n) > 0) throw httpError(409, 'The library already holds proteomes. Move the folder on disk and keep the path, or remove its proteomes first.');
-    }
-    try {
-      await store.ensureLayout(libraryDir);
-    } catch (err) {
-      throw httpError(400, `The library folder cannot be used: ${err.message}`);
-    }
-    await library.saveConfig(conn, { libraryDir, featureSetTag }, req.user.id);
-    res.json({ configured: true, libraryDir, featureSetTag });
+    await library.saveConfig(conn, { featureSetTag }, req.user.id);
+    res.json({ featureSetTag });
   }));
 
-  // POST /api/alphapulldown/library/proteomes - { upid, reviewedOnly }
-  router.post('/library/proteomes', auth, withConn('Failed to start the download', async (req, res, conn) => {
-    await requireSomeProject(coreApi, req.user);
-    const config = await requireLibrary(conn);
-    const body = req.body || {};
-    if (!uniprot.UPID.test(body.upid || '')) throw httpError(400, 'Not a proteome id (expected UP followed by 9 digits)');
-    const userId = req.user.id;
-    const state = store.startDownload({
-      libraryDir: config.libraryDir,
-      upid: body.upid,
-      reviewedOnly: !!body.reviewedOnly,
-      onDone: async metadata => {
-        const own = await coreApi.pool.getConnection();
-        try {
-          await library.insertProteome(own, metadata, userId);
-        } finally {
-          own.release();
-        }
+  // GET /api/alphapulldown/library/suggested - the suggested list, with live sizes
+  router.get('/library/suggested', auth, withConn('Failed to read the suggestions', async (req, res, conn) => {
+    const config = await library.loadConfig(conn);
+    const held = config.configured ? heldIndex(await heldProteomes(conn, config)) : new Map();
+    const results = [];
+    for (const s of SUGGESTED) {
+      try {
+        const card = await remembered(`card:${s.upid}`, () => uniprot.proteomeInfo(s.upid));
+        results.push({ ...summaryOf(card, held), suggestedName: s.name, emblFeatures: s.emblFeatures });
+      } catch (err) {
+        results.push({ upid: s.upid, suggestedName: s.name, emblFeatures: s.emblFeatures, error: err.message, warnings: [], inLibrary: [] });
       }
-    });
-    res.status(202).json(state);
+    }
+    res.json({ results });
   }));
 
-  // DELETE /api/alphapulldown/library/proteomes/:id - staff. A proteome that
-  // a project still points at is not removed: those projects' records (and
-  // their runs' provenance) must stay true.
+  // GET /api/alphapulldown/library/search?q= - UniProt proteomes by organism
+  // name, taxon id or proteome id
+  router.get('/library/search', auth, withConn('Proteome search failed', async (req, res, conn) => {
+    const q = String(req.query.q || '').trim();
+    if (!q) throw httpError(400, 'q is required');
+    if (q.length > 200) throw httpError(400, 'Search text is too long');
+    const config = await library.loadConfig(conn);
+    const held = config.configured ? heldIndex(await heldProteomes(conn, config)) : new Map();
+    let found;
+    try {
+      found = await remembered(`search:${q.toLowerCase()}`, () => uniprot.searchProteomes({ query: q }));
+    } catch (err) {
+      throw httpError(502, `UniProt did not answer the search: ${err.message}`);
+    }
+    for (const card of found) remote.set(`card:${card.upid}`, { at: Date.now(), value: card });
+    res.json({ results: found.map(card => summaryOf(card, held)) });
+  }));
+
+  // GET /api/alphapulldown/library/card/:upid - everything UniProt says about
+  // one proteome before it is taken, and what the library holds of it.
+  router.get('/library/card/:upid', auth, withConn('Failed to read the proteome', async (req, res, conn) => {
+    const upid = String(req.params.upid || '').toUpperCase();
+    if (!uniprot.UPID.test(upid)) throw httpError(400, 'Not a proteome id (expected UP followed by 9 digits)');
+    const config = await library.loadConfig(conn);
+    const held = config.configured ? (await heldProteomes(conn, config)).filter(h => h.upid === upid) : [];
+    let card;
+    let facets = null;
+    let offline = '';
+    try {
+      card = await remembered(`card:${upid}`, () => uniprot.proteomeInfo(upid));
+      facets = await remembered(`facets:${upid}`, () => uniprot.proteomeFacets(upid)).catch(() => null);
+    } catch (err) {
+      // What the library recorded when it took the proteome still tells the story.
+      if (held.length === 0) throw httpError(502, `UniProt did not answer: ${err.message}`);
+      card = held[0].card;
+      offline = `UniProt did not answer (${err.message}); this is what was recorded when the proteome was downloaded.`;
+    }
+    const sample = SUGGESTED.find(s => s.upid === upid);
+    res.json({
+      card,
+      warnings: warningsFor(card),
+      facets,
+      estimatedBytes: estimateDownloadBytes(card.proteinCount),
+      sizeIsEstimate: true,
+      emblFeatures: sample ? sample.emblFeatures : false,
+      offline,
+      held
+    });
+  }));
+
+  // GET /api/alphapulldown/library/downloads - recent downloads with progress
+  router.get('/library/downloads', auth, withConn('Failed to read the downloads', async (req, res) => {
+    res.json({ downloads: await downloads.list() });
+  }));
+
+  // POST /api/alphapulldown/library/downloads - { upid, isoforms }. Starts the
+  // download in the background (or returns the one already running); the same
+  // call restarts one that failed or was interrupted.
+  router.post('/library/downloads', auth, withConn('Failed to start the download', async (req, res, conn) => {
+    await requireSomeProject(coreApi, req.user);
+    await requireLibrary(conn);
+    const body = req.body || {};
+    const upid = String(body.upid || '').toUpperCase();
+    if (!uniprot.UPID.test(upid)) throw httpError(400, 'Not a proteome id (expected UP followed by 9 digits)');
+    res.status(202).json(await downloads.start({ upid, isoforms: !!body.isoforms, userId: req.user.id }));
+  }));
+
+  // DELETE /api/alphapulldown/library/proteomes/:id - staff. Removes the whole
+  // release (its all and reviewed files). A proteome that a project still
+  // points at is not removed: those projects' records (and their runs'
+  // provenance) must stay true.
   router.delete('/library/proteomes/:id', auth, staff, withConn('Failed to remove the proteome', async (req, res, conn) => {
     const config = await requireLibrary(conn);
     const row = await library.findProteome(conn, req.params.id);
     if (!row) throw httpError(404, 'Proteome not found');
-    const [{ n }] = await conn.query('SELECT COUNT(*) AS n FROM alphapulldown_project_sequences WHERE proteome_id = ?', [row.id]);
+    const rows = await conn.query('SELECT * FROM alphapulldown_library_proteomes WHERE upid = ? AND release_name = ?', [row.upid, row.release_name]);
+    const ids = rows.map(r => Number(r.id));
+    const [{ n }] = await conn.query(`SELECT COUNT(*) AS n FROM alphapulldown_project_sequences WHERE proteome_id IN (${ids.map(() => '?').join(', ')})`, ids);
     if (Number(n) > 0) throw httpError(409, `${Number(n).toLocaleString('en-GB')} protein(s) in projects come from this proteome. Remove them from those projects first.`);
-    const sets = await conn.query('SELECT set_key FROM alphapulldown_library_feature_sets WHERE proteome_id = ?', [row.id]);
+    const sets = await conn.query(`SELECT set_key FROM alphapulldown_library_feature_sets WHERE proteome_id IN (${ids.map(() => '?').join(', ')})`, ids);
     for (const set of sets) await store.removeFeatureSet(config.libraryDir, set.set_key);
-    await store.removeProteome(config.libraryDir, library.versionOf(row));
-    await conn.query('DELETE FROM alphapulldown_library_feature_sets WHERE proteome_id = ?', [row.id]);
-    await conn.query('DELETE FROM alphapulldown_library_proteomes WHERE id = ?', [row.id]);
+    for (const r of rows) await store.removeProteome(config.libraryDir, library.versionOf(r));
+    await conn.query(`DELETE FROM alphapulldown_library_feature_sets WHERE proteome_id IN (${ids.map(() => '?').join(', ')})`, ids);
+    await conn.query(`DELETE FROM alphapulldown_library_proteomes WHERE id IN (${ids.map(() => '?').join(', ')})`, ids);
     res.json({ success: true });
   }));
 

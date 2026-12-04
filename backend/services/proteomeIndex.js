@@ -4,11 +4,21 @@
 const { parseFasta } = require('./fastaTools');
 
 const HEADER = /^(sp|tr)\|([^|\s]+)\|(\S+)\s*(.*)$/;
+// A UniParc record (a proteome UniProt keeps no entries for): an UPI id and a status.
+const UNIPARC_HEADER = /^(UPI[0-9A-F]{10})\b\s*(.*)$/;
 
 function parseUniprotFasta(text) {
   const entries = [];
   for (const record of parseFasta(text)) {
     const m = HEADER.exec(record.header);
+    const uniparc = m ? null : UNIPARC_HEADER.exec(record.header);
+    if (uniparc && record.sequence) {
+      entries.push({
+        accession: uniparc[1], entry: uniparc[1], gene: '', description: `UniParc sequence (${uniparc[2] || 'no status'})`, organism: '',
+        reviewed: false, length: record.sequence.length, sequence: record.sequence, search: uniparc[1].toLowerCase()
+      });
+      continue;
+    }
     if (!m || !record.sequence) continue;
     const rest = m[4];
     const description = rest.replace(/\s+OS=.*$/, '').trim();

@@ -22,7 +22,13 @@ function ProteomeBrowser({ api, onAdd, adding, targetLabel }) {
   const [confirmingAll, setConfirmingAll] = useState(false);
 
   const loadLibrary = useCallback(() => api.get('/alphapulldown/library')
-    .then(res => setLibrary(res.data))
+    .then(res => setLibrary({
+      ...res.data,
+      // one line per file (all entries, reviewed only) of each release held
+      proteomes: res.data.proteomes.flatMap(p => p.files.map(f => ({
+        id: f.id, upid: p.upid, organism: p.organism, release: p.release, subset: f.subset, entries: f.entries
+      })))
+    }))
     .catch(err => setError(err.response?.data?.error || err.message)), [api]);
 
   useEffect(() => { loadLibrary(); }, [loadLibrary]);
@@ -106,7 +112,7 @@ function ProteomeBrowser({ api, onAdd, adding, targetLabel }) {
 
   if (!library) return <p className={styles.empty}>{error || 'Loading...'}</p>;
   if (!library.configured) {
-    return <p className={styles.warningBanner}>The shared library has no folder yet, so there are no proteomes to browse. Ask staff to set it up in Setup.</p>;
+    return <p className={styles.warningBanner}>The shared library folder is not set, so there are no proteomes to browse. Ask staff: it is set in core's .env.</p>;
   }
 
   return (

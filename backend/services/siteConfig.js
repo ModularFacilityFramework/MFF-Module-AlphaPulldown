@@ -1,0 +1,62 @@
+// The two folders that belong to the site, not to a user: the shared library
+// and the genetic databases. They come from core's one .env as
+// MODULE_ALPHAPULLDOWN_LIBRARY_DIR and MODULE_ALPHAPULLDOWN_GENETIC_DB_DIR,
+// read through coreApi.getModuleConfig() - never from the database, the Setup
+// tab or a default in this code. A missing or unusable value is reported as
+// such; no path is ever guessed. (A value added to .env is seen after core's
+// backend restarts.)
+const fs = require('fs');
+const path = require('path');
+const paths = require('./libraryPaths');
+
+const KEYS = { library: 'LIBRARY_DIR', geneticDb: 'GENETIC_DB_DIR' };
+const ENV_PREFIX = 'MODULE_ALPHAPULLDOWN_';
+
+let getConfig = () => ({});
+
+// Called once from register(coreApi).
+function init(coreApi) {
+  getConfig = () => (typeof coreApi.getModuleConfig === 'function' ? coreApi.getModuleConfig() || {} : {});
+}
+
+// One value, as { dir, problem }. problem is words for people, naming the key.
+function resolveDir(cfg, key, what) {
+  const raw = cfg[key];
+  if (raw === undefined || String(raw).trim() === '') {
+    return { dir: '', problem: `${what} is not set: add ${ENV_PREFIX}${key} to core's .env and restart core's backend.` };
+  }
+  const dir = String(raw).trim().replace(/\/+$/, '');
+  if (!paths.isValidLibraryDir(dir)) {
+    return { dir: '', problem: `${ENV_PREFIX}${key} is not usable: it must be an absolute path of letters, digits, dots, dashes and underscores.` };
+  }
+  return { dir, problem: '' };
+}
+
+function read(cfg = getConfig()) {
+  return {
+    library: resolveDir(cfg, KEYS.library, 'The library folder'),
+    geneticDb: resolveDir(cfg, KEYS.geneticDb, 'The genetic database folder')
+  };
+}
+
+function libraryDir() {
+  return read().library.dir;
+}
+
+function geneticDbDir() {
+  return read().geneticDb.dir;
+}
+
+// <genetic db>/pdb_seqres/pdb_seqres.txt when it is there, otherwise '' (the
+// pipeline then looks in the database folder itself).
+function pdbSeqresPath(dbDir = geneticDbDir()) {
+  if (!dbDir) return '';
+  const file = path.join(dbDir, 'pdb_seqres', 'pdb_seqres.txt');
+  try {
+    return fs.statSync(file).isFile() ? file : '';
+  } catch (err) {
+    return '';
+  }
+}
+
+module.exports = { KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath };

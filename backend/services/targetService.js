@@ -181,12 +181,18 @@ async function saveDraft(conn, { project, existing, name, chains, genome, reopen
 }
 
 // The library version of a genome to check own sequences against: the newest
-// release, the full proteome in preference to the reviewed-only one.
+// release (without isoforms in preference), the full proteome in preference to
+// the reviewed-only one.
 async function libraryVersionFor(conn, upid) {
   const rows = await conn.query('SELECT * FROM alphapulldown_library_proteomes WHERE upid = ?', [upid]);
   if (rows.length === 0) return null;
+  const baseRelease = row => row.release_name.replace(/i$/, '');
   return rows.slice().sort((a, b) => {
-    if (a.release_name !== b.release_name) return a.release_name < b.release_name ? 1 : -1;
+    if (baseRelease(a) !== baseRelease(b)) return baseRelease(a) < baseRelease(b) ? 1 : -1;
+    // the same release: one sequence per gene before the isoform variant
+    const isoA = a.release_name.endsWith('i') ? 1 : 0;
+    const isoB = b.release_name.endsWith('i') ? 1 : 0;
+    if (isoA !== isoB) return isoA - isoB;
     return (a.subset === 'all' ? 0 : 1) - (b.subset === 'all' ? 0 : 1);
   })[0];
 }
