@@ -16,7 +16,7 @@ function describeLibrary(held) {
   return `in the shared library (${held.map(h => `${h.release}, ${h.subset}`).join('; ')})`;
 }
 
-function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, onChoose, onAddToLibrary, onCheckAgain, addingToLibrary, libraryMessage }) {
+function TargetGenome({ api, stateKey, genome, chains, readOnly, onChoose }) {
   const [text, setText] = usePageState(`${stateKey}:genome-search`, '');
   const [results, setResults] = useState(null);
   const [via, setVia] = useState('search');
@@ -64,21 +64,15 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, o
 
   return (
     <div>
-      {genome ? (
+      {!genome && <p className={shared.hint}>No genome yet. Chains can only be confirmed as coming from a genome once there is one.</p>}
+      {genome && (
         <div className={styles.genomeCard}>
           <strong>{genome.organism}</strong>
           {` - proteome ${genome.upid}, taxon ${genome.taxId}`}
           {genome.proteomeType ? `, ${genome.proteomeType.toLowerCase()}` : ''}
           {genome.genomeAssembly && genome.genomeAssembly.id ? `, genome assembly ${genome.genomeAssembly.id}` : ''}
           {genome.chosenAt ? ` (chosen ${formatDate(genome.chosenAt)})` : ''}
-          <div>
-            {splitText(genome.reviewedCount, genome.unreviewedCount)
-              ? `Its proteins: ${splitText(genome.reviewedCount, genome.unreviewedCount)}. Reviewed (Swiss-Prot) entries are curator-checked; the annotation of unreviewed (TrEMBL) ones is automatic.`
-              : 'Reviewed and unreviewed numbers were not recorded for this choice yet; saving the bait records them.'}
-          </div>
         </div>
-      ) : (
-        <p className={shared.hint}>No genome chosen yet. Chains can only be confirmed as coming from a genome once you choose one.</p>
       )}
 
       {!readOnly && (
@@ -123,22 +117,6 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, needsLibrary, o
         </>
       )}
 
-      {needsLibrary && genome && (
-        <div className={shared.warningBanner}>
-          <span>
-            {`Your own sequences can only be checked against ${genome.upid} once that proteome is in the shared library. Adding it takes all its entries (reviewed and unreviewed), canonical sequences only.`}
-          </span>
-          {!readOnly && (
-            <div className={shared.controls}>
-              <button type="button" className={shared.btnBlue} onClick={onAddToLibrary} disabled={addingToLibrary}>
-                {addingToLibrary ? 'Starting...' : 'Add it to the library'}
-              </button>
-              <button type="button" className={shared.btnGray} onClick={onCheckAgain}>Check again</button>
-              {libraryMessage && <span>{libraryMessage}</span>}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }

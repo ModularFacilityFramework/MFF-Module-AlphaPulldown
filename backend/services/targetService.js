@@ -198,15 +198,15 @@ async function libraryVersionFor(conn, upid) {
   })[0];
 }
 
-// Checks every chain of the target against its genome and stores the
-// results. Returns the freshly loaded record.
-async function validateTarget(conn, targetRow, userId) {
-  const target = await loadFull(conn, targetRow);
+// Checks chains against a genome: [{ status, basis, detail, match, proteome }]
+// in their order, and the library copy that was searched (null when none was
+// needed or held).
+async function checkChains(conn, genome, chains) {
   let entries = null;
   let used = null;
-  if (target.genome && target.chains.some(c => c.origin !== 'uniprot')) {
+  if (genome && chains.some(c => c.origin !== 'uniprot')) {
     const config = await library.loadConfig(conn);
-    const row = config.configured ? await libraryVersionFor(conn, target.genome.upid) : null;
+    const row = config.configured ? await libraryVersionFor(conn, genome.upid) : null;
     if (row) {
       try {
         entries = await libraryStore.loadIndex(config.libraryDir, library.versionOf(row));
@@ -219,14 +219,26 @@ async function validateTarget(conn, targetRow, userId) {
       }
     }
   }
+  const results = chains.map(chain => {
+    const result = rules.checkChain(chain, genome, entries);
+    const out = { status: result.status, basis: result.basis, detail: result.detail, match: result.match };
+    if (used && chain.origin !== 'uniprot') out.proteome = used;
+    return out;
+  });
+  return { results, used };
+}
+
+// Checks every chain of the target against its genome and stores the
+// results. Returns the freshly loaded record.
+async function validateTarget(conn, targetRow, userId) {
+  const target = await loadFull(conn, targetRow);
+  const { results, used } = await checkChains(conn, target.genome, target.chains);
   const checkedAt = new Date();
-  for (const chain of target.chains) {
-    const result = rules.checkChain(chain, target.genome, entries);
-    const detail = { basis: result.basis, detail: result.detail, match: result.match };
-    if (used && chain.origin !== 'uniprot') detail.proteome = used;
+  for (let i = 0; i < target.chains.length; i += 1) {
+    const { status, ...detail } = results[i];
     await conn.query(
       'UPDATE alphapulldown_target_chains SET validation_status = ?, validation_json = ?, validated_at = ? WHERE id = ?',
-      [result.status, JSON.stringify(detail), checkedAt, chain.id]
+      [status, JSON.stringify(detail), checkedAt, target.chains[i].id]
     );
   }
   await conn.query('UPDATE alphapulldown_targets SET validated_at = ? WHERE id = ?', [checkedAt, targetRow.id]);
@@ -277,6 +289,7 @@ module.exports = {
   saveDraft,
   validateTarget,
   libraryVersionFor,
+  checkChains,
   deleteTarget,
   listTargets
 };

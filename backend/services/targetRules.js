@@ -288,7 +288,14 @@ function methodsText(target) {
     const g = target.genome;
     const assembly = g.genomeAssembly && g.genomeAssembly.id ? `, genome assembly ${g.genomeAssembly.id}` : '';
     const type = g.proteomeType ? `, ${g.proteomeType.toLowerCase()}` : '';
-    sentences.push(`The source genome was chosen by the user as the UniProt proteome ${g.upid} (${g.organism}, taxon ${g.taxId}${type}${assembly}).`);
+    const what = `UniProt proteome ${g.upid} (${g.organism}, taxon ${g.taxId}${type}${assembly})`;
+    if (g.via === 'chain' && g.fromAccession) {
+      sentences.push(`The source genome was taken from the proteome cross-reference of UniProt entry ${g.fromAccession}: ${what}.`);
+    } else {
+      const instead = g.insteadOf ? `, in place of ${g.insteadOf.upid}, the proteome cross-referenced by UniProt entry ${g.insteadOf.accession}` : '';
+      sentences.push(`The source genome was chosen by the user as the ${what}${instead}.`);
+    }
+    if (g.changedFrom) sentences.push(`It replaced the genome recorded before, ${g.changedFrom}${g.chosenAt ? `, on ${formatDate(g.chosenAt)}` : ''}.`);
     sentences.push(...genomeSetSentences(target));
     const checked = target.chains.filter(c => c.validation && c.validation.status === 'matched');
     const notMatched = target.chains.filter(c => !c.validation || c.validation.status !== 'matched');

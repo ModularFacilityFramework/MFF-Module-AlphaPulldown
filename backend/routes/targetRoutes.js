@@ -22,13 +22,16 @@ const { projectDir, isInside, MODULE_DIRNAME } = require('../services/projectPat
 const workspaceFiles = require('../services/workspaceFiles');
 const science = require('../services/scienceProjects');
 const items = require('../services/projectItems');
+const genomePick = require('../services/genomePick');
 const { httpError } = require('../services/httpError');
 const { nameLookup } = require('../services/people');
 
 const TARGETS_DIRNAME = 'targets';
 const MODEL_STORE_SOURCES = ['pdb', 'alphafold_db'];
 const UPLOAD_SOURCES = ['upload', 'abcfold'];
-const GENOME_VIA = ['search', 'suggestion', 'upid'];
+// 'chain': taken from the proteome cross-reference of a chain's UniProt entry;
+// the others are the user's own choice by hand.
+const GENOME_VIA = ['search', 'suggestion', 'upid', 'chain'];
 
 function safeFilename(raw) {
   const base = path.basename(String(raw || '')).replace(/[^\w.-]/g, '_').slice(0, 200);
@@ -63,6 +66,29 @@ function uniprotRecord(entry) {
     releaseDate: entry.releaseDate,
     fetchedAt: new Date().toISOString()
   };
+}
+
+// Where the genome came from. 'chain' is believed only when a chain of the
+// bait really is a UniProt entry listing that proteome; a hand choice made in
+// place of the entry's proteome records which one that was.
+function recordSource(genome, wanted, chains) {
+  const lists = (accession, upid) => chains.some(c => c.accession === accession && c.uniprot && (c.uniprot.proteomes || []).some(p => p.upid === upid));
+  const { detail, upid } = genome;
+  if (wanted.via === 'chain' && lists(String(wanted.fromAccession || ''), upid)) {
+    detail.via = 'chain';
+    detail.fromAccession = String(wanted.fromAccession);
+    delete detail.insteadOf;
+    return;
+  }
+  // The entry it was once taken from has left the bait: it now stands as the user's choice.
+  if (detail.via === 'chain' && !lists(detail.fromAccession, upid)) {
+    detail.via = GENOME_VIA.includes(wanted.via) && wanted.via !== 'chain' ? wanted.via : 'search';
+    delete detail.fromAccession;
+  }
+  const suggested = wanted.suggested || {};
+  if (suggested.upid && suggested.upid !== upid && lists(String(suggested.accession || ''), suggested.upid)) {
+    detail.insteadOf = { upid: suggested.upid, accession: String(suggested.accession) };
+  }
 }
 
 module.exports = function buildRouter(coreApi) {
@@ -211,6 +237,72 @@ module.exports = function buildRouter(coreApi) {
     });
   }));
 
+  // GET /api/alphapulldown/target/chain-genome?accession= - the proteome a
+  // UniProt entry belongs to, to take as the bait's genome (null, with the
+  // reason, when the entry lists none).
+  router.get('/target/chain-genome', auth, handle('Failed to find the proteome of the entry', async (req, res) => {
+    const accession = String(req.query.accession || '').trim().toUpperCase();
+    if (!rules.ACCESSION.test(accession)) throw httpError(400, 'Not a UniProt accession.');
+    let entry;
+    try {
+      entry = await uniprot.fetchEntry(accession);
+    } catch (err) {
+      throw uniprotFailure(accession, err);
+    }
+    const ids = genomePick.proteomeIds(entry).slice(0, genomePick.MOST_CONSIDERED);
+    if (ids.length === 0) return res.json({ accession, genome: null, reason: genomePick.noProteomeReason(entry) });
+    const answers = await Promise.allSettled(ids.map(upid => uniprot.proteomeInfo(upid)));
+    const cards = answers.filter(a => a.status === 'fulfilled').map(a => a.value);
+    if (cards.length === 0) throw httpError(502, `UniProt could not be reached: ${answers[0].reason.message}`);
+    const { card, reason } = genomePick.pickProteome(entry, cards);
+    const { upid, organism, taxId, proteinCount, reviewedCount, unreviewedCount } = card;
+    return res.json({ accession, genome: { upid, organism, taxId, proteinCount, reviewedCount, unreviewedCount }, reason });
+  }));
+
+  // POST /api/alphapulldown/target/check - { genomeUpid, chains: [{ origin,
+  // accession, sequence }] }: what saving would find, before anything is saved.
+  // A chain with no sequence yet gets null.
+  router.post('/target/check', auth, handle('Failed to check the chains', async (req, res) => {
+    const body = req.body || {};
+    const upid = String(body.genomeUpid || '');
+    if (!uniprot.UPID.test(upid)) throw httpError(400, 'The genome must be a UniProt proteome id (UP followed by 9 digits).');
+    const input = Array.isArray(body.chains) ? body.chains.slice(0, rules.MAX_CHAINS) : [];
+    let info;
+    try {
+      info = await uniprot.proteomeInfo(upid);
+    } catch (err) {
+      throw /answered 404/.test(err.message) ? httpError(404, `UniProt has no proteome ${upid}.`) : httpError(502, `UniProt could not be reached: ${err.message}`);
+    }
+    const chains = [];
+    for (let i = 0; i < input.length; i += 1) {
+      const raw = input[i] || {};
+      const origin = raw.origin === 'uniprot' ? 'uniprot' : 'sequence';
+      const accession = origin === 'uniprot' ? String(raw.accession || '').trim().toUpperCase() : null;
+      const sequence = rules.cleanSequence(raw.sequence);
+      let record = null;
+      if (origin === 'uniprot' && rules.ACCESSION.test(accession)) {
+        try {
+          record = uniprotRecord(await uniprot.fetchEntry(accession));
+        } catch (err) {
+          throw uniprotFailure(accession, err);
+        }
+      }
+      chains.push({ index: i, label: String(raw.label || `chain ${i + 1}`).slice(0, 100), origin, accession, sequence, uniprot: record });
+    }
+    const ready = chains.filter(c => c.sequence && (c.origin !== 'uniprot' || c.uniprot));
+    const genome = { upid, organism: info.organism, taxId: info.taxId };
+    const { results } = await db(conn => service.checkChains(conn, genome, ready));
+    const checked = ready.map((c, i) => ({ ...c, validation: results[i] }));
+    const chimera = rules.assessChimera(checked);
+    res.json({
+      chains: chains.map(c => {
+        const found = checked.find(x => x.index === c.index);
+        return found ? found.validation : null;
+      }),
+      chimera: { flagged: chimera.flagged, chains: chimera.chains }
+    });
+  }));
+
   // ---- the targets of a project ----------------------------------------------------
 
   // GET /api/alphapulldown/projects/:id/targets - the targets of a Science
@@ -314,9 +406,11 @@ module.exports = function buildRouter(coreApi) {
           upid,
           organism,
           taxId,
-          detail: { ...rest, input: String(wanted.input || '').slice(0, 200), via: GENOME_VIA.includes(wanted.via) ? wanted.via : 'search', chosenAt: new Date().toISOString() }
+          detail: { ...rest, input: String(wanted.input || '').slice(0, 200), via: GENOME_VIA.includes(wanted.via) && wanted.via !== 'chain' ? wanted.via : 'search', chosenAt: new Date().toISOString() }
         };
+        if (existing && existing.genome) genome.detail.changedFrom = existing.genome.upid;
       }
+      recordSource(genome, wanted, chains);
     }
 
     const reopened = !!existing && existing.status === 'confirmed'
@@ -334,6 +428,14 @@ module.exports = function buildRouter(coreApi) {
           chains: chains.map(c => ({ label: c.label, origin: c.origin, accession: c.accession, length: c.sequence.length, copies: c.copies, edit: c.edit.kind })),
           genome: genome ? genome.upid : null
         });
+        const before = existing && existing.genome ? existing.genome.upid : null;
+        const after = genome ? genome.upid : null;
+        if (before !== after) {
+          const detail = (genome && genome.detail) || {};
+          await service.addEvent(conn, saved.id, req.user.id, 'genome_set', {
+            from: before, to: after, via: detail.via || null, fromAccession: detail.fromAccession || null, insteadOf: detail.insteadOf || null
+          });
+        }
         if (reopened) await service.addEvent(conn, saved.id, req.user.id, 'reopened', { reason: 'chains or genome changed' });
         await conn.commit();
       } catch (err) {

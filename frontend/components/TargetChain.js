@@ -34,7 +34,7 @@ function searchSummary(results, reviewedOnly) {
   return `Showing ${splitText(listed, others)}, reviewed first (UniProt matched ${splitText(reviewed, unreviewed)}).`;
 }
 
-function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, reviewedOnly = false, onReviewedOnly = () => {} }) {
+function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, preview = null, reviewedOnly = false, onReviewedOnly = () => {} }) {
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState('');
   // The search text is part of the chain's draft, so it is remembered with it.
@@ -50,7 +50,8 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, r
   const differs = !!original && chain.sequence.replace(/\s+/g, '').toUpperCase() !== original;
   // The check result belongs to the saved version of this chain only.
   const unchanged = chain.saved && chain.saved.sequence === chain.sequence && chain.saved.accession === (chain.origin === 'uniprot' ? accession : null);
-  const validation = unchanged ? chain.saved.validation : null;
+  // A chain not saved as it stands shows what saving would find.
+  const validation = preview || (unchanged ? chain.saved.validation : null);
   const verdict = validation ? STATUS_WORDS[validation.status] : null;
 
   function lookup(code) {
@@ -220,12 +221,12 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, r
       {chain.saved && chain.saved.editSummary && unchanged && <p className={styles.verdict}>{`Edit recorded: ${chain.saved.editSummary}.`}</p>}
       {verdict && (
         <p className={styles.verdict}>
-          <strong className={verdict.className}>{verdict.text}. </strong>
+          <strong className={verdict.className}>{verdict.text}{preview ? ' (not saved yet)' : ''}. </strong>
           {validation.detail}
           {validation.match && statusText(validation.match.reviewed) ? ` ${validation.match.accession} is ${statusText(validation.match.reviewed)}.` : ''}
         </p>
       )}
-      {!verdict && chain.saved && <p className={styles.verdict}>Changed since it was last saved and checked.</p>}
+      {!verdict && chain.saved && !unchanged && <p className={styles.verdict}>Changed since it was last saved and checked.</p>}
     </div>
   );
 }
