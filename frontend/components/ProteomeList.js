@@ -5,16 +5,9 @@ import React from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
 import { formatBytes, count, percentText, splitText, releaseText } from '../utils/libraryFormat';
 import { downloadChoice, heldReleases } from '../utils/releaseState';
+import DownloadButton from './DownloadButton';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
-
-function DownloadButton({ choice, onClick, forAnyProject }) {
-  return forAnyProject(
-    <button type="button" className={choice.disabled ? styles.btnGray : styles.btnGreen} onClick={onClick} disabled={choice.disabled}>
-      {choice.label}
-    </button>
-  );
-}
 
 function bytesNumber(p) {
   return p.estimatedBytes || 0;
@@ -90,6 +83,8 @@ function ProteomeList({ rows, tableKey, suggested, held, currentRelease, isoform
                   {' '}
                   <DownloadButton
                     choice={downloadChoice(heldReleases(held, p.upid), currentRelease, isoforms)}
+                    proteins={p.proteinCount}
+                    bytes={p.estimatedBytes}
                     onClick={() => onDownload(p.upid)}
                     forAnyProject={forAnyProject}
                   />

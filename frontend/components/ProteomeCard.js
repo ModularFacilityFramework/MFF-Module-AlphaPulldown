@@ -6,6 +6,7 @@ import { formatDate, formatDateTime } from '../utils/dates';
 import { formatBytes, count, percentText, splitText, releaseText, safeUrl } from '../utils/libraryFormat';
 import { downloadChoice, heldReleases } from '../utils/releaseState';
 import ProteinSetHelp from './ProteinSetHelp';
+import DownloadButton from './DownloadButton';
 import FeatureSets from './FeatureSets';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
@@ -269,11 +270,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, onDownload, 
         <input type="checkbox" checked={isoforms} onChange={e => onIsoforms(e.target.checked)} />
         <span>Include isoforms (extra alternative sequences of the same genes; by default only the canonical sequence of each gene is taken)</span>
       </label>
-      {forAnyProject(
-        <button type="button" className={choice.disabled ? styles.btnGray : styles.btnGreen} onClick={() => onDownload(c.upid)} disabled={choice.disabled}>
-          {choice.label}
-        </button>
-      )}
+      <DownloadButton key={c.upid} choice={choice} proteins={c.proteinCount} bytes={data.estimatedBytes} onClick={() => onDownload(c.upid)} forAnyProject={forAnyProject} />
       {held.length > 0 && <p className={styles.hint}>A release the library already holds is kept as it is, never overwritten or downloaded again.</p>}
       {held.map(h => <LocalState key={h.release} h={h} canRemove={canManage} onRemove={onRemove} removing={false} />)}
     </div>

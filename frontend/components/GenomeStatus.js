@@ -5,11 +5,11 @@
 // one asks first. onReady is called when the download has landed.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { count, formatBytes, splitText, releaseText } from '../utils/libraryFormat';
+import { VERY_LARGE_PROTEINS } from '../utils/releaseState';
 import shared from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 
 const POLL_MS = 2000;
-export const VERY_LARGE_PROTEINS = 20000;
 
 function GenomeStatus({ api, genome, readOnly, onReady }) {
   const { upid } = genome;

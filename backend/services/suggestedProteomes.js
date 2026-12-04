@@ -1,9 +1,12 @@
-// The proteomes the Library tab suggests before any search: model organisms
-// the facility's users ask for. The ids were checked against UniProt 2026_04
-// (04/12/2026). Sizes and counts are read live from UniProt, not kept here.
+// The proteomes the Library tab suggests before any search, in two groups:
+// model organisms the facility's users ask for, and the 16 organisms EMBL
+// offers precomputed AlphaPulldown features for
+// (https://s3.embl.de/alphapulldown/index.html, input_features/). The ids were
+// checked against UniProt 2026_04 (04/12/2026): all reference proteomes.
+// Sizes and counts are read live from UniProt, not kept here.
 //
-// emblFeatures: EMBL's precomputed AlphaPulldown features exist for this
-// proteome. They are AlphaFold 2 features, not the AlphaFold 3 input this
+// emblFeatures: EMBL has precomputed features for this proteome. Those of
+// these organisms are AlphaFold 2 features, not the AlphaFold 3 input this
 // module builds, so they do not replace building them here.
 const SUGGESTED = [
   { upid: 'UP000000625', name: 'Escherichia coli K12', emblFeatures: true },
@@ -15,4 +18,25 @@ const SUGGESTED = [
   { upid: 'UP000000757', name: 'Mycolicibacterium smegmatis mc2155', emblFeatures: false }
 ];
 
-module.exports = { SUGGESTED };
+const EMBL_MODELS = [
+  ['UP000006548', 'Arabidopsis thaliana'],
+  ['UP000001940', 'Caenorhabditis elegans'],
+  ['UP000000559', 'Candida albicans'],
+  ['UP000000437', 'Danio rerio'],
+  ['UP000002195', 'Dictyostelium discoideum'],
+  ['UP000000803', 'Drosophila melanogaster'],
+  ['UP000000625', 'Escherichia coli K12'],
+  ['UP000008827', 'Glycine max'],
+  ['UP000005640', 'Homo sapiens'],
+  ['UP000000805', 'Methanocaldococcus jannaschii'],
+  ['UP000000589', 'Mus musculus'],
+  ['UP000059680', 'Oryza sativa'],
+  ['UP000002494', 'Rattus norvegicus'],
+  ['UP000002311', 'Saccharomyces cerevisiae'],
+  ['UP000002485', 'Schizosaccharomyces pombe'],
+  ['UP000007305', 'Zea mays']
+].map(([upid, name]) => ({ upid, name, emblFeatures: true }));
+
+const hasEmblFeatures = upid => [...SUGGESTED, ...EMBL_MODELS].some(s => s.upid === upid && s.emblFeatures);
+
+module.exports = { SUGGESTED, EMBL_MODELS, hasEmblFeatures };
