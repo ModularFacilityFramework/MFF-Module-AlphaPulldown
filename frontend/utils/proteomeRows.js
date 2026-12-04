@@ -31,3 +31,10 @@ export function proteomeRows({ listed, held, found, query }) {
   const searched = found && found.q === String(query).trim() ? new Set(hits.map(h => h.upid)) : new Set();
   return all.filter(row => searched.has(row.upid) || matches(row, words));
 }
+
+// What the "Reviewed, unreviewed" column sorts by: the reviewed count, then the
+// unreviewed one, as one number; null (sorted last) when not recorded.
+export function reviewedOrder(row) {
+  if (row.reviewedCount === null || row.reviewedCount === undefined) return null;
+  return Number(row.reviewedCount) * 1e9 + Number(row.unreviewedCount || 0);
+}
