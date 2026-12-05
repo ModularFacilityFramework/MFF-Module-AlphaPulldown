@@ -24,6 +24,7 @@ const libraryPaths = require('../services/libraryPaths');
 const { namesWithFeatures } = require('../services/featureFiles');
 const provenance = require('../services/provenance');
 const manifest = require('../../module.manifest.json');
+const siteConfig = require('../services/siteConfig');
 
 const FEATURES_DIRNAME = 'features';
 const MAX_LISTED_RUNS = 50;
@@ -154,7 +155,7 @@ module.exports = function buildRouter(coreApi) {
   function buildFiles(info, email, slug) {
     return plan.buildRunFiles({
       slug,
-      settings: info.settings,
+      settings: { ...info.settings, ...siteConfig.mambaSettings() },
       email,
       resources: plan.msaResources(info.settings, info.toDo),
       proteins: info.proteins,

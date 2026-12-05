@@ -11,6 +11,8 @@ const paths = require('./libraryPaths');
 
 const KEYS = { library: 'LIBRARY_DIR', geneticDb: 'GENETIC_DB_DIR' };
 const ENV_PREFIX = 'MODULE_ALPHAPULLDOWN_';
+// Optional: where jobs find micromamba. See msaPlan.activationLines.
+const MAMBA_KEYS = { mamba_exe: 'MAMBA_EXE', mamba_root: 'MAMBA_ROOT_PREFIX' };
 
 let getConfig = () => ({});
 
@@ -59,4 +61,10 @@ function pdbSeqresPath(dbDir = geneticDbDir()) {
   }
 }
 
-module.exports = { KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath };
+// { mamba_exe, mamba_root }: '' for one that is not set or is not a plain
+// absolute path.
+function mambaSettings(cfg = getConfig()) {
+  return Object.fromEntries(Object.entries(MAMBA_KEYS).map(([name, key]) => [name, resolveDir(cfg, key, key).dir]));
+}
+
+module.exports = { KEYS, MAMBA_KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath, mambaSettings };

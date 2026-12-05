@@ -121,7 +121,7 @@ test('shell quoting survives a quote and refuses a newline', () => {
 test('the submit script carries the resources, the activation and the xargs loop', () => {
   const resources = plan.msaResources(SETTINGS, 10);
   const script = plan.buildSubmitScript({ slug: 'ap-msa-P3', settings: SETTINGS, email: 'a@b.org', resources, count: 10 });
-  assert.match(script, /^#!\/bin\/bash -i/);
+  assert.match(script, /^#!\/bin\/bash\n/);
   assert.match(script, /#SBATCH --job-name=ap-msa-P3/);
   assert.match(script, /#SBATCH --partition=cpu/);
   assert.match(script, /#SBATCH --cpus-per-task=32/);
@@ -135,6 +135,41 @@ test('the submit script carries the resources, the activation and the xargs loop
   const bare = plan.buildSubmitScript({ slug: 's', settings: { ...SETTINGS, msa_partition: '', env_manager: 'conda' }, resources, count: 10 });
   assert.ok(!bare.includes('--partition') && !bare.includes('--mail-user'));
   assert.match(bare, /conda activate alphafold3_alphapulldown/);
+});
+
+test('the environment is set up without an interactive shell', { skip: process.platform === 'win32' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'msa-env-'));
+  try {
+    // a stand-in for micromamba: its hook defines the shell function
+    const program = path.join(dir, 'micromamba');
+    fs.writeFileSync(program, [
+      '#!/bin/sh',
+      'echo \'micromamba() { echo "activated $2 root=$MAMBA_ROOT_PREFIX ps=$PS1"; }\'',
+      ''
+    ].join('\n'), { mode: 0o755 });
+    const run = (settings, env) => {
+      const script = ['set -uo pipefail', ...plan.activationLines({ ...SETTINGS, ...settings }), ''].join('\n');
+      // (stdin ignored, as in a batch job)
+      return spawnSync('bash', ['-c', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', HOME: dir, ...env } });
+    };
+    // the site's setting
+    const set = run({ mamba_exe: program, mamba_root: dir }, {});
+    assert.strictEqual(set.status, 0, set.stderr);
+    assert.strictEqual(set.stdout, `activated alphafold3_alphapulldown root=${dir} ps=\n`);
+    assert.strictEqual(set.stderr, '');
+    // else where the server's shell setup says it is, without its warnings
+    fs.writeFileSync(path.join(dir, '.bashrc'), `echo noise\nexport MAMBA_EXE=${program}\nexport MAMBA_ROOT_PREFIX=${dir}/root\n`);
+    const asked = run({}, {});
+    assert.strictEqual(asked.status, 0, asked.stderr);
+    assert.ok(asked.stdout.startsWith('activated alphafold3_alphapulldown root='), asked.stdout);
+    assert.ok(!/job control|process group|noise/.test(asked.stdout + asked.stderr));
+    // not found at all: said, and nothing goes on
+    const missing = run({ mamba_exe: path.join(dir, 'gone'), mamba_root: dir }, {});
+    assert.strictEqual(missing.status, 7);
+    assert.match(missing.stderr, /^Stopped before searching: micromamba was not found/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('only one plain address goes into the submit script', () => {
