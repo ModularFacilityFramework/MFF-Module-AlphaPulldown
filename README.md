@@ -132,7 +132,7 @@ Shared sets: `features/` is one data store for this module and the ABCFold modul
 
 ## Genetic databases tab
 
-Lists the databases in the genetic database folder and updates and checks them (`backend/services/geneticDbs.js`, `dbWorker.js`, `dbJobs.js`, `routes/geneticDbRoutes.js`). ABCFold shows the same panel through `coreApi.callModule`, so this is the one updater. For staff and the roles granted "databases" on the Page Access tab.
+Lists the databases in the genetic database folder and updates and checks them (`backend/services/geneticDbs.js`, `dbWorker.js`, `dbJobs.js`, `routes/geneticDbRoutes.js`). ABCFold shows the same panel through `coreApi.callModule`, so this is the one updater. For staff and the roles granted "databases" on the Page Access tab; through ABCFold, for whoever holds ABCFold's own "databases" page.
 
 - PDB: rsync of the divided mmCIF files from RCSB, unpacking into `pdb_mmcif/mmcif_files`, then pdb_seqres from wwPDB, in that order. AlphaFold 3 sequence files: the files its `fetch_databases` script names.
 - Files are only replaced by renaming a finished copy over them. Everything the updater keeps is in `.database-updates/` in the database folder (job folders, locks, partial downloads).
