@@ -48,7 +48,7 @@ test('a job folder is in precompute-runs/, only features/ is writable by others,
     fs.chmodSync(path.join(library, 'features'), 0o2775); // as a site may have left it
     const setDir = await store.ensureFeatureSet(library, KEY, { proteome: {}, config: {} }, { service: true });
     const settings = await load({ query: async () => [] }, '2026-12-04');
-    assert.strictEqual(settings.msa_partition, 'cpu');
+    assert.strictEqual(settings.msa_partition, 'bulk');
     const ids = await runs.prepareJobs({
       run: { id: 3, set_key: KEY }, proteins: [{ name: 'P1', sequence: 'mkt', length: 3 }], libraryDir: library, setDir, settings, user: { id: 1 }, method: 'af3', hardware: 'cpu/8cpu'
     });
@@ -56,7 +56,7 @@ test('a job folder is in precompute-runs/, only features/ is writable by others,
     assert.strictEqual(rows[0].run_dir, path.join('precompute-runs', 'run-3-batch-7'));
     const dir = path.join(library, rows[0].run_dir);
     const script = fs.readFileSync(path.join(dir, 'submit.sh'), 'utf8');
-    assert.match(script, /#SBATCH --partition=cpu/);
+    assert.match(script, /#SBATCH --partition=bulk\n#SBATCH --requeue\n/);
     assert.match(script, /umask 022/);
     assert.match(script, /! -O "\$dir"/);
     assert.ok(!script.includes('--mail-user'));
@@ -136,7 +136,7 @@ test('the progress line counts each protein once, and the jobs apart', () => {
     state: i < 41 ? 'RUNNING' : 'PENDING', slurm_job_id: String(i + 1), names_json: JSON.stringify(Array(28).fill('P'))
   }));
   const jobs = runPlan.jobCounts([...live, { state: 'NOT_SENT', slurm_job_id: null, names_json: '["P"]' }]);
-  assert.deepStrictEqual(jobs, { total: 197, waiting: 0, running: 41, queued: 155, perJob: 28 });
+  assert.deepStrictEqual(jobs, { total: 197, waiting: 0, running: 41, queued: 155, requeued: 0, perJob: 28 });
   // 16 jobs have named their protein, the other running ones are starting up
   const run = { state: 'running', counts: { total: 5462, done: 0, running: 16, failed: 0, left: 5446 }, jobs };
   assert.strictEqual(progressText(run),
@@ -205,4 +205,76 @@ test('the template date is today unless one was chosen', () => {
   assert.strictEqual(normalizeSettings({ max_template_date: '2021-09-30' }).values.max_template_date, '2021-09-30');
   assert.strictEqual(isDay('2026-02-28'), true);
   for (const bad of ['2026-02-30', '28/02/2026', '', null]) assert.strictEqual(isDay(bad), false);
+});
+
+// Other work takes a job's place: it is in the queue again, nothing has failed,
+// and what it had finished keeps its time.
+test('a job put back in the queue counts as requeued, not failed', async () => {
+  const library = fs.mkdtempSync(path.join(os.tmpdir(), 'apfeat-'));
+  siteConfig.init({ getModuleConfig: () => ({ LIBRARY_DIR: library, GENETIC_DB_DIR: '/db' }) });
+  const runDir = path.join('precompute-runs', 'run-1-batch-5');
+  const dir = path.join(library, runDir);
+  fs.mkdirSync(dir, { recursive: true });
+  const line = (i, status, seconds = 0) => `${i}\t300\t${seconds}\t0\t${status}\t1\t0\tn1\t77\n`;
+  fs.writeFileSync(path.join(dir, 'timings.tsv'), line(1, 'running') + line(1, 'ok', 50) + line(2, 'running'));
+  fs.writeFileSync(path.join(dir, 'restarts'), '0\n');
+  const row = { id: 5, run_id: 1, user_id: 1, state: 'RUNNING', slurm_job_id: '77', run_dir: runDir, names_json: '["P1","P2"]', message: '', ingested: 0, requeues: 0, preempted_since: 0, mode: 'features' };
+  const results = new Map();
+  const cancelled = [];
+  let runStatus = 'running';
+  let answer = { state: 'PREEMPTED' };
+  const conn = {
+    batch: async () => {}, // the speed samples
+    query: async (sql, values) => {
+      if (sql.startsWith('SELECT status FROM alphapulldown_feature_runs')) return [{ status: runStatus }];
+      if (sql.startsWith('SELECT * FROM alphapulldown_feature_jobs')) return [{ ...row }];
+      if (sql.startsWith('SELECT name, status')) return [...results].map(([name, status]) => ({ name, status }));
+      if (sql.includes('INSERT INTO alphapulldown_feature_results')) results.set(values[2], values[4]);
+      if (sql.startsWith('UPDATE alphapulldown_feature_jobs SET state')) [row.state, row.message, row.ingested, row.requeues, row.preempted_since] = values;
+      return [];
+    }
+  };
+  const coreApi = {
+    featureRefreshMs: 0,
+    callModuleAsUser: async (user, moduleId, method, route) => {
+      if (method === 'POST') cancelled.push(route);
+      return { ok: true, data: answer };
+    }
+  };
+  const runs = createFeatureRuns(coreApi, fn => fn(conn));
+  const counted = () => runPlan.counts(['P1', 'P2'], new Set(['P1']), [...results].map(([name, status]) => ({ name, status, job_id: 5 })), new Set([5])).counts;
+  try {
+    // Slurm may call it preempted before the new start is recorded
+    await runs.refresh(1, { now: true });
+    assert.deepStrictEqual([row.state, row.ingested, row.requeues], ['REQUEUED', 0, 1]);
+    assert.deepStrictEqual([...results], [['P1', 'ok'], ['P2', 'requeued']]);
+    assert.deepStrictEqual(counted(), { total: 2, done: 1, running: 0, failed: 0, left: 1 });
+    assert.deepStrictEqual(runPlan.jobCounts([row]), { total: 1, waiting: 0, running: 0, queued: 1, requeued: 1, perJob: 2 });
+
+    // started again: the finished protein is skipped, its search still counts
+    answer = { state: 'RUNNING', restarts: 1 };
+    fs.writeFileSync(path.join(dir, 'restarts'), '1\n');
+    fs.appendFileSync(path.join(dir, 'timings.tsv'), line(1, 'skipped') + line(2, 'running'));
+    await runs.refresh(1, { now: true });
+    assert.deepStrictEqual([row.state, row.requeues, row.preempted_since], ['RUNNING', 1, 0]);
+    assert.deepStrictEqual([...results], [['P1', 'ok'], ['P2', 'running']]);
+
+    // a job an earlier version took for ended is asked about again
+    Object.assign(row, { state: 'PREEMPTED', ingested: 1 });
+    answer = { state: 'PENDING', restarts: 2 };
+    runStatus = 'stopped';
+    await runs.refresh(1, { now: true });
+    assert.deepStrictEqual([row.state, row.ingested, row.requeues], ['PENDING', 0, 2]);
+    assert.deepStrictEqual(cancelled, ['/external/jobs/77/cancel']);
+
+    // preempted for good: after a while it has ended
+    Object.assign(row, { preempted_since: 1000 });
+    answer = { state: 'PREEMPTED' };
+    await runs.refresh(1, { now: true });
+    assert.deepStrictEqual([row.state, row.ingested], ['PREEMPTED', 1]);
+    assert.strictEqual(results.get('P2'), 'interrupted');
+  } finally {
+    siteConfig.init({});
+    fs.rmSync(library, { recursive: true, force: true });
+  }
 });

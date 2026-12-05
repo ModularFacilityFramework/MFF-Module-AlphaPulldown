@@ -76,7 +76,6 @@ CREATE TABLE IF NOT EXISTS alphapulldown_library_config (
   -- What the jobs of the precompute service ask for. They run as the facility's
   -- service account, so nobody's own Setup values are used. Saved by
   -- developers and administrators; validated like the Setup values.
-  service_partition VARCHAR(100) NOT NULL DEFAULT 'cpu',
   service_cpus INT NOT NULL DEFAULT 8,
   service_mem VARCHAR(20) NOT NULL DEFAULT '64G',
   service_time VARCHAR(20) NOT NULL DEFAULT '10:00:00',
@@ -501,6 +500,10 @@ CREATE TABLE IF NOT EXISTS alphapulldown_feature_jobs (
   state VARCHAR(30) NOT NULL DEFAULT 'WAITING',
   message VARCHAR(600) NOT NULL DEFAULT '',
   ingested TINYINT(1) NOT NULL DEFAULT 0,
+  -- times other work took the job's place and it was put back in the queue
+  requeues INT NOT NULL DEFAULT 0,
+  -- when (seconds) Slurm first called it preempted; 0 when it does not
+  preempted_since BIGINT NOT NULL DEFAULT 0,
   -- the run's mode when the job was made
   mode VARCHAR(12) NOT NULL DEFAULT 'features',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,

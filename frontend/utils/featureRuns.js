@@ -17,13 +17,17 @@ export function proteinsLine(run) {
   return `Proteins: ${count(c.done)} done, ${inProgress}${count(open - busy)} ${run.state === 'running' ? 'waiting' : 'left'}, ${count(c.failed)} failed`;
 }
 
+// How often other work took the place of one of the run's jobs.
+export const timesRequeued = n => `put back in the queue ${count(n)} ${n === 1 ? 'time' : 'times'}`;
+
 // The Slurm jobs of a run that is going; '' otherwise.
 export function jobsLine(run) {
   if (!isGoing(run)) return '';
   const j = run.jobs;
   const unsent = j.waiting ? `, ${count(j.waiting)} still to send` : '';
   const each = j.perJob ? ` (each job does ${j.perJob === 1 ? '1 protein' : `about ${count(j.perJob)} proteins`})` : '';
-  return `SLURM jobs: ${count(j.running)} running, ${count(j.queued)} queued${unsent}${each}`;
+  const back = j.requeued ? `, ${timesRequeued(j.requeued)}` : '';
+  return `SLURM jobs: ${count(j.running)} running, ${count(j.queued)} queued${unsent}${each}${back}`;
 }
 
 export function progressText(run) {

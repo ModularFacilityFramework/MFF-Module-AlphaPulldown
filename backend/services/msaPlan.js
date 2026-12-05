@@ -129,7 +129,9 @@ function featureNameOf(fileName) {
 }
 
 // timings.tsv -> [{ index, length, seconds, exit, status }]. Lines that do
-// not parse are ignored; a protein listed twice (a retry) keeps its last line.
+// not parse are ignored; a protein listed twice (a retry) keeps its last line,
+// except that a job which starts again and skips what it had made does not
+// take that search's own line away.
 // A job adds a 'running' line when it starts a protein; keepRunning keeps the
 // ones with no later line. Newer lines also say when, where and in which job.
 function parseTimings(text, { keepRunning = false } = {}) {
@@ -148,6 +150,8 @@ function parseTimings(text, { keepRunning = false } = {}) {
         enumerable: false
       });
     }
+    const earlier = byIndex.get(row.index);
+    if (status === 'skipped' && earlier && earlier.status === 'ok') return;
     byIndex.set(row.index, row);
   });
   return [...byIndex.values()].sort((a, b) => a.index - b.index);
@@ -281,8 +285,20 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '  done',
     '  return 0',
     '}',
+    'index_record() {',
+    '  [ -s "index/$i.json" ] && mine "$out/index" || return 0',
+    '  sha=$(sed -n -e "$i p" msa_sha.txt)',
+    '  [ -e "$out/index/$sha.json" ] && return 0',
+    '  mkdir -p work && sed -e "s/@FILE@/$1/" "index/$i.json" > "work/index-$i.json" && publish "work/index-$i.json" "$out/index/$sha.json"',
+    '  rm -f -- "work/index-$i.json"',
+    '  return 0',
+    '}',
     'skipped() {',
     '  link_features',
+    // a job stopped between the features and their index record starts again
+    ...(service ? [
+      '  if [ -f "$out/${name}_af3_input.json.xz" ] && [ -O "$out/${name}_af3_input.json.xz" ] && mine "$out"; then index_record "${name}_af3_input.json.xz"; fi'
+    ] : []),
     '  now=$(date +%s)',
     '  note 0 0 skipped "$now" "$now"',
     '  exit 0',
@@ -293,7 +309,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     'trap \'[ -z "$tmp" ] || rm -f -- "$tmp"\' EXIT',
     'trap \'exit 143\' TERM INT HUP',
     'publish() {',
-    '  tmp=$(mktemp "$(dirname -- "$2")/.new.XXXXXXXX") || return 1',
+    '  tmp=$(mktemp "$(dirname -- "$2")/.new.$job.XXXXXXXX") || return 1',
     '  cp -- "$1" "$tmp" && chmod 644 "$tmp" || return 1',
     '  ln -T -- "$tmp" "$2" 2>/dev/null || [ -e "$2" ] || mv -n -T -- "$tmp" "$2"',
     '  rm -f -- "$tmp"',
@@ -343,6 +359,9 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     `if [ "$limit" -gt 0 ]; then run=(timeout "$limit"); else run=(); fi`,
     `"\${run[@]}" create_individual_features.py ${featuresArgs(settings, { redo }).join(' ')} > "logs/$i.log" 2>&1`,
     'code=$?',
+    // stopped from outside (put back in the queue, or cancelled): neither done
+    // nor failed
+    '[ "$code" -ne 143 ] || exit 143',
     'end=$(date +%s)',
     'if [ "$code" -eq 0 ] && [ "$dest" != "$out" ] && ! mine "$out"; then',
     '  echo "The shared folder is no longer the one the search started with, so nothing was put there." >> "logs/$i.log"',
@@ -360,10 +379,8 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '  if [ -z "$made" ]; then',
     '    echo "The search ended but no feature file could be put into the shared library." >> "logs/$i.log"',
     '    code=1',
-    '  elif [ -s "index/$i.json" ] && mine "$out/index"; then',
-    '    sha=$(sed -n -e "$i p" msa_sha.txt)',
-    '    sed -e "s/@FILE@/$made/" "index/$i.json" > "$dest/index.json"',
-    '    [ -e "$out/index/$sha.json" ] || publish "$dest/index.json" "$out/index/$sha.json" || true',
+    '  else',
+    '    index_record "$made"',
     '  fi',
     '  [ "$code" -eq 0 ] && rm -rf -- "$dest"',
     'fi',
@@ -444,13 +461,16 @@ function buildTemplatesOneScript(settings, { since }) {
     // searched again from scratch
     `"\${run[@]}" python redo_templates.py ${featuresArgs(settings, { redo: false }).join(' ')} --keep_msas=True >> "logs/$i.log" 2>&1`,
     'code=$?',
+    // stopped from outside (put back in the queue, or cancelled): neither done
+    // nor failed
+    '[ "$code" -ne 143 ] || exit 143',
     'end=$(date +%s)',
     'if [ "$code" -eq 0 ] && { [ ! -f "$dest/$file" ] || [ "$(sha256sum < "$dest/$file")" = "$before" ]; }; then',
     '  echo "The templates were not redone: the old features were kept." >> "logs/$i.log"',
     '  code=1',
     'fi',
     'if [ "$code" -eq 0 ]; then',
-    '  if mine "$out" && tmp=$(mktemp "$out/.new.XXXXXXXX") && cp -- "$dest/$file" "$tmp" && chmod 644 "$tmp" && mv -f -T -- "$tmp" "$out/$file"; then',
+    '  if mine "$out" && tmp=$(mktemp "$out/.new.$job.XXXXXXXX") && cp -- "$dest/$file" "$tmp" && chmod 644 "$tmp" && mv -f -T -- "$tmp" "$out/$file"; then',
     '    tmp=',
     '    rm -rf -- "$dest"',
     '  else',
@@ -491,6 +511,8 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
     '#SBATCH --ntasks=1'
   ];
   if (settings.msa_partition) lines.push(`#SBATCH --partition=${settings.msa_partition}`);
+  // the service gives way to other work, and starts again afterwards
+  if (service) lines.push('#SBATCH --requeue');
   lines.push(
     `#SBATCH --cpus-per-task=${resources.cpus}`,
     `#SBATCH --mem=${resources.mem}`,
@@ -517,7 +539,13 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
       '  for dir in "$set" "$set/index" "$set/.locks"; do',
       '    if [ -L "$dir" ] || [ ! -d "$dir" ] || [ ! -O "$dir" ]; then echo "Stopped before searching: a shared folder is not the one the module made." >&2; exit 4; fi',
       '  done',
-      'done'
+      'done',
+      '# This job may be a second start (put back in the queue). Remove what an',
+      '# earlier start left half made, and any such piece untouched for an hour.',
+      'for set in $(cat sets.txt); do',
+      '  find "$set" "$set/index" -maxdepth 1 -type f -user "$(id -u)" \\( -name ".new.${SLURM_JOB_ID:-0}.*" -o -name \'.new.*\' -mmin +60 \\) -delete 2> /dev/null || true',
+      'done',
+      'printf \'%s\\n\' "${SLURM_RESTART_COUNT:-0}" > restarts'
     ] : []),
     '# Record the software and databases this job really runs with, and check',
     '# them against the shared feature sets it builds into (stops on a mismatch).',

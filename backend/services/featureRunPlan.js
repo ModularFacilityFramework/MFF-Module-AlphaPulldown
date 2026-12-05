@@ -18,6 +18,8 @@ const GUESS_TEMPLATE_SECONDS = 60;
 const ENOUGH_PROTEINS = 10;
 const ENOUGH_IN_BAND = 3;
 const RUNNING_STATES = ['CONFIGURING', 'RUNNING', 'COMPLETING'];
+// in the queue; REQUEUED: put back there after other work took its place
+const WAITING_AGAIN = ['PENDING', 'REQUEUED'];
 const BANDS = [[0, 250], [250, 500], [500, 1000], [1000, 2000], [2000, null]];
 const NAME = /^[A-Za-z0-9][\w.-]{0,119}$/;
 
@@ -62,7 +64,8 @@ function jobCounts(jobs) {
     total: jobs.length,
     waiting: jobs.filter(j => j.state === 'WAITING').length,
     running: live.filter(j => RUNNING_STATES.includes(j.state)).length,
-    queued: live.filter(j => j.state === 'PENDING').length,
+    queued: live.filter(j => WAITING_AGAIN.includes(j.state)).length,
+    requeued: jobs.reduce((n, j) => n + (Number(j.requeues) || 0), 0),
     perJob: live.length ? Math.round(proteins / live.length) : 0
   };
 }
@@ -166,8 +169,9 @@ function openWork(jobs, done, results, lengths, now) {
     running: RUNNING_STATES.includes(job.state),
     proteins: JSON.parse(job.names_json || '[]').filter(name => lengths.has(name) && !done.has(name)).flatMap(name => {
       const r = answers.get(`${job.id}/${name}`);
-      if (r && r.status !== 'running') return [];
-      const spent = r && r.started_at ? Math.max(0, (now - new Date(r.started_at).getTime()) / 1000) : 0;
+      // a protein that was cut off is searched again from the start
+      if (r && !['running', 'requeued'].includes(r.status)) return [];
+      const spent = r && r.status === 'running' && r.started_at ? Math.max(0, (now - new Date(r.started_at).getTime()) / 1000) : 0;
       return [{ length: lengths.get(name), spent }];
     })
   }));
@@ -238,6 +242,6 @@ function logCsv({ events, results, jobs, who, showNodes }) {
 }
 
 module.exports = {
-  MAX_JOBS, GUESS_SECONDS, GUESS_BYTES, NAME,
+  MAX_JOBS, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
   chooseProteins, batches, batchResources, isLive, jobCounts, runState, neverStarted, counts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, timeLeft, jobsAtOnce, estimate, logCsv
 };

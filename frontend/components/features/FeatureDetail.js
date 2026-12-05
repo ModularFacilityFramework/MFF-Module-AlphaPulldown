@@ -5,7 +5,7 @@ import own from '../../styles/LibraryTab.module.css';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { count, formatBytes } from '../../utils/libraryFormat';
 import { formatDateTime } from '../../utils/dates';
-import { duration, estimateNote, hoursMinutes, jobsLine, proteinsLine } from '../../utils/featureRuns';
+import { duration, estimateNote, hoursMinutes, jobsLine, proteinsLine, timesRequeued } from '../../utils/featureRuns';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 
@@ -70,7 +70,7 @@ function Proteins({ proteins, attempts }) {
               <tr key={p.id} data-protein={p.name}>
                 <td className={shared.mono}>{p.name}</td><td>{count(p.length)}</td><td>{p.jobId}</td><td>{p.node}</td>
                 <td>{formatDateTime(p.startedAt)}</td><td>{formatDateTime(p.endedAt)}</td>
-                <td>{p.status === 'running' ? '' : duration(p.seconds)}</td>
+                <td>{['running', 'requeued'].includes(p.status) ? '' : duration(p.seconds)}</td>
                 <td>{p.status}{p.error ? <div className={shared.muted}>{p.error.slice(-200)}</div> : null}</td>
               </tr>
             ))}
@@ -128,6 +128,12 @@ function FeatureDetail({ run, onDownload }) {
           <span>{s.average === null ? 'none searched yet' : `average ${duration(s.average)}, median ${duration(s.median)}, slowest ${duration(s.slowest)} (${count(s.proteins)} searched)`}</span>
           <span className={own.cardLabel}>CPU-hours used</span><span>{count(s.cpuHours)}</span>
           <span className={own.cardLabel}>Disk used</span><span>{formatBytes(s.bytes)}</span>
+          {run.jobs.requeued > 0 && (
+            <>
+              <span className={own.cardLabel}>Gave way</span>
+              <span>{`Jobs were ${timesRequeued(run.jobs.requeued)} for other work. This is not a failure.`}</span>
+            </>
+          )}
         </div>
         {s.bands.length > 0 && <Bands bands={s.bands} />}
       </Section>

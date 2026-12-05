@@ -6,9 +6,13 @@
 const { DEFAULT_SETTINGS, normalizeSettings } = require('../routes/settingsRoutes');
 const siteConfig = require('./siteConfig');
 
+// The service's jobs always go to this partition: the lowest in priority, where
+// any other job goes first and takes a running one's place. Slurm then puts
+// that job back in the queue and it starts again.
+const PARTITION = 'bulk';
+
 // setting name -> column of alphapulldown_library_config
 const COLUMNS = {
-  msa_partition: 'service_partition',
   msa_cpus_per_task: 'service_cpus',
   msa_mem: 'service_mem',
   msa_time: 'service_time',
@@ -32,6 +36,7 @@ async function load(conn, templateDate) {
   const dataDir = siteConfig.geneticDbDir();
   return {
     ...await read(conn),
+    msa_partition: PARTITION,
     max_template_date: templateDate,
     slurm_mail_type: '',
     msa_array_throttle: 1,
@@ -67,4 +72,4 @@ function isDay(text) {
   return day.getUTCFullYear() === Number(m[1]) && day.getUTCMonth() === Number(m[2]) - 1 && day.getUTCDate() === Number(m[3]);
 }
 
-module.exports = { COLUMNS, read, load, save, isDay };
+module.exports = { PARTITION, COLUMNS, read, load, save, isDay };

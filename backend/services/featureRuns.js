@@ -31,6 +31,10 @@ const EARLIER_IN_LIBRARY = `features${path.sep}`;
 const EARLIER_IN_WORKSPACE = `module-AlphaPulldown${path.sep}`;
 const MAX_TIMINGS_BYTES = 8 * 1024 * 1024;
 const ERROR_TAIL = 500;
+// A preempted job (or one on a node that failed) is put back in the queue, but
+// Slurm may call it preempted for a while first. Only after this long is it
+// taken to have ended.
+const PREEMPTED_GRACE_SECONDS = 30 * 60;
 
 // The end of a file a job wrote, '' when it is not there or must not be read.
 async function tail(root, file, length = ERROR_TAIL) {
@@ -212,7 +216,9 @@ module.exports = function createFeatureRuns(coreApi, db) {
   }
 
   // Reads what a job wrote about its proteins into the database.
-  async function readJob(job, root, ended) {
+  // waiting: the job is in the queue, so a protein it had started was cut off.
+  // Returns whether it had started any.
+  async function readJob(job, root, ended, waiting) {
     const dir = path.join(root, job.run_dir);
     let text = '';
     try {
@@ -228,21 +234,35 @@ module.exports = function createFeatureRuns(coreApi, db) {
     const samples = [];
     for (const t of rows) {
       const name = names[t.index - 1];
-      const status = t.status === 'running' && ended ? 'interrupted' : t.status;
-      if (before.get(name) === status) continue;
+      let { status } = t;
+      if (status === 'running') status = ended ? 'interrupted' : waiting ? 'requeued' : status;
+      // a running one may have started again since the last look
+      if (before.get(name) === status && status !== 'running') continue;
       const failed = status === 'failed' || status === 'oom';
       const error = failed ? (t.exit === 124 ? 'It ran longer than the time limit for one protein.' : await tail(root, path.join(dir, 'logs', `${t.index}.log`))) : '';
       const when = t.when || {};
       await db(conn => conn.query(
         `INSERT INTO alphapulldown_feature_results (run_id, job_id, name, length, status, seconds, exit_code, node, started_at, ended_at, error)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE status = VALUES(status), seconds = VALUES(seconds), exit_code = VALUES(exit_code), ended_at = VALUES(ended_at), error = VALUES(error)`,
+         ON DUPLICATE KEY UPDATE status = VALUES(status), seconds = VALUES(seconds), exit_code = VALUES(exit_code), node = VALUES(node), started_at = VALUES(started_at), ended_at = VALUES(ended_at), error = VALUES(error)`,
         [job.run_id, job.id, name, t.length, status, t.seconds, t.exit, when.node || '', at(when.start), at(when.end), error.slice(-600)]
       ));
       // redoing templates says nothing about how long a search takes
       if (job.mode !== 'templates' && ['ok', 'oom', 'failed'].includes(status)) samples.push({ stage: 'msa', lenA: t.length, method: job.method, hardware: job.hardware, outcome: status, runSeconds: t.seconds });
     }
     if (samples.length > 0) await db(conn => recordSamples(conn, samples));
+    return rows.length > 0;
+  }
+
+  // How often the job says Slurm has started it again; null before it has said.
+  async function restartsOf(job, root) {
+    try {
+      const text = await files.readFile(root, path.join(root, job.run_dir, 'restarts'), 'utf8', { maxBytes: 32 });
+      return /^\d{1,5}\n?$/.test(text) ? Number(text) : null;
+    } catch (err) {
+      if (err.code !== 'ENOENT' && !err.outsideWorkspace) throw err;
+      return null;
+    }
   }
 
   // Brings a run's jobs up to date. Returns { jobs, statusError }. One look
@@ -262,22 +282,54 @@ module.exports = function createFeatureRuns(coreApi, db) {
   async function look(runId) {
     let statusError = null;
     const libraryDir = siteConfig.libraryDir();
-    for (const job of (await jobsOf(runId)).filter(j => !j.ingested)) {
+    const [run] = await db(conn => conn.query('SELECT status FROM alphapulldown_feature_runs WHERE id = ?', [runId]));
+    // an earlier version took 'preempted' for the end: those are asked about again
+    const takenForEnded = j => j.state === 'PREEMPTED' && !Number(j.preempted_since);
+    for (const job of (await jobsOf(runId)).filter(j => !j.ingested || takenForEnded(j))) {
       if (job.state === 'WAITING') continue;
       const root = await rootOf(job, libraryDir);
       let { state } = job;
-      if (job.slurm_job_id && !plan.isTerminalState(state)) {
+      let restartedBySlurm = 0;
+      if (job.slurm_job_id && (!plan.isTerminalState(state) || takenForEnded(job))) {
         const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'GET', `/external/jobs/${job.slurm_job_id}`);
-        if (answer.ok) state = String(answer.data.state || state).slice(0, 30);
-        else statusError = `The Slurm module could not say how the jobs are doing: ${answer.error}`;
+        if (answer.ok) {
+          state = String(answer.data.state || state).slice(0, 30);
+          restartedBySlurm = Number(answer.data.restarts) || 0;
+        } else statusError = `The Slurm module could not say how the jobs are doing: ${answer.error}`;
+      }
+      let preemptedSince = 0;
+      if (job.slurm_job_id && /^(PREEMPTED|REQUEUED|NODE_FAIL)/.test(state)) {
+        const now = Math.floor(Date.now() / 1000);
+        preemptedSince = Number(job.preempted_since) || now;
+        if (now - preemptedSince < PREEMPTED_GRACE_SECONDS) state = 'REQUEUED';
       }
       const ended = state !== 'UNKNOWN' && (plan.isTerminalState(state) || !job.slurm_job_id);
-      if (root && state !== 'NOT_SENT') await readJob(job, root, ended);
+      const waiting = !ended && runPlan.WAITING_AGAIN.includes(state);
+      let started = false;
+      let restarts = null;
+      if (root && state !== 'NOT_SENT') {
+        started = await readJob(job, root, ended, waiting);
+        restarts = await restartsOf(job, root);
+      }
+      // in the queue after having started means it was put back there
+      const requeues = Math.max(
+        Number(job.requeues) || 0,
+        restartedBySlurm,
+        (restarts || 0) + (waiting && (started || restarts !== null) ? 1 : 0),
+        state === 'REQUEUED' ? 1 : 0
+      );
+      // a job put back in the queue as the run was stopped is cancelled again
+      if (run && run.status === 'stopped' && waiting && requeues > 0) {
+        await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`);
+      }
       let { message } = job;
       if (state !== job.state && state !== 'COMPLETED' && ended && root) {
         message = (await tail(root, path.join(root, job.run_dir, 'slurm.err'))) || message;
       }
-      await db(conn => conn.query('UPDATE alphapulldown_feature_jobs SET state = ?, message = ?, ingested = ? WHERE id = ?', [state, message.slice(-600), ended ? 1 : 0, job.id]));
+      await db(conn => conn.query(
+        'UPDATE alphapulldown_feature_jobs SET state = ?, message = ?, ingested = ?, requeues = ?, preempted_since = ? WHERE id = ?',
+        [state, message.slice(-600), ended ? 1 : 0, requeues, preemptedSince, job.id]
+      ));
     }
     return { statusError };
   }

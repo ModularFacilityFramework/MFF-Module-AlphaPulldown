@@ -88,7 +88,7 @@ function FeaturePanel({ api, proteomeId, run, onChanged }) {
           <span className={own.cardLabel}>Disk (estimate)</span>
           <span>{`${formatBytes(e.bytes)}${e.sizeBasis === 'guess' ? ' (a rough guess)' : ''}`}</span>
           <span className={own.cardLabel}>Jobs</span>
-          <span>{`${count(preview.jobs)}, ${preview.cpusPerJob} CPUs and ${preview.memory} each, partition ${preview.partition}${preview.cpusFree === null ? '' : `; ${count(preview.cpusFree)} CPUs free now`}; run as the facility's service account`}</span>
+          <span>{`${count(preview.jobs)}, ${preview.cpusPerJob} CPUs and ${preview.memory} each, partition ${preview.partition} (lowest priority: other jobs go first)${preview.cpusFree === null ? '' : `; ${count(preview.cpusFree)} CPUs free now`}; run as the facility's service account`}</span>
           <span className={own.cardLabel}>Templates up to</span>
           <span>
             <DayInput id="alphapulldown-features-templates" label="Templates up to" value={chosen || preview.maxTemplateDate} onChange={choose} disabled={going} />{' '}

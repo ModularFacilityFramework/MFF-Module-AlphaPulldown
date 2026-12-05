@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, spawn } = require('child_process');
 const plan = require('./msaPlan');
 
 const SETTINGS = {
@@ -336,6 +336,69 @@ test('library proteins are built once into the shared folder and linked into the
     assert.strictEqual(execute(true).status, 0);
     assert.deepStrictEqual(calls(), ['OWN'], 'search again redoes the own protein and never a shared one');
     assert.strictEqual(fs.readFileSync(path.join(shared, 'LIB2_af3_input.json.xz'), 'utf8'), 'already there');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Other work takes the job's place: Slurm stops everything with TERM and later
+// starts the same script again, in the same folder.
+test('a precompute job that is stopped and started again leaves nothing half made', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'msa-again-'));
+  try {
+    const bin = path.join(dir, 'bin');
+    const shared = path.join(dir, 'lib', 'features', 'S1');
+    const run = path.join(dir, 'run');
+    [bin, path.join(shared, 'index'), path.join(run, 'index'), path.join(run, 'logs')].forEach(d => fs.mkdirSync(d, { recursive: true }));
+    // the second protein writes part of its file and then hangs, the first time
+    fs.writeFileSync(path.join(bin, 'create_individual_features.py'), [
+      '#!/bin/bash',
+      // eslint-disable-next-line no-template-curly-in-string
+      'for a in "$@"; do case "$a" in --seq_index=*) i="${a#--seq_index=}";; --output_dir=*) out="${a#--output_dir=}";; esac; done',
+      'name=$(sed -n -e "$i p" msa_names.txt)',
+      'echo "$name" >> calls.txt',
+      'echo part > "$out/${name}_af3_input.json.xz"',
+      'if [ "$name" = TWO ] && [ ! -e again ]; then touch hanging; exec sleep 30; fi',
+      'echo whole > "$out/${name}_af3_input.json.xz"',
+      ''
+    ].join('\n'), { mode: 0o755 });
+    const proteins = ['ONE', 'TWO'].map((name, i) => ({ name, length: 10, sequence: 'M'.repeat(10 + i), outDir: shared }));
+    const resources = { ...plan.msaResources(SETTINGS, 2), parallel: 1 };
+    const files = plan.buildRunFiles({ slug: 'x', settings: { ...SETTINGS, msa_partition: 'bulk' }, email: '', resources, proteins, featuresDir: '', redo: false, service: true });
+    assert.match(files['submit.sh'], /#SBATCH --partition=bulk\n#SBATCH --requeue\n/);
+    Object.entries(files).forEach(([name, content]) => fs.writeFileSync(path.join(run, name), content));
+    // the real submit.sh without the activation and the environment check
+    const lines = files['submit.sh'].split('\n');
+    const cleanup = lines.slice(lines.findIndex(l => l.startsWith('# This job may be a second start')), lines.findIndex(l => l.startsWith("printf '%s\\n'")) + 1);
+    const script = ['mkdir -p logs', ...cleanup, ...lines.filter(l => l.startsWith('seq '))].join('\n');
+    const env = restarts => ({ ...process.env, PATH: `${bin}:${process.env.PATH}`, SLURM_JOB_ID: '4242', SLURM_RESTART_COUNT: restarts });
+
+    const child = spawn('bash', ['-c', script], { cwd: run, env: env('0'), detached: true, stdio: 'ignore' });
+    const ended = new Promise(resolve => child.on('exit', resolve));
+    for (let i = 0; i < 200 && !fs.existsSync(path.join(run, 'hanging')); i += 1) await new Promise(r => setTimeout(r, 50));
+    // as Slurm does: every process of the job, the search's own group included
+    const tree = pid => [pid, ...spawnSync('pgrep', ['-P', String(pid)], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number).flatMap(tree)];
+    tree(child.pid).forEach(pid => { try { process.kill(pid, 'SIGTERM'); } catch (err) { /* gone already */ } });
+    await ended;
+    await new Promise(r => setTimeout(r, 300));
+    const timings = () => plan.parseTimings(fs.readFileSync(path.join(run, 'timings.tsv'), 'utf8'), { keepRunning: true }).map(t => [t.index, t.status]);
+    assert.deepStrictEqual(timings(), [[1, 'ok'], [2, 'running']], 'stopped is not failed');
+    assert.deepStrictEqual(fs.readdirSync(shared).filter(n => n.includes('TWO') || n.startsWith('.new.')), []);
+
+    // what a kill in the middle of putting a file in place would leave, and
+    // the first protein stopped before its index record
+    fs.writeFileSync(path.join(shared, '.new.4242.abc'), 'half');
+    fs.writeFileSync(path.join(shared, '.new.other-job'), 'in the making');
+    const first = path.join(shared, 'index', `${plan.indexRecord('M'.repeat(10)).sha256}.json`);
+    fs.rmSync(first);
+    fs.writeFileSync(path.join(run, 'again'), '');
+    assert.strictEqual(spawnSync('bash', ['-c', script], { cwd: run, env: env('1') }).status, 0);
+    assert.deepStrictEqual(timings(), [[1, 'ok'], [2, 'ok']], 'the finished search keeps its own line');
+    assert.deepStrictEqual(fs.readFileSync(path.join(run, 'calls.txt'), 'utf8').split('\n').filter(Boolean), ['ONE', 'TWO', 'TWO']);
+    assert.strictEqual(fs.readFileSync(path.join(shared, 'TWO_af3_input.json.xz'), 'utf8'), 'whole\n');
+    assert.ok(fs.existsSync(first), 'the missing index record is made');
+    assert.deepStrictEqual(fs.readdirSync(shared).filter(n => n.startsWith('.new.')), ['.new.other-job']);
+    assert.strictEqual(fs.readFileSync(path.join(run, 'restarts'), 'utf8'), '1\n');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

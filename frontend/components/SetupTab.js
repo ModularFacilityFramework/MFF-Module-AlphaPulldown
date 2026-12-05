@@ -266,7 +266,6 @@ function LibrarySettings({ api }) {
 // Developers and administrators only: what the jobs of the precompute service
 // ask for. They run as the facility's service account, for everyone.
 const SERVICE_FIELDS = [
-  { key: 'msa_partition', label: 'Partition (blank = cpu)', type: 'text' },
   { key: 'msa_cpus_per_task', label: 'CPUs per protein', type: 'number' },
   { key: 'msa_mem', label: 'Memory per protein (e.g. 64G)', type: 'text' },
   { key: 'msa_time', label: 'Wall time per protein (e.g. 10:00:00)', type: 'text' },
@@ -316,7 +315,8 @@ function ServiceSettings({ api }) {
       <h4 className={styles.sectionTitle}>Precompute service (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the precompute service" /></h4>
       <p className={styles.hint}>
         What the cluster jobs of &quot;Precompute features&quot; ask for. They run as the facility&apos;s service account,
-        whoever presses the button, so the environment named here must work for that account.
+        whoever presses the button, so the environment named here must work for that account. They always go to the
+        partition bulk, where any other job goes first.
       </p>
       <div className={styles.grid}>
         <label className={styles.field}>
