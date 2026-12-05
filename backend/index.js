@@ -8,6 +8,7 @@ const createPool = require('./config/database');
 const scienceMove = require('./services/scienceMove');
 const dates = require('./services/dates');
 const siteConfig = require('./services/siteConfig');
+const { offeredRoutes } = require('./services/offeredRoutes');
 const buildSettingsRouter = require('./routes/settingsRoutes');
 const buildProjectRouter = require('./routes/projectRoutes');
 const buildSequenceRouter = require('./routes/sequenceRoutes');
@@ -31,6 +32,7 @@ module.exports = function register(coreApi) {
   // pool at require() time like before (see config/database.js).
   const moduleApi = { ...coreApi, pool: createPool(coreApi) };
   const router = express.Router();
+  router.use(offeredRoutes);
   router.use(buildSettingsRouter(moduleApi));
   router.use(buildProjectRouter(moduleApi));
   router.use(buildLibraryRouter(moduleApi));
