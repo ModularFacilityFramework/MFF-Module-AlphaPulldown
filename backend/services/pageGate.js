@@ -11,9 +11,12 @@ const { sendFailure } = require('./httpError');
 const SEES_ALL = ['developer', 'administrator', 'facility_manager', 'facility_staff'];
 
 // core: false for a right that is not a page core knows of.
-function pageGate(coreApi, pageKey, { core = true } = {}) {
+// callers: modules whose calls for their users are decided by their own page
+// right (core marks such a call req.delegatedFrom), so this one does not apply.
+function pageGate(coreApi, pageKey, { core = true, callers = [] } = {}) {
   const own = async (req, res, next) => {
     try {
+      if (callers.includes(req.delegatedFrom)) return next();
       const roles = (req.user && req.user.roles) || [];
       if (roles.some(role => SEES_ALL.includes(role))) return next();
       const conn = await coreApi.pool.getConnection();
