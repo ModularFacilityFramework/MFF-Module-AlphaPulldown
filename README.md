@@ -130,6 +130,16 @@ A facility service, started from the Library tab per downloaded proteome (`route
 
 Shared sets: `features/` is one data store for this module and the ABCFold module. A feature file is built in the job folder, then published whole under its final name and never replaced or removed (removing a proteome release keeps its sets); `index/<sha256 of the upper-case sequence>.json` finds it by sequence; the first job's software and database record is `environment.json`, copied into `set.json` by the backend. It holds `msaFingerprint`, the searched-databases fingerprint both modules compute alike. This module does not yet read the ABCFold module's sets.
 
+## Genetic databases tab
+
+Lists the databases in the genetic database folder and updates and checks them (`backend/services/geneticDbs.js`, `dbWorker.js`, `dbJobs.js`, `routes/geneticDbRoutes.js`). ABCFold shows the same panel through `coreApi.callModule`, so this is the one updater. For staff and the roles granted "databases" on the Page Access tab.
+
+- PDB: rsync of the divided mmCIF files from RCSB, unpacking into `pdb_mmcif/mmcif_files`, then pdb_seqres from wwPDB, in that order. AlphaFold 3 sequence files: the files its `fetch_databases` script names.
+- Files are only replaced by renaming a finished copy over them. Everything the updater keeps is in `.database-updates/` in the database folder (job folders, locks, partial downloads).
+- A job runs as its own unit of the account's systemd (`systemd-run --user`, needs lingering), so a backend restart does not end it; without that it runs as a detached process. Needs `rsync` and `zstd`.
+- An update started by hand (a process writing in the PDB folders, or a script whose name says it updates the PDB) is shown as running and no second one starts.
+- Redo templates (a mode of a precompute run) recomputes only the templates of features older than the PDB files. A job's environment check compares software and sequence databases, not template files.
+
 ## Candidates tab
 
 Narrows the confirmed bait's proteome to a candidate list: gene neighbourhood, predicted operon, function terms, location, name/gene, reviewed only, pasted ids and hand picks. Counts (reviewed, unreviewed) are shown after every step.

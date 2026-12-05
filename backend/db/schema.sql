@@ -475,6 +475,10 @@ CREATE TABLE IF NOT EXISTS alphapulldown_feature_runs (
   -- NULL: every protein of the scope; else a timing test of this many
   sample_size INT NULL,
   status VARCHAR(10) NOT NULL DEFAULT 'running',
+  -- 'features' searches what is missing; 'templates' redoes the templates of
+  -- the features older than `since`.
+  mode VARCHAR(12) NOT NULL DEFAULT 'features',
+  since DATETIME NULL,
   created_by BIGINT NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -497,6 +501,8 @@ CREATE TABLE IF NOT EXISTS alphapulldown_feature_jobs (
   state VARCHAR(30) NOT NULL DEFAULT 'WAITING',
   message VARCHAR(600) NOT NULL DEFAULT '',
   ingested TINYINT(1) NOT NULL DEFAULT 0,
+  -- the run's mode when the job was made
+  mode VARCHAR(12) NOT NULL DEFAULT 'features',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_feature_job_run (run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -528,4 +534,19 @@ CREATE TABLE IF NOT EXISTS alphapulldown_feature_events (
   detail VARCHAR(600) NOT NULL DEFAULT '',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   KEY idx_feature_event_run (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One update or check of a genetic database: who started it, when and how it
+-- ended. The work and its progress are in the database folder (job_dir).
+CREATE TABLE IF NOT EXISTS alphapulldown_database_jobs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  database_id VARCHAR(40) NOT NULL,
+  database_group VARCHAR(40) NOT NULL,
+  kind VARCHAR(10) NOT NULL,
+  user_id BIGINT NOT NULL,
+  job_dir VARCHAR(60) NOT NULL DEFAULT '',
+  state VARCHAR(10) NOT NULL DEFAULT 'running',
+  result VARCHAR(600) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  ended_at DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

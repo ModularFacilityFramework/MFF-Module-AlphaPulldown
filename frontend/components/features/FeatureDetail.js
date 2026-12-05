@@ -114,7 +114,9 @@ function FeatureDetail({ run, onDownload }) {
     <div data-run>
       <p>
         <strong>{`${c.total ? Math.floor((100 * c.done) / c.total) : 0}%`}</strong>
-        {` of ${count(c.total)}${run.sample ? ' proteins (timing test)' : run.scope === 'reviewed' ? ' reviewed proteins' : ' proteins'} done. `}
+        {run.mode === 'templates'
+          ? ` of ${count(c.total)} proteins have their templates redone. `
+          : ` of ${count(c.total)}${run.sample ? ' proteins (timing test)' : run.scope === 'reviewed' ? ' reviewed proteins' : ' proteins'} done. `}
         {progress}
       </p>
       <progress className={own.progress} max={c.total || 1} value={c.done} />

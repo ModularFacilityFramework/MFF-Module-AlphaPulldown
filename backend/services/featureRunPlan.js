@@ -11,6 +11,8 @@ const MAX_JOB_SECONDS = 7 * 86400;
 // Until this site has measured its own: labelled as a rough guess on screen.
 const GUESS_SECONDS = 15 * 60;
 const GUESS_BYTES = 2 * 1024 * 1024;
+// the same for redoing the templates of one protein
+const GUESS_TEMPLATE_SECONDS = 60;
 // A run's own times are used once this many of its proteins are done, and a
 // length band's own once it has this many.
 const ENOUGH_PROTEINS = 10;
@@ -133,10 +135,10 @@ function stats(results, cpusByJob) {
 // searches in that length band (of the nearest band that has a few, else), once
 // enough proteins are done. Until then `earlier`, the seconds per protein of
 // earlier runs here, or the guess.
-function expectedTimes(results, earlier) {
+function expectedTimes(results, earlier, guess = GUESS_SECONDS) {
   const ok = results.filter(r => r.status === 'ok');
   if (ok.length < ENOUGH_PROTEINS) {
-    const seconds = earlier || GUESS_SECONDS;
+    const seconds = earlier || guess;
     return { basis: earlier ? 'earlier' : 'guess', measured: ok.length, needed: ENOUGH_PROTEINS, perProtein: seconds, secondsFor: () => seconds };
   }
   const overall = spread(ok).median;
@@ -237,5 +239,5 @@ function logCsv({ events, results, jobs, who, showNodes }) {
 
 module.exports = {
   MAX_JOBS, GUESS_SECONDS, GUESS_BYTES, NAME,
-  chooseProteins, batches, batchResources, isLive, jobCounts, runState, neverStarted, counts, stats, expectedTimes, openWork, timeLeft, jobsAtOnce, estimate, logCsv
+  chooseProteins, batches, batchResources, isLive, jobCounts, runState, neverStarted, counts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, timeLeft, jobsAtOnce, estimate, logCsv
 };

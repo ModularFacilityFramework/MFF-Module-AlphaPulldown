@@ -20,6 +20,7 @@ const buildFeatureRunRouter = require('./routes/featureRunRoutes');
 const buildProvenanceRouter = require('./routes/provenanceRoutes');
 const buildSpeedRouter = require('./routes/speedRoutes');
 const buildPageAccessRouter = require('./routes/pageAccessRoutes');
+const buildGeneticDbRouter = require('./routes/geneticDbRoutes');
 
 module.exports = function register(coreApi) {
   dates.setCoreDates(coreApi.dates);
@@ -42,6 +43,7 @@ module.exports = function register(coreApi) {
   router.use(buildCofoldRouter(moduleApi));
   router.use(buildSpeedRouter(moduleApi));
   router.use(buildPageAccessRouter(moduleApi));
+  router.use(buildGeneticDbRouter(moduleApi));
   // Old projects of this module are moved into Science in the background.
   scienceMove.start(moduleApi);
   return {

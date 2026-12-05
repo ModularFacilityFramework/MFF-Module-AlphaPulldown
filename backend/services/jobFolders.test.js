@@ -172,3 +172,52 @@ test('a job that may be queued is told apart from a refused one', async () => {
   assert.strictEqual((await submit({ ok: false, status: 403, error: 'x', data: { reason: 'account_not_allowed' } })).mayBeQueued, false);
   assert.strictEqual((await submit({ ok: false, status: 503, error: 'x', data: { reason: 'launcher_unavailable' } })).mayBeQueued, false);
 });
+
+test('redoing templates replaces only an older file, and keeps it when nothing was redone', t => {
+  const { base } = layout(t);
+  const set = path.join(base, 'set');
+  const run = path.join(base, 'run');
+  const bin = path.join(base, 'bin');
+  for (const dir of [path.join(set, 'index'), path.join(set, '.locks'), path.join(run, 'logs'), bin]) fs.mkdirSync(dir, { recursive: true });
+  // stands in for `python redo_templates.py`: $REDO says what it does
+  fs.writeFileSync(path.join(bin, 'python'), [
+    '#!/bin/bash',
+    // eslint-disable-next-line no-template-curly-in-string
+    'for a in "$@"; do case "$a" in --output_dir=*) out="${a#--output_dir=}";; esac; done',
+    'echo "$*" >> args.txt',
+    '[ "$REDO" = no ] || echo redone > "$out/$(sed -n 1p msa_names.txt)_af3_input.json.xz"',
+    ''
+  ].join('\n'), { mode: 0o755 });
+  const settings = { env_manager: 'micromamba', env_name: 'e', data_dir: '/data/db', max_template_date: '2050-01-01', msa_cpus_per_task: 1, msa_mem: '1G', msa_time: '1:00:00', msa_array_throttle: 1 };
+  const since = Math.floor(Date.now() / 1000) - 100;
+  const written = plan.buildRunFiles({
+    slug: 'x', settings, email: '', resources: plan.msaResources(settings, 1), proteins: [{ name: 'P1', length: 3, sequence: 'MKT', outDir: set }],
+    featuresDir: '', redo: false, service: true, templatesSince: since
+  });
+  assert.ok(written['redo_templates.py'].includes('_af3_chain_without_templates'));
+  assert.ok(!Object.keys(written).some(name => name.startsWith('index/')));
+  Object.entries(written).forEach(([name, content]) => fs.writeFileSync(path.join(run, name), content));
+  const file = path.join(set, 'P1_af3_input.json.xz');
+  const redo = (how = 'yes') => spawnSync('bash', ['run_one.sh', '1'], { cwd: run, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, REDO: how } }).status;
+  const old = () => {
+    fs.writeFileSync(file, 'old\n');
+    fs.utimesSync(file, new Date((since - 1000) * 1000), new Date((since - 1000) * 1000));
+  };
+
+  assert.notStrictEqual(redo(), 0, 'no features to redo');
+  old();
+  assert.notStrictEqual(redo('no'), 0);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'old\n');
+  assert.match(fs.readFileSync(path.join(run, 'logs', '1.log'), 'utf8'), /old features were kept/);
+
+  assert.strictEqual(redo(), 0);
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'redone\n');
+  assert.strictEqual(fs.statSync(file).mode & 0o777, 0o644);
+  assert.deepStrictEqual(fs.readdirSync(set).sort(), ['.locks', 'P1_af3_input.json.xz', 'index']);
+  assert.match(fs.readFileSync(path.join(run, 'args.txt'), 'utf8'), /redo_templates\.py .*--skip_existing=True --keep_msas=True/);
+  // done since: not searched again
+  const calls = fs.readFileSync(path.join(run, 'args.txt'), 'utf8');
+  assert.strictEqual(redo(), 0);
+  assert.strictEqual(fs.readFileSync(path.join(run, 'args.txt'), 'utf8'), calls);
+  assert.match(fs.readFileSync(path.join(run, 'timings.tsv'), 'utf8').trim().split('\n').pop(), /skipped/);
+});

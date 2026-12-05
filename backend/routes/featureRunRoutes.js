@@ -11,7 +11,9 @@ const serviceSettings = require('../services/serviceSettings');
 const { msaProfile } = require('../services/speedProfiles');
 const { loadSamples } = require('../services/speedRecorder');
 const { estimateRun } = require('../services/speedEstimator');
-const { namesWithFeatures } = require('../services/featureFiles');
+const { namesWithFeatures, featureTimes } = require('../services/featureFiles');
+const dbs = require('../services/geneticDbs');
+const createDbJobs = require('../services/dbJobs');
 const { formatDateTime, today } = require('../services/dates');
 const library = require('../services/libraryService');
 const store = require('../services/libraryStore');
@@ -21,11 +23,15 @@ const runPlan = require('../services/featureRunPlan');
 const createFeatureRuns = require('../services/featureRuns');
 
 const SAMPLE = 20;
+// redoing templates searches only pdb_seqres: far less memory than a full search
+const TEMPLATES_MEM = '16G';
+const TEMPLATES_CPUS = 4;
 
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const { db, handle } = makeHelpers(coreApi);
   const runs = createFeatureRuns(coreApi, db);
+  const databases = createDbJobs(coreApi, db, coreApi.databaseJobOptions);
   const gate = [coreApi.authenticateToken, ...pageGate(coreApi, 'precompute', { core: false })];
   const isStaff = user => (user.roles || []).some(r => SEES_ALL.includes(r));
 
@@ -74,13 +80,32 @@ module.exports = function buildRouter(coreApi) {
 
   const doneIn = (config, key) => namesWithFeatures(config.libraryDir, paths.featureSetDir(config.libraryDir, key));
 
+  const setTimes = (config, key) => featureTimes(config.libraryDir, paths.featureSetDir(config.libraryDir, key));
+
+  // The proteins a run is about and which of them are done. Redoing templates:
+  // every protein with features, done when its file is newer than `since`.
+  async function workOf(config, run, proteome) {
+    const entries = await entriesOf(config, proteome);
+    if (run.mode !== 'templates') {
+      return { proteins: runPlan.chooseProteins(entries, { scope: run.scope, sample: run.sample_size }), done: await doneIn(config, run.set_key) };
+    }
+    const times = await setTimes(config, run.set_key);
+    const since = new Date(run.since).getTime();
+    return {
+      proteins: runPlan.chooseProteins(entries, { scope: 'all' }).filter(p => times.has(p.name)),
+      done: new Set([...times].filter(([, at]) => at >= since).map(([name]) => name))
+    };
+  }
+
   // Where one run stands now.
   async function standing(config, run, { detail = false, now = false } = {}) {
-    const { jobs, statusError } = await runs.refresh(run.id, { now });
+    const refreshed = await runs.refresh(run.id, { now });
+    const { statusError } = refreshed;
+    const mode = run.mode || 'features';
+    const jobs = refreshed.jobs.filter(j => (j.mode || 'features') === mode);
     const proteome = await db(conn => library.findProteome(conn, Number(run.proteome_id)));
     if (!proteome) return null;
-    const proteins = runPlan.chooseProteins(await entriesOf(config, proteome), { scope: run.scope, sample: run.sample_size });
-    const done = await doneIn(config, run.set_key);
+    const { proteins, done } = await workOf(config, run, proteome);
     const results = await runs.resultsOf(run.id);
     const liveIds = new Set(jobs.filter(runPlan.isLive).map(j => Number(j.id)));
     const { counts, failed } = runPlan.counts(proteins.map(p => p.name), done, results, liveIds);
@@ -96,6 +121,7 @@ module.exports = function buildRouter(coreApi) {
       maxTemplateDate: await dateOfSet(run.set_key),
       scope: run.scope,
       sample: run.sample_size,
+      mode,
       state,
       counts,
       jobs: runPlan.jobCounts(jobs),
@@ -139,7 +165,9 @@ module.exports = function buildRouter(coreApi) {
     if (work.length === 0) return out;
     const job = found.jobs.filter(runPlan.isLive)[0];
     const open = work.flatMap(j => j.proteins.map(p => p.length));
-    const times = runPlan.expectedTimes(found.results, await earlierSeconds({ method: job.method, hardware: job.hardware }, open));
+    const times = found.run.mode === 'templates'
+      ? runPlan.expectedTimes(found.results, null, runPlan.GUESS_TEMPLATE_SECONDS)
+      : runPlan.expectedTimes(found.results, await earlierSeconds({ method: job.method, hardware: job.hardware }, open));
     let free = null;
     if (!work.some(j => j.running)) {
       const site = await db(conn => serviceSettings.load(conn, today()));
@@ -264,15 +292,26 @@ module.exports = function buildRouter(coreApi) {
   // Prepares the jobs for what is not done and sends them. The answer waits for
   // the first job's: when that is turned down nothing was started, what was
   // prepared is taken back (all of a new run) and the reason is the answer.
-  async function launch(req, info, run, action, { isNew = false } = {}) {
+  // templatesSince: a Date, to redo the templates of `proteins` instead.
+  async function launch(req, info, run, action, { isNew = false, templatesSince = null, proteins = info.toDo } = {}) {
     const set = await db(conn => library.ensureSet(conn, info.config, info.proteome, info.settings, req.user.id, { service: true }));
-    const profile = msaProfile(info.settings);
-    await db(conn => conn.query("UPDATE alphapulldown_feature_runs SET status = 'running', updated_at = NOW() WHERE id = ?", [run.id]));
+    const settings = templatesSince
+      ? { ...info.settings, msa_mem: TEMPLATES_MEM, msa_cpus_per_task: Math.min(TEMPLATES_CPUS, info.settings.msa_cpus_per_task) }
+      : info.settings;
+    const profile = msaProfile(settings);
+    const before = { mode: run.mode || 'features', since: run.since || null };
+    await db(conn => conn.query(
+      "UPDATE alphapulldown_feature_runs SET status = 'running', mode = ?, since = ?, updated_at = NOW() WHERE id = ?",
+      [templatesSince ? 'templates' : 'features', templatesSince, run.id]
+    ));
     await runs.dropWaiting(run.id);
     let ids = [];
     let first;
     try {
-      ids = await runs.prepareJobs({ run, proteins: info.toDo, libraryDir: info.config.libraryDir, setDir: set.dir, settings: info.settings, user: req.user, ...profile });
+      ids = await runs.prepareJobs({
+        run, proteins, libraryDir: info.config.libraryDir, setDir: set.dir, settings, user: req.user, ...profile,
+        templatesSince: templatesSince ? templatesSince.getTime() / 1000 : null
+      });
       first = await runs.launch(Number(run.id));
     } catch (err) {
       if (isNew) await forget(run.id);
@@ -283,11 +322,13 @@ module.exports = function buildRouter(coreApi) {
         await forget(run.id);
       } else {
         await runs.discard(ids);
-        await db(conn => conn.query('UPDATE alphapulldown_feature_runs SET status = ? WHERE id = ?', [run.status, run.id]));
+        await db(conn => conn.query('UPDATE alphapulldown_feature_runs SET status = ?, mode = ?, since = ? WHERE id = ?', [run.status, before.mode, before.since, run.id]));
       }
       throw httpError(502, `Nothing was started. The cluster did not accept the job: ${first.refused}`);
     }
-    await runs.addEvent(run.id, req.user.id, action, `${info.toDo.length} proteins to do, ${info.proteins.length - info.toDo.length} already done`);
+    await runs.addEvent(run.id, req.user.id, action, templatesSince
+      ? `templates of ${proteins.length} proteins to redo`
+      : `${info.toDo.length} proteins to do, ${info.proteins.length - info.toDo.length} already done`);
   }
 
   async function mustBeIdle(config, run) {
@@ -296,6 +337,69 @@ module.exports = function buildRouter(coreApi) {
       throw httpError(409, now.state === 'stopping' ? 'This run is still stopping. Try again in a moment.' : 'This run is going already.');
     }
   }
+
+  // When the PDB files last changed; features written before that were made
+  // with the older ones.
+  // To the second, as the jobs compare it.
+  async function pdbChanged() {
+    const root = databases.database();
+    const changed = await dbs.pdbChangedAt(root);
+    if (!changed) throw httpError(503, 'The PDB files could not be found in the genetic database folder.');
+    return new Date(Math.floor(changed.getTime() / 1000) * 1000);
+  }
+
+  // Starts (or carries on) redoing the templates of a run's older features.
+  async function redoTemplates(req, run, action) {
+    if (await databases.updating('pdb')) throw httpError(409, 'The PDB structures and sequences are being updated. Redo the templates after that has ended.');
+    const info = await consider(req, { proteomeId: run.proteome_id, scope: run.scope, sample: run.sample_size, templates: await dateOfSet(run.set_key) });
+    if (info.problems.length > 0) throw httpError(400, info.problems[0]);
+    if (info.key !== run.set_key) {
+      throw httpError(409, 'The feature set tag or the service\'s environment differs from what this set was made with, so its templates cannot be redone.');
+    }
+    await runs.exclusive(info.key, async () => {
+      await mustBeIdle(info.config, run);
+      const since = await pdbChanged();
+      const times = await setTimes(info.config, run.set_key);
+      const older = runPlan.chooseProteins(info.entries, { scope: 'all' }).filter(p => times.has(p.name) && times.get(p.name) < since.getTime());
+      if (older.length === 0) throw httpError(400, 'No features in this set are older than the PDB files.');
+      await launch(req, info, run, action, { templatesSince: since, proteins: older });
+    });
+  }
+
+  // GET /feature-runs/templates - per set, how many features are older than
+  // the PDB files
+  router.get('/feature-runs/templates', ...gate, handle('Failed to look for older templates', async (req, res) => {
+    const config = await libraryConfig();
+    const changed = await pdbChanged();
+    const rows = await db(conn => conn.query('SELECT * FROM alphapulldown_feature_runs ORDER BY updated_at DESC'));
+    const sets = [];
+    for (const row of rows) {
+      const summary = await standing(config, row);
+      if (!summary) continue;
+      const proteome = await db(conn => library.findProteome(conn, Number(row.proteome_id)));
+      const times = await setTimes(config, row.set_key);
+      sets.push({
+        runId: Number(row.id),
+        organism: proteome.organism,
+        upid: proteome.upid,
+        featureSet: row.set_key,
+        features: times.size,
+        older: [...times.values()].filter(at => at < changed.getTime()).length,
+        mode: summary.mode,
+        state: summary.state,
+        counts: summary.counts,
+        jobs: summary.jobs,
+        problem: summary.problem
+      });
+    }
+    res.json({ pdbChangedAt: changed.toISOString(), sets });
+  }));
+
+  router.post('/feature-runs/:id/redo-templates', ...gate, handle('Failed to redo the templates', async (req, res) => {
+    const run = await findRun(req.params.id);
+    await redoTemplates(req, run, 'started');
+    res.status(201).json({ id: Number(run.id) });
+  }));
 
   // POST /feature-runs { proteomeId, scope, sample?, templates? }
   router.post('/feature-runs', ...gate, handle('Failed to start the run', async (req, res) => {
@@ -329,6 +433,11 @@ module.exports = function buildRouter(coreApi) {
   // POST /feature-runs/:id/resume - the missing and failed proteins only
   router.post('/feature-runs/:id/resume', ...gate, handle('Failed to resume the run', async (req, res) => {
     const run = await findRun(req.params.id);
+    if (run.mode === 'templates') {
+      await redoTemplates(req, run, 'resumed');
+      res.json({ id: Number(run.id) });
+      return;
+    }
     const info = await consider(req, { proteomeId: run.proteome_id, scope: run.scope, sample: run.sample_size, templates: await dateOfSet(run.set_key) });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     if (info.key !== run.set_key) {

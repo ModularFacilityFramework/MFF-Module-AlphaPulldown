@@ -377,6 +377,96 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
   return lines.join('\n');
 }
 
+// AlphaPulldown's --keep_msas redoes the template search of a stored feature
+// file, but as released (2.9.0) it asks AlphaFold 3 for a chain field that
+// some AlphaFold 3 versions do not have. This runs the same program with the
+// one function that rebuilds the chain passing only what the installed
+// version has.
+const REDO_TEMPLATES_SCRIPT = `from absl import app
+from alphafold3.common import folding_input
+from alphapulldown.scripts import create_individual_features as program
+
+def without_templates(chain):
+    if not isinstance(chain, folding_input.ProteinChain):
+        return chain
+    if chain.unpaired_msa is None or chain.paired_msa is None:
+        return chain
+    fields = {'id': chain.id, 'sequence': chain.sequence, 'ptms': chain.ptms,
+              'paired_msa': chain.paired_msa, 'unpaired_msa': chain.unpaired_msa, 'templates': None}
+    for name in ('residue_ids', 'description'):
+        if hasattr(chain, name):
+            fields[name] = getattr(chain, name)
+    return folding_input.ProteinChain(**fields)
+
+if not hasattr(program, '_af3_chain_without_templates'):
+    raise SystemExit('This AlphaPulldown version cannot redo templates alone.')
+program._af3_chain_without_templates = without_templates
+app.run(program.main)
+`;
+
+// The script of one protein when only its templates are redone: the stored
+// MSAs are kept (--keep_msas) and the new file replaces the
+// old one in one step. Only for the precompute service, on files of its own
+// account. since: seconds; a file written after that is already redone.
+function buildTemplatesOneScript(settings, { since }) {
+  const lines = [
+    '#!/bin/bash',
+    '# Redoes the templates of one protein: $1 is its 1-based position in msa_input.fasta.',
+    'i="$1"',
+    'name=$(sed -n -e "$i p" msa_names.txt)',
+    'len=$(sed -n -e "$i p" msa_lengths.txt)',
+    'out=$(sed -n -e "$i p" msa_targets.txt)',
+    'file="${name}_af3_input.json.xz"',
+    `since=${Math.floor(since)}`,
+    'mine() { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }',
+    `limit=${parseSlurmTime(settings.msa_time) || 0}`,
+    'node=$(hostname -s 2>/dev/null || echo unknown)',
+    'job=${SLURM_JOB_ID:-0}',
+    'note() { printf \'%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\' "$i" "$len" "$1" "$2" "$3" "$4" "$5" "$node" "$job" >> timings.tsv; }',
+    'umask 022',
+    'start=$(date +%s)',
+    'tmp=',
+    'trap \'[ -z "$tmp" ] || rm -f -- "$tmp"\' EXIT',
+    'trap \'exit 143\' TERM INT HUP',
+    'fail() { echo "$1" >> "logs/$i.log"; note 0 1 failed "$start" "$(date +%s)"; exit 1; }',
+    ': > "logs/$i.log"',
+    'mine "$out" || fail "The shared folder is not the one the module made, so nothing was done."',
+    '{ [ -f "$out/$file" ] && [ ! -L "$out/$file" ] && [ -O "$out/$file" ]; } || fail "There is no feature file of the precompute service to redo."',
+    'if [ "$(stat -c %Y -- "$out/$file")" -ge "$since" ]; then note 0 0 skipped "$start" "$start"; exit 0; fi',
+    'dest="$PWD/work/$i"',
+    'rm -rf -- "$dest"',
+    'mkdir -p "$dest"',
+    'cp -- "$out/$file" "$dest/$file" || fail "The old features could not be read."',
+    'before=$(sha256sum < "$dest/$file")',
+    'note 0 0 running "$start" 0',
+    `if [ "$limit" -gt 0 ]; then run=(timeout "$limit"); else run=(); fi`,
+    // --skip_existing: should the stored file not be reusable, nothing is
+    // searched again from scratch
+    `"\${run[@]}" python redo_templates.py ${featuresArgs(settings, { redo: false }).join(' ')} --keep_msas=True >> "logs/$i.log" 2>&1`,
+    'code=$?',
+    'end=$(date +%s)',
+    'if [ "$code" -eq 0 ] && { [ ! -f "$dest/$file" ] || [ "$(sha256sum < "$dest/$file")" = "$before" ]; }; then',
+    '  echo "The templates were not redone: the old features were kept." >> "logs/$i.log"',
+    '  code=1',
+    'fi',
+    'if [ "$code" -eq 0 ]; then',
+    '  if mine "$out" && tmp=$(mktemp "$out/.new.XXXXXXXX") && cp -- "$dest/$file" "$tmp" && chmod 644 "$tmp" && mv -f -T -- "$tmp" "$out/$file"; then',
+    '    tmp=',
+    '    rm -rf -- "$dest"',
+    '  else',
+    '    echo "The new features could not be put into the shared library; the old ones were kept." >> "logs/$i.log"',
+    '    code=1',
+    '  fi',
+    'fi',
+    'status=ok',
+    'if [ "$code" -eq 137 ]; then status=oom; elif [ "$code" -ne 0 ]; then status=failed; fi',
+    'note "$((end - start))" "$code" "$status" "$start" "$end"',
+    '[ "$code" -eq 0 ]',
+    ''
+  ];
+  return lines.join('\n');
+}
+
 // The one value in a script that no setting's pattern covers is the user's
 // address from core. A line break in it would add a command to the script, so
 // anything but one plain address is left out (the job then sends no mail).
@@ -444,17 +534,20 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
 // Everything written into a run's folder, as { name: content }. A protein
 // with an outDir is built into (and linked from) that shared feature set
 // folder; the others are built in featuresDir itself.
-function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir, redo, service = false }) {
+// templatesSince: seconds; given, the jobs redo templates and nothing else.
+function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir, redo, service = false, templatesSince = null }) {
   const targets = proteins.map(p => p.outDir || featuresDir);
   const sets = [...new Set(targets.filter(t => t !== featuresDir))];
-  const records = proteins.map(p => (p.outDir && p.sequence ? indexRecord(p.sequence) : null));
+  // redone files keep their names, so a set's index needs nothing new
+  const records = proteins.map(p => (p.outDir && p.sequence && !templatesSince ? indexRecord(p.sequence) : null));
   const index = {};
   records.forEach((record, i) => { if (record) index[`index/${i + 1}.json`] = `${JSON.stringify(record)}\n`; });
   return {
     ...index,
     'msa_sha.txt': records.map(r => `${r ? r.sha256 : '-'}\n`).join(''),
     'submit.sh': buildSubmitScript({ slug, settings, email, resources, count: proteins.length, service }),
-    'run_one.sh': buildRunOneScript(settings, { featuresDir, redo, service }),
+    'run_one.sh': templatesSince ? buildTemplatesOneScript(settings, { since: templatesSince }) : buildRunOneScript(settings, { featuresDir, redo, service }),
+    ...(templatesSince ? { 'redo_templates.py': REDO_TEMPLATES_SCRIPT } : {}),
     'capture_env.py': CAPTURE_SCRIPT,
     'msa_input.fasta': formatFasta(proteins),
     'msa_names.txt': proteins.map(p => `${p.name}\n`).join(''),

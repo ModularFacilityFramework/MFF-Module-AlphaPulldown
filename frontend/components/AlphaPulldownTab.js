@@ -33,6 +33,7 @@ import CandidatesTab from './CandidatesTab';
 import LockedStep from './LockedStep';
 import LibraryTab from './LibraryTab';
 import SetupTab from './SetupTab';
+import GeneticDatabasesTab from './GeneticDatabasesTab';
 import SpeedTab from './SpeedTab';
 import PageAccessTab from './PageAccessTab';
 import { PageStateProvider, usePageState } from '../utils/pageState';
@@ -47,6 +48,7 @@ const NO_TARGETS = { projectId: null, project: null, list: [], readOnly: false, 
 // is greyed out (locked) until it returns true.
 const TABS = [
   { key: 'library', label: 'Library', component: LibraryTab },
+  { key: 'databases', label: 'Genetic databases', component: GeneticDatabasesTab },
   { key: 'target', label: 'Bait', usesTarget: true, component: TargetTab },
   {
     key: 'baits',
