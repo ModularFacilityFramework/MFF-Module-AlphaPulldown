@@ -1,6 +1,8 @@
 // Which proteins of a project already have AlphaFold 3 features on disk.
 // Shared by the Features tab (what is left to search) and the Prediction tab
 // (what is missing before a run can start).
+const fs = require('fs').promises;
+const path = require('path');
 const workspaceFiles = require('./workspaceFiles');
 const { featureNameOf } = require('./msaPlan');
 
@@ -17,4 +19,23 @@ async function namesWithFeatures(root, dir) {
   }
 }
 
-module.exports = { namesWithFeatures };
+// name -> when its compressed feature file was last written (ms).
+async function featureTimes(root, dir) {
+  const times = new Map();
+  let entries;
+  try {
+    entries = await workspaceFiles.readdir(root, dir);
+  } catch (err) {
+    if (err.code === 'ENOENT') return times;
+    throw err;
+  }
+  const files = entries.filter(entry => entry.endsWith('_af3_input.json.xz') && featureNameOf(entry));
+  for (let at = 0; at < files.length; at += 256) {
+    const slice = files.slice(at, at + 256);
+    const infos = await Promise.all(slice.map(file => fs.lstat(path.join(dir, file)).catch(() => null)));
+    infos.forEach((info, i) => { if (info && info.isFile()) times.set(featureNameOf(slice[i]), info.mtimeMs); });
+  }
+  return times;
+}
+
+module.exports = { namesWithFeatures, featureTimes };

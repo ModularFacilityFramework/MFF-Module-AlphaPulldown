@@ -10,6 +10,7 @@ const { ADMIN_ROLES } = require('../services/adminRoles');
 const KNOWN_PAGES = [
   { key: 'library', label: 'Library' },
   { key: 'precompute', label: 'Library: precompute features' },
+  { key: 'databases', label: 'Genetic databases' },
   { key: 'target', label: 'Bait' },
   { key: 'baits', label: 'Candidates' },
   { key: 'alphapulldown', label: 'AlphaPulldown' },

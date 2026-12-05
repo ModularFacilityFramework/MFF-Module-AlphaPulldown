@@ -71,7 +71,15 @@ module.exports = function createFeatureRuns(coreApi, db) {
   ));
 
   const jobsOf = runId => db(conn => conn.query('SELECT * FROM alphapulldown_feature_jobs WHERE run_id = ? ORDER BY id', [runId]));
-  const resultsOf = runId => db(conn => conn.query('SELECT * FROM alphapulldown_feature_results WHERE run_id = ? ORDER BY id', [runId]));
+  // Only what belongs to what the run is doing now: its features, or redoing
+  // their templates.
+  const resultsOf = runId => db(conn => conn.query(
+    `SELECT r.* FROM alphapulldown_feature_results r
+       JOIN alphapulldown_feature_jobs j ON j.id = r.job_id
+       JOIN alphapulldown_feature_runs x ON x.id = r.run_id
+      WHERE r.run_id = ? AND j.mode = x.mode ORDER BY r.id`,
+    [runId]
+  ));
 
   const setState = (jobId, state, message = '', slurmId = undefined) => db(conn => (slurmId === undefined
     ? conn.query('UPDATE alphapulldown_feature_jobs SET state = ?, message = ? WHERE id = ?', [state, String(message).slice(0, 600), jobId])
@@ -88,15 +96,15 @@ module.exports = function createFeatureRuns(coreApi, db) {
 
   // Writes one folder per batch into precompute-runs/ and a WAITING row for
   // each. Nothing is sent yet. Returns the new job rows' ids.
-  async function prepareJobs({ run, proteins, libraryDir, setDir, settings, user, method, hardware }) {
+  async function prepareJobs({ run, proteins, libraryDir, setDir, settings, user, method, hardware, templatesSince = null }) {
     const ids = [];
     const runsDir = path.join(libraryDir, store.RUNS_DIRNAME);
     for (const made of [libraryDir, runsDir]) await store.keepToBackend(libraryDir, made);
     for (const batch of runPlan.batches(proteins)) {
       const resources = runPlan.batchResources(settings, batch.length);
       const insert = await db(conn => conn.query(
-        'INSERT INTO alphapulldown_feature_jobs (run_id, user_id, names_json, cpus, method, hardware) VALUES (?, ?, ?, ?, ?, ?)',
-        [run.id, user.id, JSON.stringify(batch.map(p => p.name)), resources.cpus, method, hardware]
+        'INSERT INTO alphapulldown_feature_jobs (run_id, user_id, names_json, cpus, method, hardware, mode) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [run.id, user.id, JSON.stringify(batch.map(p => p.name)), resources.cpus, method, hardware, templatesSince ? 'templates' : 'features']
       ));
       const jobId = Number(insert.insertId);
       ids.push(jobId);
@@ -109,7 +117,8 @@ module.exports = function createFeatureRuns(coreApi, db) {
         proteins: batch.map(p => ({ ...p, outDir: setDir })),
         featuresDir: '',
         redo: false,
-        service: true
+        service: true,
+        templatesSince
       });
       written['provenance.json'] = `${JSON.stringify({ schema: 1, kind: 'proteome-features', module: { id: manifest.id, version: manifest.version }, featureSet: path.basename(setDir), createdAt: new Date().toISOString() }, null, 2)}\n`;
       for (const made of [dir, path.join(dir, 'logs'), path.join(dir, 'index')]) await store.keepToBackend(libraryDir, made);
@@ -230,7 +239,8 @@ module.exports = function createFeatureRuns(coreApi, db) {
          ON DUPLICATE KEY UPDATE status = VALUES(status), seconds = VALUES(seconds), exit_code = VALUES(exit_code), ended_at = VALUES(ended_at), error = VALUES(error)`,
         [job.run_id, job.id, name, t.length, status, t.seconds, t.exit, when.node || '', at(when.start), at(when.end), error.slice(-600)]
       ));
-      if (['ok', 'oom', 'failed'].includes(status)) samples.push({ stage: 'msa', lenA: t.length, method: job.method, hardware: job.hardware, outcome: status, runSeconds: t.seconds });
+      // redoing templates says nothing about how long a search takes
+      if (job.mode !== 'templates' && ['ok', 'oom', 'failed'].includes(status)) samples.push({ stage: 'msa', lenA: t.length, method: job.method, hardware: job.hardware, outcome: status, runSeconds: t.seconds });
     }
     if (samples.length > 0) await db(conn => recordSamples(conn, samples));
   }
