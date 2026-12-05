@@ -142,6 +142,13 @@ test('the environment capture records into a set, and not through a link', { ski
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(set, 'environment.json'), 'utf8')).software.alphapulldown, '1.0');
   assert.strictEqual(fs.statSync(path.join(set, 'environment.json')).mode & 0o777, 0o644);
   assert.strictEqual(capture().status, 0, 'the same environment passes again');
+  fs.writeFileSync(path.join(base, 'pdb_seqres', 'pdb_seqres.txt'), 'abcdef');
+  assert.strictEqual(capture().status, 0, 'newer template files do not stop a job');
+  fs.writeFileSync(path.join(base, 'uniref90_2022_05.fa'), 'abz');
+  const changed = capture();
+  assert.strictEqual(changed.status, 3, 'another sequence database does');
+  assert.match(String(changed.stderr), /uniref90_2022_05.fa \(3 bytes\)/);
+  fs.writeFileSync(path.join(base, 'uniref90_2022_05.fa'), 'ab');
   assert.match(fs.readFileSync(path.join(outside, 'private.json'), 'utf8'), /private/);
   fs.rmSync(path.join(set, '.locks', 'set.lock'));
   fs.symlinkSync(path.join(outside, 'made-by-lock'), path.join(set, '.locks', 'set.lock'));

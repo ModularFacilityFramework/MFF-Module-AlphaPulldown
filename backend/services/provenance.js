@@ -19,7 +19,7 @@ const CITATION = 'Molodenskiy et al. 2025, Bioinformatics, doi:10.1093/bioinform
 // search. Writes environment.json and, for every feature set the run will
 // build into, either records that environment in the set's environment.json
 // (the first job to build into the set) or checks that it is the same one. A
-// different AlphaPulldown/AlphaFold version or different database files
+// different AlphaPulldown/AlphaFold version or different sequence databases
 // would put features built two ways into one set, so the job stops (exit 3)
 // and says what differs: staff then bump the feature set tag in Setup.
 const CAPTURE_SCRIPT = `import fcntl, glob, hashlib, json, os, platform, socket, sys, tempfile, time
@@ -117,6 +117,16 @@ def read_json(path):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as handle:
         return json.load(handle)
 
+# What must be the same for two features to belong in one set: the software and
+# the sequence databases searched. The template files (pdb_seqres and the mmCIF
+# structures) are brought up to date in place; features made before that can
+# have their templates redone.
+def searched(record):
+    software = record.get('software') or {}
+    return (software.get('alphapulldown'), software.get('alphafold3'),
+            sorted((d.get('name'), d.get('bytes')) for d in record.get('databases') or []
+                   if d.get('bytes') is not None and d.get('role') is None))
+
 for set_dir in set_dirs:
     set_file = os.path.join(set_dir, 'set.json')
     lock_path = os.path.join(set_dir, '.locks', 'set.lock')
@@ -137,12 +147,12 @@ for set_dir in set_dirs:
         except Exception as err:
             sys.stderr.write('Cannot read or write the record of %s: %s\\n' % (set_dir, err))
             sys.exit(4)
-        if known is not None and known.get('fingerprint') != fingerprint:
+        if known is not None and searched(known) != searched(env):
             sys.stderr.write('Feature set %s was built with different software or databases.\\n' % record.get('key'))
             sys.stderr.write('  recorded: AlphaPulldown %s, AlphaFold 3 %s\\n' % (known['software'].get('alphapulldown'), known['software'].get('alphafold3')))
             sys.stderr.write('  here:     AlphaPulldown %s, AlphaFold 3 %s\\n' % (software['alphapulldown'], software['alphafold3']))
-            then = set((d['name'], d['bytes']) for d in known.get('databases', []) if d.get('bytes') is not None)
-            now = set((d['name'], d['bytes']) for d in databases if d['bytes'] is not None)
+            then = set(searched(known)[2])
+            now = set(searched(env)[2])
             for name, size in sorted(then - now):
                 sys.stderr.write('  recorded database not found as it was: %s (%s bytes)\\n' % (name, size))
             for name, size in sorted(now - then):
