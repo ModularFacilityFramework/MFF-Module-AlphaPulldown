@@ -22,7 +22,7 @@ const CITATION = 'Molodenskiy et al. 2025, Bioinformatics, doi:10.1093/bioinform
 // different AlphaPulldown/AlphaFold version or different sequence databases
 // would put features built two ways into one set, so the job stops (exit 3)
 // and says what differs: staff then bump the feature set tag in Setup.
-const CAPTURE_SCRIPT = `import fcntl, glob, hashlib, json, os, platform, socket, sys, tempfile, time
+const CAPTURE_SCRIPT = `import fcntl, fnmatch, glob, hashlib, json, os, platform, socket, sys, tempfile, time
 from importlib import metadata
 
 out_path, data_dir, seqres = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -37,15 +37,19 @@ def version(name):
 def day(seconds):
     return time.strftime('%Y-%m-%d', time.gmtime(seconds))
 
-# The database files the AlphaFold 3 data pipeline reads for protein chains.
-USED = ['uniref90_*.fa', 'mgy_clusters_*.fa', 'uniprot_all_*.fa',
-        'bfd-first_non_consensus_sequences.fasta', 'pdb_*_mmcif_files.tar']
+# The database files the AlphaFold 3 data pipeline reads for protein chains:
+# the sequence databases, whose searches make the stored MSAs, and the template
+# files, which are recorded but never decide whether an MSA can be used again.
+SEQUENCE = ['uniref90_*.fa', 'mgy_clusters_*.fa', 'uniprot_all_*.fa',
+            'bfd-first_non_consensus_sequences.fasta']
+TEMPLATE = ['pdb_*_mmcif_files.tar']
 
 databases = []
-for pattern in USED:
+for pattern in SEQUENCE + TEMPLATE:
     for path in sorted(glob.glob(os.path.join(data_dir, pattern))):
         st = os.stat(path)
-        databases.append({'name': os.path.basename(path), 'bytes': st.st_size, 'modified': day(st.st_mtime)})
+        databases.append({'name': os.path.basename(path), 'bytes': st.st_size, 'modified': day(st.st_mtime),
+                          **({'role': 'templates'} if pattern in TEMPLATE else {})})
 if seqres != '-' and os.path.exists(seqres):
     st = os.stat(seqres)
     databases.append({'name': os.path.basename(seqres), 'bytes': st.st_size, 'modified': day(st.st_mtime), 'role': 'pdb_seqres'})
@@ -70,15 +74,13 @@ fingerprint = hashlib.sha256(json.dumps({
     'databases': sorted((d['name'], d['bytes']) for d in databases if d['bytes'] is not None),
 }, sort_keys=True).encode()).hexdigest()
 
-# The fingerprint of the searched databases that the modules sharing features/
-# agree on: compact JSON of the search, the AlphaFold 3 version and the name
-# and size of every database file, templates' sequence files included.
+# The fingerprint of an MSA that the modules sharing features/ agree on (rule
+# 2): compact JSON of the search, the AlphaFold 3 version and the name and size
+# of every sequence database. Template files are not part of it.
 def searched_files(folder):
     base = glob.escape(folder)
-    patterns = [os.path.join(base, pattern) for pattern in USED]
-    for where in (base, os.path.join(base, 'pdb_seqres')):
-        patterns += [os.path.join(where, 'pdb_seqres*.txt'), os.path.join(where, 'pdb_seqres*.fasta')]
-    return sorted([os.path.basename(path), os.stat(path).st_size] for pattern in patterns for path in glob.glob(pattern) if os.path.isfile(path))
+    return sorted([os.path.basename(path), os.stat(path).st_size]
+                  for pattern in SEQUENCE for path in glob.glob(os.path.join(base, pattern)) if os.path.isfile(path))
 
 msa_fingerprint = hashlib.sha256(json.dumps(
     {'search': 'database', 'alphafold3': software['alphafold3'], 'databases': searched_files(data_dir)},
@@ -92,6 +94,7 @@ env = {
     'databases': databases,
     'fingerprint': fingerprint,
     'msaFingerprint': msa_fingerprint,
+    'msaFingerprintRule': 2,
 }
 with open(out_path, 'w') as handle:
     json.dump(env, handle, indent=2)
@@ -117,15 +120,16 @@ def read_json(path):
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)) as handle:
         return json.load(handle)
 
-# What must be the same for two features to belong in one set: the software and
-# the sequence databases searched. The template files (pdb_seqres and the mmCIF
-# structures) are brought up to date in place; features made before that can
-# have their templates redone.
+# What must be the same for two features to belong in one set, and for a stored
+# MSA to be used again: the software and the sequence databases searched. The
+# template files are brought up to date in place; features made before that can
+# have their templates redone. Chosen by file name, so records written before
+# are judged the same way.
 def searched(record):
     software = record.get('software') or {}
     return (software.get('alphapulldown'), software.get('alphafold3'),
             sorted((d.get('name'), d.get('bytes')) for d in record.get('databases') or []
-                   if d.get('bytes') is not None and d.get('role') is None))
+                   if d.get('bytes') is not None and any(fnmatch.fnmatchcase(str(d.get('name')), p) for p in SEQUENCE)))
 
 for set_dir in set_dirs:
     set_file = os.path.join(set_dir, 'set.json')
@@ -178,7 +182,7 @@ function describeDatabases(databases) {
       return m ? { label, version: versionOf(m) } : null;
     }).find(Boolean);
     if (d.role === 'pdb_seqres') return { label: 'PDB seqres', version: null, modified: d.modified, file: d.name };
-    if (d.role === 'templates') return { label: 'PDB mmCIF files', version: null, modified: d.modified, file: d.name };
+    if (d.role === 'templates' && !known) return { label: 'PDB mmCIF files', version: null, modified: d.modified, file: d.name };
     if (known) return { ...known, modified: d.modified, file: d.name };
     return { label: d.name, version: null, modified: d.modified, file: d.name };
   });
@@ -274,7 +278,8 @@ function cleanEnvironment(raw) {
     software: Object.fromEntries(['alphapulldown', 'alphafold3', 'alphafold', 'jax', 'python'].map(name => [name, text(software[name], 50)])),
     databases,
     fingerprint: text(raw.fingerprint, 64),
-    ...(text(raw.msaFingerprint, 64) ? { msaFingerprint: text(raw.msaFingerprint, 64) } : {})
+    ...(text(raw.msaFingerprint, 64) ? { msaFingerprint: text(raw.msaFingerprint, 64) } : {}),
+    ...(Number.isInteger(raw.msaFingerprintRule) ? { msaFingerprintRule: raw.msaFingerprintRule } : {})
   };
 }
 
