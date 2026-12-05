@@ -180,10 +180,43 @@ function shellQuote(value) {
   return `'${text.replace(/'/g, '\'\\\'\'')}'`;
 }
 
+// Sets the software environment up in a shell that is not interactive, so
+// nothing is taken for granted from a user's shell start-up files. Where the
+// program (micromamba or conda) is: the site's setting when there is one, else
+// what the job inherits or has on its PATH; failing that a throwaway shell is
+// asked, silently and once, only for where it is. settings.mamba_exe and
+// settings.mamba_root are the site's.
+const MANAGERS = {
+  micromamba: {
+    program: 'MAMBA_EXE',
+    variables: ['MAMBA_EXE', 'MAMBA_ROOT_PREFIX'],
+    hook: 'eval "$("$MAMBA_EXE" shell hook --shell bash)"',
+    advice: ' Tell whoever runs the server to set MODULE_ALPHAPULLDOWN_MAMBA_EXE and MODULE_ALPHAPULLDOWN_MAMBA_ROOT_PREFIX.'
+  },
+  conda: { program: 'CONDA_EXE', variables: ['CONDA_EXE'], hook: 'eval "$("$CONDA_EXE" shell.bash hook)"', advice: '' }
+};
+
 function activationLines(settings) {
-  return settings.env_manager === 'conda'
-    ? ['eval "$(conda shell.bash hook)"', `conda activate ${settings.env_name}`]
-    : ['eval "$(micromamba shell hook --shell bash)"', `micromamba activate ${settings.env_name}`];
+  const name = settings.env_manager === 'conda' ? 'conda' : 'micromamba';
+  const { program, variables, hook, advice } = MANAGERS[name];
+  const site = name === 'micromamba' ? { MAMBA_EXE: settings.mamba_exe, MAMBA_ROOT_PREFIX: settings.mamba_root } : {};
+  const question = `printf "${variables.map(v => `\\n@@${v} %s`).join('')}\\n" ${variables.map(v => `"\${${v}:-}"`).join(' ')}`;
+  return [
+    '# The software environment, set up here: the job has no interactive shell.',
+    ...variables.map(v => (site[v] ? `${v}=${shellQuote(site[v])}` : `${v}="\${${v}:-}"`)),
+    `[ -n "$${program}" ] || ${program}=$(type -P ${name} || true)`,
+    `if ${variables.map(v => `[ -z "$${v}" ]`).join(' || ')}; then`,
+    `  found=$(timeout 60 bash -ic '${question}' < /dev/null 2> /dev/null || true)`,
+    ...variables.map(v => `  [ -n "$${v}" ] || ${v}=$(printf '%s\\n' "$found" | sed -n 's/^@@${v} //p' | tail -n 1)`),
+    'fi',
+    `if [ ! -x "$${program}" ]; then echo "Stopped before searching: ${name} was not found.${advice}" >&2; exit 7; fi`,
+    ...variables.map(v => `[ -z "$${v}" ] || export ${v}`),
+    // (activation scripts read variables that may not be set)
+    'set +u',
+    hook,
+    `${name} activate ${settings.env_name} || { echo "Stopped before searching: the environment ${settings.env_name} could not be activated." >&2; exit 7; }`,
+    'set -u'
+  ];
 }
 
 // The flags of one create_individual_features.py call. $i is the 1-based
@@ -362,9 +395,7 @@ function indexRecord(sequence) {
 // whitespace). count: how many proteins msa_input.fasta holds.
 function buildSubmitScript({ slug, settings, email, resources, count, service = false }) {
   const lines = [
-    // -i: needed for the micromamba/conda shell hook below to define its
-    // shell function; non-interactive bash skips that setup.
-    '#!/bin/bash -i',
+    '#!/bin/bash',
     `#SBATCH --job-name=${slug}`,
     '#SBATCH --nodes=1',
     '#SBATCH --ntasks=1'

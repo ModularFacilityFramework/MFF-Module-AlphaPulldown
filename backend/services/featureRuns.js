@@ -103,7 +103,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
       const dir = path.join(runsDir, `run-${run.id}-batch-${jobId}`);
       const written = plan.buildRunFiles({
         slug: `ap-features-${run.id}`,
-        settings,
+        settings: { ...settings, ...siteConfig.mambaSettings() },
         email: '', // hundreds of jobs: no mail
         resources,
         proteins: batch.map(p => ({ ...p, outDir: setDir })),

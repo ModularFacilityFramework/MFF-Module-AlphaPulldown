@@ -1,7 +1,7 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.67",
+  "version": "0.1.68",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
@@ -29,6 +29,16 @@
       "key": "GENETIC_DB_DIR",
       "required": true,
       "description": "Absolute path of the genetic databases (AlphaFold 3 data pipeline --data_dir). Add it to core's .env as MODULE_ALPHAPULLDOWN_GENETIC_DB_DIR and restart core's backend."
+    },
+    {
+      "key": "MAMBA_EXE",
+      "required": false,
+      "description": "Optional. Absolute path of the micromamba program the jobs use (MODULE_ALPHAPULLDOWN_MAMBA_EXE). Without it a job asks the server's shell setup where micromamba is."
+    },
+    {
+      "key": "MAMBA_ROOT_PREFIX",
+      "required": false,
+      "description": "Optional. Absolute path of the micromamba folder that holds the environments (MODULE_ALPHAPULLDOWN_MAMBA_ROOT_PREFIX)."
     }
   ]
 }
