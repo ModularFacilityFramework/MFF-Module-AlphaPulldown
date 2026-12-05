@@ -133,17 +133,30 @@ test('the environment capture records into a set, and not through a link', { ski
   fs.mkdirSync(path.join(base, 'pdb_seqres'));
   fs.writeFileSync(path.join(base, 'uniref90_2022_05.fa'), 'ab');
   fs.writeFileSync(path.join(base, 'pdb_seqres', 'pdb_seqres.txt'), 'abc');
+  fs.writeFileSync(path.join(base, 'pdb_2022_09_28_mmcif_files.tar'), 'abcd');
   const first = capture();
   assert.strictEqual(first.status, 0, String(first.stderr));
-  // the databases' fingerprint both modules that share features/ compute
-  const text = '{"search":"database","alphafold3":null,"databases":[["pdb_seqres.txt",3],["uniref90_2022_05.fa",2]]}';
+  // the MSA fingerprint both modules that share features/ compute: the
+  // sequence databases only, never the template files
+  const text = '{"search":"database","alphafold3":null,"databases":[["uniref90_2022_05.fa",2]]}';
+  const fingerprint = require('crypto').createHash('sha256').update(text).digest('hex');
   const recorded = provenance.cleanEnvironment(JSON.parse(fs.readFileSync(path.join(set, 'environment.json'), 'utf8')));
-  assert.strictEqual(recorded.msaFingerprint, require('crypto').createHash('sha256').update(text).digest('hex'));
+  assert.strictEqual(recorded.msaFingerprint, fingerprint);
+  assert.strictEqual(recorded.msaFingerprintRule, 2);
+  assert.strictEqual(recorded.databases.find(d => d.name.endsWith('.tar')).role, 'templates');
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(set, 'environment.json'), 'utf8')).software.alphapulldown, '1.0');
   assert.strictEqual(fs.statSync(path.join(set, 'environment.json')).mode & 0o777, 0o644);
   assert.strictEqual(capture().status, 0, 'the same environment passes again');
   fs.writeFileSync(path.join(base, 'pdb_seqres', 'pdb_seqres.txt'), 'abcdef');
+  fs.writeFileSync(path.join(base, 'pdb_2022_09_28_mmcif_files.tar'), 'abcdefgh');
   assert.strictEqual(capture().status, 0, 'newer template files do not stop a job');
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(base, 'environment.json'), 'utf8')).msaFingerprint, fingerprint);
+  // a record written before: the template archive has no role there
+  const older = JSON.parse(fs.readFileSync(path.join(set, 'environment.json'), 'utf8'));
+  older.databases.forEach(d => { delete d.role; });
+  delete older.msaFingerprintRule;
+  fs.writeFileSync(path.join(set, 'environment.json'), JSON.stringify(older));
+  assert.strictEqual(capture().status, 0, 'an older record is judged by its sequence databases');
   fs.writeFileSync(path.join(base, 'uniref90_2022_05.fa'), 'abz');
   const changed = capture();
   assert.strictEqual(changed.status, 3, 'another sequence database does');
