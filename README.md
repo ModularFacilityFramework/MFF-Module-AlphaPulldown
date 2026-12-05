@@ -140,6 +140,8 @@ Lists the databases in the genetic database folder and updates and checks them (
 - An update started by hand (a process writing in the PDB folders, or a script whose name says it updates the PDB) is shown as running and no second one starts.
 - Redo templates (a mode of a precompute run) recomputes only the templates of features older than the PDB files. A feature file's templates are old when it was written before the PDB files last changed.
 
+Another module shows the same panel by calling the `/genetic-databases` and `/genetic-database-jobs` routes for its user; those are the only routes of this module that answer such a call.
+
 ## Candidates tab
 
 Narrows the confirmed bait's proteome to a candidate list: gene neighbourhood, predicted operon, function terms, location, name/gene, reviewed only, pasted ids and hand picks. Counts (reviewed, unreviewed) are shown after every step.
