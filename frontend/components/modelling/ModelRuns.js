@@ -5,7 +5,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import styles from '../../styles/SequencesTab.module.css';
 import { usePageState } from '../../utils/pageState';
-import { HelpIcon } from '../../utils/help';
+import { HelpIcon, HelpTip } from '../../utils/help';
 import { formatDateTime } from '../../utils/dates';
 import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
@@ -184,11 +184,11 @@ function ModelRuns({ coreApi, screen, shortlistVersion }) {
             <input type="checkbox" checked={engines.includes(e.key)} onChange={() => toggle(e.key)} /><span>{e.label}</span>
           </label>
         ))}
-        <label>Seeds{' '}
+        <label><HelpTip tab="modelling" tipKey="seeds">Seeds</HelpTip>{' '}
           <input className={styles.input} style={{ width: '4em' }} type="number" min="1" max="20" value={seeds} onChange={e => setSeeds(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
         </label>
         <label className={styles.checkboxField} title="Templates are only used when AlphaFold 3 is the only engine.">
-          <input type="checkbox" checked={templates} disabled={!onlyAf3} onChange={e => setTemplates(e.target.checked)} /><span>Templates</span>
+          <input type="checkbox" checked={templates} disabled={!onlyAf3} onChange={e => setTemplates(e.target.checked)} /><HelpTip tab="modelling" tipKey="templates"><span>Templates</span></HelpTip>
         </label>
       </div>
       {plan && plan.problems.length > 0 && <p className={styles.warningBanner}>{plan.problems[0]}</p>}

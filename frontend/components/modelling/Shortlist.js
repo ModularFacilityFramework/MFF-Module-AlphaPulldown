@@ -3,7 +3,7 @@
 // the screen at once, so the choice is there when the user comes back.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styles from '../../styles/SequencesTab.module.css';
-import { HelpIcon } from '../../utils/help';
+import { HelpIcon, HelpTip } from '../../utils/help';
 import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { formatScore } from '../../utils/screenPatterns';
@@ -11,11 +11,11 @@ import { formatScore } from '../../utils/screenPatterns';
 const message = err => err.response?.data?.error || err.message;
 const SAVE_DELAY_MS = 600;
 const FIELDS = [
-  { key: 'minIptm', label: 'Least ipTM', tip: 'Whole-complex ipTM of the fold. Empty: no limit.' },
-  { key: 'minIpsae', label: 'Least ipSAE', tip: 'ipSAE from AlphaJudge. Empty: no limit.' },
-  { key: 'minPdockq2', label: 'Least pDockQ2', tip: 'pDockQ2 from AlphaJudge. Empty: no limit.' },
-  { key: 'maxInterfacePae', label: 'Most interface PAE', tip: 'Smallest error between bait and candidate, in angstrom. Empty: no limit.' },
-  { key: 'top', label: 'Keep the best', tip: 'How many folds go on, best first.' }
+  { key: 'minIptm', tipKey: 'least_iptm', label: 'Least ipTM', tip: 'Whole-complex ipTM of the fold. Empty: no limit.' },
+  { key: 'minIpsae', tipKey: 'least_ipsae', label: 'Least ipSAE', tip: 'ipSAE from AlphaJudge. Empty: no limit.' },
+  { key: 'minPdockq2', tipKey: 'least_pdockq2', label: 'Least pDockQ2', tip: 'pDockQ2 from AlphaJudge. Empty: no limit.' },
+  { key: 'maxInterfacePae', tipKey: 'most_interface_pae', label: 'Most interface PAE', tip: 'Smallest error between bait and candidate, in angstrom. Empty: no limit.' },
+  { key: 'top', tipKey: 'keep_best', label: 'Keep the best', tip: 'How many folds go on, best first.' }
 ];
 
 const toText = v => (v === null || v === undefined ? '' : String(v));
@@ -113,13 +113,13 @@ function Shortlist({ coreApi, screen, onChanged }) {
       </p>
       <div className={styles.controls}>
         {FIELDS.map(f => (
-          <label key={f.key} title={f.tip}>{f.label}{' '}
+          <label key={f.key}><HelpTip tab="modelling" tipKey={f.tipKey}>{f.label}</HelpTip>{' '}
             <input className={styles.input} style={{ width: '5em' }} inputMode="decimal" value={fields[f.key] === undefined ? '' : fields[f.key]} onChange={e => change(f.key, e.target.value)} aria-label={f.label} />
           </label>
         ))}
         <label className={styles.checkboxField}>
           <input type="checkbox" checked={data.rule.onePerCandidate} onChange={e => save(ruleOf(fields, e.target.checked), data.added, data.removed)} />
-          <span>One fold per candidate</span>
+          <HelpTip tab="modelling" tipKey="one_per_candidate"><span>One fold per candidate</span></HelpTip>
         </label>
         {saving && <span className={styles.muted}>Saving…</span>}
       </div>
