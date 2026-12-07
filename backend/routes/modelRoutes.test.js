@@ -25,7 +25,7 @@ test('the modelling routes exist and need a bait or a screen the caller owns', a
   }).then(res => res.status);
   for (const [method, url] of [
     ['GET', '/screens/1/shortlist'], ['PUT', '/screens/1/shortlist'], ['POST', '/screens/1/models/preview'], ['POST', '/screens/1/models'],
-    ['GET', '/screens/1/models'], ['GET', '/models/1'], ['POST', '/models/1/retry'], ['POST', '/models/1/cancel'], ['DELETE', '/models/1']
+    ['GET', '/screens/1/models'], ['GET', '/models/1'], ['GET', '/screens/1/summary'], ['POST', '/models/1/retry'], ['POST', '/models/1/cancel'], ['DELETE', '/models/1']
   ]) {
     const status = await call(method, url);
     assert.notStrictEqual(status, 500, `${method} ${url}`);

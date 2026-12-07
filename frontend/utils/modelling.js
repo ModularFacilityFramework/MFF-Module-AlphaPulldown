@@ -23,3 +23,11 @@ export function jobStateText(job) {
   const names = { PENDING: 'Waiting in the queue', QUEUED: 'Waiting in the queue', RUNNING: 'Running', COMPLETED: 'Done', FAILED: 'Failed', CANCELLED: 'Cancelled', TIMEOUT: 'Out of time', OUT_OF_MEMORY: 'Out of memory', NODE_FAIL: 'Failed' };
   return names[word] || job.state;
 }
+
+// What a flag of the Summary says.
+export const FLAG_TEXT = {
+  outside_genome: 'Outside the genome',
+  not_modelled: 'Not modelled yet',
+  engines_disagree: 'Engines disagree with the screen',
+  clash: 'Clash'
+};

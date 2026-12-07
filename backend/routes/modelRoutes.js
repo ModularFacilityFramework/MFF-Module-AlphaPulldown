@@ -15,6 +15,7 @@ const { pageGate } = require('../services/pageGate');
 const makeScreenAccess = require('../services/screenAccess');
 const shortlist = require('../services/screenShortlist');
 const model = require('../services/modelPlan');
+const { buildSummary } = require('../services/summaryRows');
 
 const MAX_FOLDS_READ = 5000;
 const SUBMITS_PER_SYNC = 8;
@@ -50,6 +51,8 @@ module.exports = function buildRouter(coreApi) {
       const stored = parseJson(r.scores_json, null);
       return {
         ord: r.ord, candidate: r.candidate, control: r.control, state: r.state, spec: r.spec, pattern: r.pattern, residues: r.residues,
+        outsideGenome: !!r.outside_genome,
+        candidateDescription: (parseJson(r.chains_json, []).find(c => c.role === 'candidate') || {}).description || '',
         chains: parseJson(r.chains_json, []),
         scores: stored ? { ...(stored.scores || {}), judge: stored.judge || null } : null
       };
@@ -391,6 +394,29 @@ module.exports = function buildRouter(coreApi) {
       else failed += 1;
     }
     res.json({ success: true, dropped: Number(dropped.affectedRows), cancelledInAbcfold, cancelledInSlurm, notCancelled: failed });
+  }));
+
+  // GET /screens/:sid/summary - every finished fold with the screen's scores, its place among them,
+  // what each modelling engine said and whether they agree. Reads what is stored; it asks nobody
+  // (the Modelling tab brings the engines' numbers up to date).
+  router.get('/screens/:sid/summary', ...guard, withConn('Failed to read the summary', async (req, res, conn) => {
+    const { screen } = await screenOf(conn, req);
+    const folds = await foldRows(conn, screen.id);
+    const saved = await savedShortlist(conn, screen);
+    const { rule } = shortlist.cleanRule(saved ? parseJson(saved.rule_json, {}) : {});
+    const members = saved ? parseJson(saved.members_json, []) : shortlist.membersOf(folds, rule);
+    const rows = await conn.query(
+      `SELECT j.fold_ord, j.state, j.scores_json, r.id AS run_id, r.engines_json
+       FROM alphapulldown_model_jobs j JOIN alphapulldown_model_runs r ON r.id = j.run_id
+       WHERE r.screen_id = ? AND r.owner_id = ? ORDER BY r.id, j.id`, [screen.id, req.user.id]);
+    const jobs = new Map();
+    const engineKeys = new Set();
+    rows.forEach(r => {
+      parseJson(r.engines_json, []).forEach(e => engineKeys.add(e));
+      const scores = parseJson(r.scores_json, null);
+      if (scores) jobs.set(r.fold_ord, { state: r.state, engines: scores.engines || [] }); // the newest run's wins
+    });
+    res.json({ screen: { id: Number(screen.id), name: screen.name }, rule, ...buildSummary({ folds, jobs, rule, members, engineKeys: [...engineKeys] }) });
   }));
 
   // DELETE /models/:rid - the record only (the ABCFold jobs stay in the ABCFold module)

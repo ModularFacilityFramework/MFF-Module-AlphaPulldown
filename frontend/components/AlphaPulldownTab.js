@@ -32,7 +32,7 @@ import TargetTab from './TargetTab';
 import CandidatesTab from './CandidatesTab';
 import ScreenTab from './ScreenTab';
 import ModellingTab from './ModellingTab';
-import LockedStep from './LockedStep';
+import SummaryTab from './SummaryTab';
 import LibraryTab from './LibraryTab';
 import SetupTab from './SetupTab';
 import GeneticDatabasesTab from './GeneticDatabasesTab';
@@ -43,7 +43,6 @@ import styles from '../styles/AlphaPulldownTab.module.css';
 import targetStyles from '../styles/TargetTab.module.css';
 import { HelpIcon } from '../utils/help';
 
-const never = () => false;
 const NO_TARGETS = { projectId: null, project: null, list: [], readOnly: false, readOnlyReason: '', error: '' };
 
 // usesTarget: shows the target selector. isOpen({ project, target }): the tab
@@ -79,7 +78,15 @@ const TABS = [
     lockedMessage: 'Confirm the bait first',
     isOpen: ({ target }) => !!target && target.status === 'confirmed'
   },
-  { key: 'summary', label: 'Summary', component: LockedStep, lockedMessage: 'Needs the modelling step (not built yet)', isOpen: never },
+  {
+    key: 'summary',
+    label: 'Summary',
+    usesTarget: true,
+    needsProject: true,
+    component: SummaryTab,
+    lockedMessage: 'Confirm the bait first',
+    isOpen: ({ target }) => !!target && target.status === 'confirmed'
+  },
   { key: 'setup', label: 'Setup', component: SetupTab }
 ];
 
