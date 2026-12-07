@@ -82,6 +82,23 @@ function setKeyOf(config, proteome, settings) {
   });
 }
 
+// The template cut-off date is not part of what a feature set is for the user:
+// a proteome version has ONE shared feature set (per tag, format, database
+// folder and environment), whatever day someone asks for features. This gives
+// the date of the set the proteome already has, so what is asked for next goes
+// into it and everything already computed is found; null when the proteome has
+// no set yet (the caller takes today). With several, the one with most
+// features, then the newest. countFeatures(key): how many features a set holds.
+async function existingSetDate(conn, config, proteome, settings, countFeatures) {
+  const rows = await conn.query('SELECT * FROM alphapulldown_library_feature_sets WHERE proteome_id = ? ORDER BY id DESC', [proteome.id]);
+  const matching = rows.filter(row => row.max_template_date && setKeyOf(config, proteome, { ...settings, max_template_date: row.max_template_date }) === row.set_key);
+  if (matching.length === 0) return null;
+  const counted = [];
+  for (const row of matching) counted.push({ row, count: await countFeatures(row.set_key) });
+  counted.sort((a, b) => b.count - a.count);
+  return counted[0].row.max_template_date;
+}
+
 // The feature set of one proteome version under one build configuration,
 // created (row and folder) when it does not exist yet. settings: the values it
 // is built with. service: the precompute service is going to build into it, so
@@ -105,4 +122,4 @@ async function ensureSet(conn, config, proteome, settings, userId, { service = f
   return { row: rows[0], dir };
 }
 
-module.exports = { DEFAULT_TAG, loadConfig, saveConfig, parseMetadata, versionOf, insertProteome, findProteome, setKeyOf, ensureSet };
+module.exports = { DEFAULT_TAG, loadConfig, saveConfig, parseMetadata, versionOf, insertProteome, findProteome, setKeyOf, existingSetDate, ensureSet };

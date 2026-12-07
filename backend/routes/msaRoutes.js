@@ -25,6 +25,7 @@ const { namesWithFeatures } = require('../services/featureFiles');
 const provenance = require('../services/provenance');
 const manifest = require('../../module.manifest.json');
 const siteConfig = require('../services/siteConfig');
+const { SOURCE } = require('../services/screenSequences');
 
 const FEATURES_DIRNAME = 'features';
 const MAX_LISTED_RUNS = 50;
@@ -87,12 +88,13 @@ module.exports = function buildRouter(coreApi) {
   // Nothing is created here: the feature set of a library proteome is only a
   // planned name and folder until the run really starts.
   async function evaluate(req, conn, project, { redo }) {
-    const settings = await loadSettings(conn, req.user.id);
+    let settings = await loadSettings(conn, req.user.id);
     const workspace = await coreApi.getUserWorkspacePath(req.user);
     const config = await library.loadConfig(conn);
+    // the proteins of the screen (Bait and Candidates), never what an older screen left
     const rows = await conn.query(
-      'SELECT name, length, sequence, proteome_id FROM alphapulldown_project_sequences WHERE project_id = ? ORDER BY id',
-      [project.id]
+      'SELECT name, length, sequence, proteome_id FROM alphapulldown_project_sequences WHERE project_id = ? AND source = ? ORDER BY id',
+      [project.id, SOURCE]
     );
     const { proteins, conflicts } = plan.uniqueProteins(rows);
 
@@ -111,30 +113,30 @@ module.exports = function buildRouter(coreApi) {
       problems.push('Some proteins come from a library proteome, but the shared library folder is not set (MODULE_ALPHAPULLDOWN_LIBRARY_DIR in core\'s .env).');
     } else if (wanted.length > 0) {
       const found = await conn.query(`SELECT * FROM alphapulldown_library_proteomes WHERE id IN (${wanted.map(() => '?').join(', ')})`, wanted);
+      const dates = new Set();
       for (const id of wanted) {
         const proteome = found.find(r => Number(r.id) === id);
         if (!proteome) {
           problems.push('A proteome that some proteins came from is no longer in the library. Remove those proteins and add them again.');
           continue;
         }
-        const key = libraryPaths.featureSetKey({
-          ...library.versionOf(proteome),
-          tag: config.featureSetTag,
-          format: libraryPaths.FEATURE_FORMAT,
-          maxTemplateDate: settings.max_template_date,
-          dataDir: settings.data_dir,
-          envName: settings.env_name
-        });
+        // a proteome version has one shared feature set, whatever the template date in Setup
+        const date = await library.existingSetDate(conn, config, proteome, settings, async name => (await namesWithFeatures(config.libraryDir, libraryPaths.featureSetDir(config.libraryDir, name))).size)
+          || settings.max_template_date;
+        dates.add(date);
+        const key = library.setKeyOf(config, proteome, { ...settings, max_template_date: date });
         const dir = libraryPaths.featureSetDir(config.libraryDir, key);
         const members = proteins.filter(p => p.proteomeId === id);
         members.forEach(p => { p.outDir = dir; });
         groups.push({
           proteome,
-          set: { id: null, set_key: key, tag: config.featureSetTag, format: libraryPaths.FEATURE_FORMAT, max_template_date: settings.max_template_date },
+          set: { id: null, set_key: key, tag: config.featureSetTag, format: libraryPaths.FEATURE_FORMAT, max_template_date: date },
           dir,
           count: members.length
         });
       }
+      if (dates.size > 1) problems.push('The proteins come from feature sets made with different template dates. Use one proteome for the bait and the candidates.');
+      if (dates.size === 1) settings = { ...settings, max_template_date: [...dates][0] };
     }
 
     let done = 0;

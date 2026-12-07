@@ -66,16 +66,12 @@ module.exports = function buildRouter(coreApi) {
     return set ? set.max_template_date : '';
   }
 
-  // When nobody has chosen a date: the one of the features this proteome already
-  // has, so a later start carries on with them; otherwise today.
+  // When nobody has chosen a date: the one of the feature set this proteome
+  // already has, whoever made it (the precompute or a screen), so a later start
+  // carries on with it; otherwise today.
   async function defaultDate(config, proteome, settings) {
-    const old = await db(conn => conn.query('SELECT set_key FROM alphapulldown_feature_runs WHERE proteome_id = ? ORDER BY updated_at DESC', [proteome.id]));
-    for (const row of old) {
-      const date = await dateOfSet(row.set_key);
-      if (!date || setKeyFor(config, proteome, { ...settings, max_template_date: date }) !== row.set_key) continue;
-      if ((await doneIn(config, row.set_key)).size > 0) return { date, from: 'existing' };
-    }
-    return { date: today(), from: 'today' };
+    const date = await db(conn => library.existingSetDate(conn, config, proteome, settings, async key => (await doneIn(config, key)).size));
+    return date ? { date, from: 'existing' } : { date: today(), from: 'today' };
   }
 
   const doneIn = (config, key) => namesWithFeatures(config.libraryDir, paths.featureSetDir(config.libraryDir, key));

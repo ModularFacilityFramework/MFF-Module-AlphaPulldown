@@ -10,6 +10,7 @@ import ProvenanceView from './ProvenanceView';
 import { formatDuration } from './formatDuration';
 import { errorText, badgeClass as badgeClassFor, formatWhen } from './runUi';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
+import { usePageState } from '../utils/pageState';
 import styles from '../styles/MsaTab.module.css';
 
 const POLL_MS = 10000;
@@ -196,9 +197,10 @@ function MsaTab({ coreApi, project, onChanged }) {
   const { api } = coreApi;
   const projectId = project.id;
   const [plan, setPlan] = useState(null);
-  const [redo, setRedo] = useState(false);
+  // what the user had open and chosen is kept per project
+  const [redo, setRedo] = usePageState(`features:redo:${projectId}`, false, v => typeof v === 'boolean');
   const [runs, setRuns] = useState(null);
-  const [openId, setOpenId] = useState(null);
+  const [openId, setOpenId] = usePageState(`features:open-run:${projectId}`, null, v => v === null || Number.isInteger(v));
   const [starting, setStarting] = useState(false);
   const [busyId, setBusyId] = useState(null);
   const [error, setError] = useState('');
@@ -219,7 +221,6 @@ function MsaTab({ coreApi, project, onChanged }) {
   useEffect(() => {
     setPlan(null);
     setRuns(null);
-    setOpenId(null);
     setError('');
   }, [projectId]);
 

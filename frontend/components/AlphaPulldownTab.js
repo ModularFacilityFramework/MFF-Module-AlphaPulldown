@@ -30,6 +30,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import TargetBar, { NEW_TARGET } from './TargetBar';
 import TargetTab from './TargetTab';
 import CandidatesTab from './CandidatesTab';
+import ScreenTab from './ScreenTab';
 import LockedStep from './LockedStep';
 import LibraryTab from './LibraryTab';
 import SetupTab from './SetupTab';
@@ -59,7 +60,15 @@ const TABS = [
     lockedMessage: 'Confirm the bait first',
     isOpen: ({ target }) => !!target && target.status === 'confirmed'
   },
-  { key: 'alphapulldown', label: 'AlphaPulldown', component: LockedStep, lockedMessage: 'Not built yet', isOpen: never },
+  {
+    key: 'alphapulldown',
+    label: 'AlphaPulldown',
+    usesTarget: true,
+    needsProject: true,
+    component: ScreenTab,
+    lockedMessage: 'Confirm the bait first',
+    isOpen: ({ target }) => !!target && target.status === 'confirmed'
+  },
   { key: 'modelling', label: 'Modelling (ABCFold)', component: LockedStep, lockedMessage: 'Needs the AlphaPulldown step (not built yet)', isOpen: never },
   { key: 'summary', label: 'Summary', component: LockedStep, lockedMessage: 'Needs the modelling step (not built yet)', isOpen: never },
   { key: 'setup', label: 'Setup', component: SetupTab }
