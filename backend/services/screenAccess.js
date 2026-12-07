@@ -1,0 +1,30 @@
+// Finding a screen of the caller and its folder: shared by the routes that run
+// a screen and those that go on from its results.
+const path = require('path');
+const { projectDir, isInside } = require('./projectPaths');
+const science = require('./scienceProjects');
+const { httpError } = require('./httpError');
+
+const SCREEN_DIRNAME = 'screen';
+
+module.exports = function makeScreenAccess(coreApi) {
+  // :sid of the request; the screen must be the caller's, in a project they can
+  // read (write: change).
+  async function screenOf(conn, req, { write = false } = {}) {
+    const rows = await conn.query('SELECT * FROM alphapulldown_screens WHERE id = ? AND owner_id = ?', [Number(req.params.sid), req.user.id]);
+    if (!rows[0]) throw httpError(404, 'Screen not found');
+    const link = await science.linkById(conn, rows[0].project_id);
+    if (!link || !link.science_project_id) throw httpError(404, 'Screen not found');
+    const access = await science.requireAccess(coreApi, req.user, link.science_project_id, { write });
+    return { screen: rows[0], link, access };
+  }
+
+  function screenPath(workspace, link, screen) {
+    const base = path.join(projectDir(workspace.path, link.project_number), SCREEN_DIRNAME);
+    const dir = path.join(base, `screen-${screen.id}`);
+    if (!isInside(base, dir) || dir === base) throw httpError(500, 'Run folder is outside the project');
+    return dir;
+  }
+
+  return { screenOf, screenPath };
+};

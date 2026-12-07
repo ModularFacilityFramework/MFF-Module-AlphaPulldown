@@ -614,3 +614,53 @@ CREATE TABLE IF NOT EXISTS alphapulldown_screen_batches (
   ended_at DATETIME NULL,
   UNIQUE KEY uniq_screen_batch (screen_id, seq)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- The folds of a screen chosen to go on to ABCFold. One row per screen: the
+-- rule that chose them (rule_json), the hand changes (added_json, removed_json)
+-- and the resulting fold numbers (members_json), so the choice can be repeated.
+CREATE TABLE IF NOT EXISTS alphapulldown_shortlists (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  screen_id BIGINT NOT NULL,
+  owner_id BIGINT NOT NULL,
+  rule_json TEXT NOT NULL,
+  added_json TEXT NOT NULL,
+  removed_json TEXT NOT NULL,
+  members_json MEDIUMTEXT NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_shortlist_screen (screen_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- A modelling run: the shortlisted folds of a screen, each sent to the ABCFold
+-- module as one job that runs the chosen engines.
+CREATE TABLE IF NOT EXISTS alphapulldown_model_runs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  screen_id BIGINT NOT NULL,
+  owner_id BIGINT NOT NULL,
+  name VARCHAR(100) NOT NULL DEFAULT '',
+  engines_json VARCHAR(300) NOT NULL,
+  options_json VARCHAR(500) NOT NULL,
+  cancelled_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_model_run_screen (screen_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One ABCFold job of a modelling run. state is the ABCFold module's word
+-- (Slurm's own, or queued), QUEUED/SUBMITTING while it is not yet sent, or
+-- SUBMIT_FAILED. scores_json holds the numbers read from its scores route.
+CREATE TABLE IF NOT EXISTS alphapulldown_model_jobs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  fold_ord INT NOT NULL,
+  state VARCHAR(30) NOT NULL DEFAULT 'UNSENT',
+  abcfold_job_id VARCHAR(40) NULL,
+  slurm_job_id VARCHAR(40) NULL,
+  attempts INT NOT NULL DEFAULT 0,
+  claimed_at DATETIME NULL,
+  last_error VARCHAR(1000) NULL,
+  scores_json MEDIUMTEXT NULL,
+  started_at DATETIME NULL,
+  ended_at DATETIME NULL,
+  checked_at DATETIME NULL,
+  UNIQUE KEY uniq_model_job (run_id, fold_ord)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+

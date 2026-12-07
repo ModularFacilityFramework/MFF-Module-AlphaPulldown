@@ -1,0 +1,387 @@
+// Step 4: from the folds of a screen to ABCFold. The shortlist (a rule plus
+// hand changes, saved with the screen) and the modelling run (one ABCFold job
+// per shortlisted fold, running the chosen engines). The ABCFold module keeps
+// its own queue, so every job is created at once (a few per request, the rest
+// when the page next asks); this module only follows them and reads their
+// scores. Every query is scoped to the caller; there is no background process.
+const express = require('express');
+const fs = require('fs').promises;
+const path = require('path');
+const workspaceFiles = require('../services/workspaceFiles');
+const abcfold = require('../services/abcfoldClient');
+const slurm = require('../services/slurmClient');
+const { httpError, makeHelpers } = require('../services/routeHelpers');
+const { pageGate } = require('../services/pageGate');
+const makeScreenAccess = require('../services/screenAccess');
+const shortlist = require('../services/screenShortlist');
+const model = require('../services/modelPlan');
+
+const MAX_FOLDS_READ = 5000;
+const SUBMITS_PER_SYNC = 8;
+const STATUS_PER_SYNC = 20;
+const SYNC_BUDGET_MS = 40000;
+const MAX_SUBMIT_ATTEMPTS = 3;
+const STALE_CLAIM_MINUTES = 5;
+const UNKNOWN_SUBMISSION = 'It is not known whether the ABCFold module took this job. Look in its Results before sending it again.';
+
+const parseJson = (text, fallback) => {
+  try {
+    return text ? JSON.parse(text) : fallback;
+  } catch (err) {
+    return fallback;
+  }
+};
+const toDate = value => {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime()) ? date : null;
+};
+const wholeList = value => (Array.isArray(value) ? value.filter(Number.isInteger).slice(0, 5000) : []);
+
+module.exports = function buildRouter(coreApi) {
+  const router = express.Router();
+  const guard = [coreApi.authenticateToken, ...pageGate(coreApi, 'alphapulldown')];
+  const { withConn } = makeHelpers(coreApi);
+  const { screenOf, screenPath } = makeScreenAccess(coreApi);
+  const syncing = new Set();
+
+  async function foldRows(conn, screenId) {
+    const rows = await conn.query('SELECT * FROM alphapulldown_screen_folds WHERE screen_id = ? ORDER BY ord LIMIT ?', [screenId, MAX_FOLDS_READ]);
+    return rows.map(r => {
+      const stored = parseJson(r.scores_json, null);
+      return {
+        ord: r.ord, candidate: r.candidate, control: r.control, state: r.state, spec: r.spec, pattern: r.pattern, residues: r.residues,
+        chains: parseJson(r.chains_json, []),
+        scores: stored ? { ...(stored.scores || {}), judge: stored.judge || null } : null
+      };
+    });
+  }
+
+  async function savedShortlist(conn, screen) {
+    const rows = await conn.query('SELECT * FROM alphapulldown_shortlists WHERE screen_id = ?', [screen.id]);
+    return rows[0] || null;
+  }
+
+  // GET /screens/:sid/shortlist - the rule, hand changes and members, and how every finished fold stands under the rule
+  router.get('/screens/:sid/shortlist', ...guard, withConn('Failed to read the shortlist', async (req, res, conn) => {
+    const { screen } = await screenOf(conn, req);
+    const folds = await foldRows(conn, screen.id);
+    const saved = await savedShortlist(conn, screen);
+    const { rule } = shortlist.cleanRule(saved ? parseJson(saved.rule_json, {}) : {});
+    const added = saved ? parseJson(saved.added_json, []) : [];
+    const removed = saved ? parseJson(saved.removed_json, []) : [];
+    const ranking = shortlist.rankFolds(folds, rule);
+    res.json({
+      saved: !!saved,
+      rule, added, removed,
+      members: saved ? parseJson(saved.members_json, []) : shortlist.membersOf(folds, rule),
+      ranking: ranking.map(r => ({ ord: r.ord, candidate: r.candidate, criteria: r.criteria, composite: r.composite, passes: r.passes, why: r.why, rank: r.rank }))
+    });
+  }));
+
+  // PUT /screens/:sid/shortlist { rule, added, removed } - saves the choice
+  router.put('/screens/:sid/shortlist', ...guard, withConn('Failed to save the shortlist', async (req, res, conn) => {
+    const { screen } = await screenOf(conn, req, { write: true });
+    const body = req.body || {};
+    const { rule, problems } = shortlist.cleanRule(body.rule || {});
+    if (problems.length > 0) throw httpError(400, problems[0]);
+    const added = wholeList(body.added);
+    const removed = wholeList(body.removed);
+    const members = shortlist.membersOf(await foldRows(conn, screen.id), rule, { added, removed });
+    await conn.query(
+      `INSERT INTO alphapulldown_shortlists (screen_id, owner_id, rule_json, added_json, removed_json, members_json)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE rule_json = VALUES(rule_json), added_json = VALUES(added_json), removed_json = VALUES(removed_json), members_json = VALUES(members_json)`,
+      [screen.id, req.user.id, JSON.stringify(rule), JSON.stringify(added), JSON.stringify(removed), JSON.stringify(members)]
+    );
+    res.json({ saved: true, rule, added, removed, members });
+  }));
+
+  // Where each protein's stored features are (a .json.xz in one of the folders the screen used).
+  async function featuresFinder(dirs) {
+    const cache = new Map();
+    return async name => {
+      if (cache.has(name)) return cache.get(name);
+      let found = null;
+      for (const dir of dirs) {
+        const file = path.join(dir, `${name}_af3_input.json.xz`);
+        try {
+          const info = await fs.lstat(file);
+          if (info.isFile()) { found = file; break; }
+        } catch (err) {
+          // not there
+        }
+      }
+      cache.set(name, found);
+      return found;
+    };
+  }
+
+  async function sequencesFor(conn, link, folds) {
+    // screens made before the sequences were kept in the folds: from the project's proteins
+    const need = new Set(folds.flatMap(f => f.chains.filter(c => !c.sequence).map(c => c.name)));
+    if (need.size === 0) return new Map();
+    const rows = await conn.query(`SELECT name, sequence FROM alphapulldown_project_sequences WHERE project_id = ? AND name IN (${[...need].map(() => '?').join(', ')})`, [link.id, ...need]);
+    return new Map(rows.map(r => [r.name, r.sequence]));
+  }
+
+  async function prepare(conn, req, body, { write }) {
+    const found = await screenOf(conn, req, { write });
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const saved = await savedShortlist(conn, found.screen);
+    const everyFold = await foldRows(conn, found.screen.id);
+    // a shortlist nobody has changed is the default rule's
+    const members = saved ? parseJson(saved.members_json, []) : shortlist.membersOf(everyFold, shortlist.DEFAULT_RULE);
+    const options = model.cleanOptions(body || {});
+    const folds = everyFold.filter(f => members.includes(f.ord));
+    const dir = screenPath(workspace, found.link, found.screen);
+    const dirsText = await workspaceFiles.readFile(workspace.path, path.join(dir, 'batch-1', 'feature_dirs.txt'), 'utf8', { maxBytes: 64 * 1024 }).catch(() => '');
+    const dirs = dirsText.split('\n').filter(Boolean);
+    const sequences = await sequencesFor(conn, found.link, folds);
+    const problems = model.problemsOf(options, members);
+    const withSequences = folds.map(f => ({ ...f, chains: f.chains.map(c => ({ ...c, sequence: c.sequence || sequences.get(c.name) || '' })) }));
+    if (withSequences.some(f => f.chains.some(c => !c.sequence))) problems.push('A protein of the shortlist is no longer in the project, so its sequence cannot be sent. Run the screen again.');
+    return { ...found, workspace, options, folds: withSequences, members, dirs, problems, saved: !!saved };
+  }
+
+  // POST /screens/:sid/models/preview { engines, seeds, templates }
+  router.post('/screens/:sid/models/preview', ...guard, withConn('Failed to plan the modelling', async (req, res, conn) => {
+    const info = await prepare(conn, req, req.body, { write: false });
+    const find = await featuresFinder(info.dirs);
+    const proteins = [...new Set(info.folds.flatMap(f => f.chains.map(c => c.name)))];
+    let withFeatures = 0;
+    for (const name of proteins) if (await find(name)) withFeatures += 1;
+    res.json({
+      problems: info.problems,
+      folds: info.folds.length,
+      engines: info.options.engines,
+      seeds: info.options.seeds,
+      templatesSent: model.effectiveTemplates(info.options),
+      proteins: proteins.length,
+      proteinsWithFeatures: withFeatures,
+      // ABCFold runs a few of a person's jobs at a time and holds the rest
+      note: 'The ABCFold module runs a few of your jobs at a time and queues the others.'
+    });
+  }));
+
+  // POST /screens/:sid/models { engines, seeds, templates, name }
+  router.post('/screens/:sid/models', ...guard, withConn('Failed to start the modelling', async (req, res, conn) => {
+    const info = await prepare(conn, req, req.body, { write: true });
+    if (info.problems.length > 0) throw httpError(400, info.problems[0]);
+    const name = String((req.body || {}).name || '').trim().slice(0, 100) || `${info.screen.name} (shortlist)`;
+    const created = await conn.query(
+      'INSERT INTO alphapulldown_model_runs (screen_id, owner_id, name, engines_json, options_json) VALUES (?, ?, ?, ?, ?)',
+      [info.screen.id, req.user.id, name, JSON.stringify(info.options.engines), JSON.stringify({ seeds: info.options.seeds, templates: info.options.templates })]
+    );
+    const runId = Number(created.insertId);
+    await conn.query(
+      `INSERT INTO alphapulldown_model_jobs (run_id, fold_ord) VALUES ${info.folds.map(() => '(?, ?)').join(', ')}`,
+      info.folds.flatMap(f => [runId, f.ord])
+    );
+    const run = (await conn.query('SELECT * FROM alphapulldown_model_runs WHERE id = ?', [runId]))[0];
+    await sync(conn, req, run, info.screen, info.link, info.access, info.workspace);
+    res.status(201).json({ id: runId });
+  }));
+
+  async function runOf(conn, req) {
+    const rows = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE id = ? AND owner_id = ?', [Number(req.params.rid), req.user.id]);
+    if (!rows[0]) throw httpError(404, 'Run not found');
+    const screens = await conn.query('SELECT * FROM alphapulldown_screens WHERE id = ? AND owner_id = ?', [rows[0].screen_id, req.user.id]);
+    if (!screens[0]) throw httpError(404, 'Run not found');
+    req.params.sid = String(screens[0].id);
+    return { run: rows[0], ...(await screenOf(conn, req)) };
+  }
+
+  // Sends the jobs not yet sent, a few at a time; stops at the first failure so
+  // a missing module is one error, not many. A job that may have been taken is
+  // closed at once and never sent again.
+  async function submitQueued(conn, req, run, screen, link, access, workspace, deadline) {
+    await conn.query(
+      `UPDATE alphapulldown_model_jobs SET state = 'SUBMIT_FAILED', last_error = ?
+       WHERE run_id = ? AND state = 'SUBMITTING' AND abcfold_job_id IS NULL AND claimed_at < NOW() - INTERVAL ${STALE_CLAIM_MINUTES} MINUTE`,
+      [UNKNOWN_SUBMISSION, run.id]
+    );
+    const queued = await conn.query("SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? AND state = 'UNSENT' ORDER BY fold_ord LIMIT ?", [run.id, SUBMITS_PER_SYNC]);
+    if (queued.length === 0) return { submitted: 0, error: null };
+    const options = model.cleanOptions({ engines: parseJson(run.engines_json, []), ...parseJson(run.options_json, {}) });
+    const allFolds = await foldRows(conn, screen.id);
+    const sequences = await sequencesFor(conn, link, allFolds);
+    const dir = screenPath(workspace, link, screen);
+    const dirsText = await workspaceFiles.readFile(workspace.path, path.join(dir, 'batch-1', 'feature_dirs.txt'), 'utf8', { maxBytes: 64 * 1024 }).catch(() => '');
+    const find = await featuresFinder(dirsText.split('\n').filter(Boolean));
+    let submitted = 0;
+    for (const item of queued) {
+      if (Date.now() > deadline) break;
+      const claim = await conn.query("UPDATE alphapulldown_model_jobs SET state = 'SUBMITTING', claimed_at = NOW(), attempts = attempts + 1 WHERE id = ? AND state = 'UNSENT'", [item.id]);
+      if (claim.affectedRows !== 1) continue;
+      const fold = allFolds.find(f => f.ord === item.fold_ord);
+      if (!fold) {
+        await conn.query("UPDATE alphapulldown_model_jobs SET state = 'SUBMIT_FAILED', last_error = ? WHERE id = ?", ['The fold is no longer in the screen.', item.id]);
+        continue;
+      }
+      const chains = fold.chains.map(c => ({ ...c, sequence: c.sequence || sequences.get(c.name) || '' }));
+      const featurePaths = new Map();
+      for (const c of chains) featurePaths.set(c.name, await find(c.name));
+      const body = model.buildJobBody({ screenId: screen.id, fold: { ...fold, chains }, options, projectId: Number(access.id), featuresFor: n => featurePaths.get(n) || null });
+      const made = await abcfold.createJob(coreApi, req.headers.authorization, body);
+      if (!made.success) {
+        let message = String(made.error).slice(0, 1000);
+        if (made.mayBeQueued) message = UNKNOWN_SUBMISSION;
+        const exhausted = made.mayBeQueued || item.attempts + 1 >= MAX_SUBMIT_ATTEMPTS;
+        await conn.query('UPDATE alphapulldown_model_jobs SET state = ?, last_error = ? WHERE id = ?', [exhausted ? 'SUBMIT_FAILED' : 'UNSENT', message, item.id]);
+        return { submitted, error: message };
+      }
+      await conn.query('UPDATE alphapulldown_model_jobs SET state = ?, abcfold_job_id = ?, slurm_job_id = ?, last_error = NULL WHERE id = ?', [(made.state || 'queued').slice(0, 30), made.jobId, made.slurmJobId, item.id]);
+      submitted += 1;
+    }
+    return { submitted, error: null };
+  }
+
+  async function refreshOpen(conn, req, run, deadline) {
+    const rows = await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? AND abcfold_job_id IS NOT NULL ORDER BY checked_at IS NOT NULL, checked_at, id', [run.id]);
+    const open = rows.filter(r => !model.isFinishedState(r.state)).slice(0, STATUS_PER_SYNC);
+    let statusError = null;
+    for (const item of open) {
+      if (Date.now() > deadline) break;
+      const status = await abcfold.getJobStatus(coreApi, req.headers.authorization, item.abcfold_job_id);
+      if (!status.success) {
+        if (status.status === 404) {
+          await conn.query("UPDATE alphapulldown_model_jobs SET state = 'FAILED', last_error = ?, checked_at = NOW(), ended_at = COALESCE(ended_at, NOW()) WHERE id = ?", ['The ABCFold module no longer knows this job.', item.id]);
+        } else {
+          await conn.query('UPDATE alphapulldown_model_jobs SET checked_at = NOW() WHERE id = ?', [item.id]);
+          statusError = status.error || 'ABCFold status unavailable';
+        }
+        continue;
+      }
+      await conn.query(
+        'UPDATE alphapulldown_model_jobs SET state = ?, started_at = ?, ended_at = ?, checked_at = NOW() WHERE id = ?',
+        [String(status.state || item.state).slice(0, 30), toDate(status.startedAt) || item.started_at, toDate(status.endedAt) || item.ended_at, item.id]
+      );
+    }
+    return statusError;
+  }
+
+  // The scores of jobs that have finished, read once each.
+  async function readScores(conn, req, run, folds, deadline) {
+    const rows = await conn.query("SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? AND state = 'COMPLETED' AND scores_json IS NULL AND abcfold_job_id IS NOT NULL LIMIT ?", [run.id, STATUS_PER_SYNC]);
+    for (const item of rows) {
+      if (Date.now() > deadline) break;
+      const got = await abcfold.getScores(coreApi, req.headers.authorization, item.abcfold_job_id);
+      if (!got.success) continue;
+      const fold = folds.find(f => f.ord === item.fold_ord);
+      const summary = model.summariseScores(got.data, fold ? fold.chains : []);
+      await conn.query('UPDATE alphapulldown_model_jobs SET scores_json = ? WHERE id = ?', [JSON.stringify(summary), item.id]);
+    }
+  }
+
+  async function sync(conn, req, run, screen, link, access, workspace) {
+    const result = { statusError: null, submitError: null };
+    if (syncing.has(run.id)) return result;
+    syncing.add(run.id);
+    try {
+      const deadline = Date.now() + SYNC_BUDGET_MS;
+      result.statusError = await refreshOpen(conn, req, run, deadline);
+      if (!run.cancelled_at && access.canWrite) {
+        result.submitError = (await submitQueued(conn, req, run, screen, link, access, workspace, deadline)).error;
+      }
+      await readScores(conn, req, run, await foldRows(conn, screen.id), deadline);
+    } finally {
+      syncing.delete(run.id);
+    }
+    return result;
+  }
+
+  function counts(jobs) {
+    const c = { queued: 0, running: 0, done: 0, failed: 0, cancelled: 0 };
+    jobs.forEach(j => {
+      const word = String(j.state).split(/[\s+]/)[0].toUpperCase();
+      if (j.state === 'UNSENT' || j.state === 'SUBMITTING') c.queued += 1;
+      else if (word === 'COMPLETED') c.done += 1;
+      else if (word === 'CANCELLED') c.cancelled += 1;
+      else if (model.isFinishedState(j.state)) c.failed += 1;
+      else if (['RUNNING', 'COMPLETING', 'PENDING', 'CONFIGURING'].includes(word)) c.running += 1;
+      else c.queued += 1;
+    });
+    return c;
+  }
+
+  function describeRun(run, jobs, sync_) {
+    const c = counts(jobs);
+    return {
+      id: Number(run.id), screenId: Number(run.screen_id), name: run.name, createdAt: run.created_at,
+      engines: parseJson(run.engines_json, []), options: parseJson(run.options_json, {}),
+      cancelled: !!run.cancelled_at, counts: c, total: jobs.length,
+      active: !run.cancelled_at && jobs.some(j => !model.isFinishedState(j.state)),
+      statusError: (sync_ && sync_.statusError) || null, submitError: (sync_ && sync_.submitError) || null
+    };
+  }
+
+  // GET /screens/:sid/models - the runs of this screen, each brought up to date
+  router.get('/screens/:sid/models', ...guard, withConn('Failed to list the modelling runs', async (req, res, conn) => {
+    const { screen, link, access } = await screenOf(conn, req);
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const runs = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE screen_id = ? AND owner_id = ? ORDER BY id DESC LIMIT 30', [screen.id, req.user.id]);
+    const out = [];
+    for (const run of runs) {
+      const synced = await sync(conn, req, run, screen, link, access, workspace);
+      out.push(describeRun(run, await conn.query('SELECT state FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]), synced));
+    }
+    res.json({ runs: out });
+  }));
+
+  // GET /models/:rid - one run with its jobs and their scores
+  router.get('/models/:rid', ...guard, withConn('Failed to read the modelling run', async (req, res, conn) => {
+    const { run, screen, link, access } = await runOf(conn, req);
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const synced = await sync(conn, req, run, screen, link, access, workspace);
+    const jobs = await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? ORDER BY fold_ord', [run.id]);
+    const folds = await foldRows(conn, screen.id);
+    res.json({
+      ...describeRun(run, jobs, synced),
+      jobs: jobs.map(j => {
+        const fold = folds.find(f => f.ord === j.fold_ord) || {};
+        return {
+          foldOrd: j.fold_ord, candidate: fold.candidate || null, spec: fold.spec || '', pattern: fold.pattern || '',
+          state: j.state, abcfoldJobId: j.abcfold_job_id, error: j.last_error, startedAt: j.started_at, endedAt: j.ended_at,
+          screenScores: fold.scores || null, engines: (parseJson(j.scores_json, null) || { engines: [] }).engines
+        };
+      })
+    });
+  }));
+
+  // POST /models/:rid/retry - jobs that could not be sent go back in the queue
+  router.post('/models/:rid/retry', ...guard, withConn('Failed to retry the jobs', async (req, res, conn) => {
+    const { run } = await runOf(conn, req);
+    const done = await conn.query("UPDATE alphapulldown_model_jobs SET state = 'UNSENT', attempts = 0, last_error = NULL WHERE run_id = ? AND state = 'SUBMIT_FAILED' AND abcfold_job_id IS NULL", [run.id]);
+    res.json({ success: true, retried: Number(done.affectedRows) });
+  }));
+
+  // POST /models/:rid/cancel - drops what is not yet sent and cancels what runs in Slurm
+  router.post('/models/:rid/cancel', ...guard, withConn('Failed to cancel the run', async (req, res, conn) => {
+    const { run } = await runOf(conn, req);
+    const dropped = await conn.query("UPDATE alphapulldown_model_jobs SET state = 'CANCELLED', ended_at = NOW() WHERE run_id = ? AND state = 'UNSENT'", [run.id]);
+    await conn.query('UPDATE alphapulldown_model_runs SET cancelled_at = COALESCE(cancelled_at, NOW()) WHERE id = ?', [run.id]);
+    const open = (await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id])).filter(j => !model.isFinishedState(j.state) && j.abcfold_job_id);
+    let cancelled = 0;
+    for (const job of open) {
+      if (!job.slurm_job_id) continue;
+      const result = await slurm.cancelJob(coreApi, req.headers.authorization, job.slurm_job_id);
+      if (result.success) cancelled += 1;
+    }
+    res.json({ success: true, dropped: Number(dropped.affectedRows), cancelled, notCancellable: open.length - cancelled });
+  }));
+
+  // DELETE /models/:rid - the record only (the ABCFold jobs stay in the ABCFold module)
+  router.delete('/models/:rid', ...guard, withConn('Failed to delete the run', async (req, res, conn) => {
+    const { run } = await runOf(conn, req);
+    const open = (await conn.query('SELECT state, abcfold_job_id FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id])).filter(j => j.abcfold_job_id && !model.isFinishedState(j.state));
+    if (open.length > 0 && !run.cancelled_at) throw httpError(409, 'Cancel the run before deleting it.');
+    await conn.query('DELETE FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]);
+    await conn.query('DELETE FROM alphapulldown_model_runs WHERE id = ?', [run.id]);
+    res.json({ success: true });
+  }));
+
+  return router;
+};

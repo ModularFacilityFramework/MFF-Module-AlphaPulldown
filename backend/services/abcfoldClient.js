@@ -6,7 +6,8 @@
 // never throws - failures come back as { ok: false, status, error } - so
 // nothing here needs a try/catch, it checks r.ok.
 //
-// THE CONTRACT BELOW IS ASSUMED, NOT DOCUMENTED. The ABCFold module has no
+// THE CONTRACT BELOW WAS ASSUMED; the module's own notes (docs/MFF-Module_ABCFold_dev-setup.md, 0.1.130 and 0.1.131) now confirm POST /jobs with projectId, per-protein copies and featuresPath, GET /jobs/:id/scores.
+// (older text follows:) THE CONTRACT BELOW IS ASSUMED, NOT DOCUMENTED. The ABCFold module has no
 // written cross-module API yet (requests/A2); this is the shape of its own UI
 // routes as this module's scaffold knew them. It is the only file that knows
 // it, so when A2 lands this is the one place to check and change.
@@ -47,4 +48,13 @@ async function getJobStatus(coreApi, token, jobId) {
   return { success: true, ...(r.data || {}) };
 }
 
-module.exports = { createJob, getJobStatus };
+// The numbers of a finished job, as ABCFold 0.1.131 or later gives them:
+// { engines: [ { engine, best, models: [ { iptm, ptm, rankingScore, clash,
+// chainPairIptm, modelFile, ... } ] } ] }. Empty while the job is queued.
+async function getScores(coreApi, token, jobId) {
+  const r = await coreApi.callModule(token, 'abcfold', 'GET', `/jobs/${encodeURIComponent(jobId)}/scores`);
+  if (!r.ok) return { success: false, error: r.error || `ABCFold answered ${r.status}`, status: r.status };
+  return { success: true, data: r.data || {} };
+}
+
+module.exports = { createJob, getJobStatus, getScores };

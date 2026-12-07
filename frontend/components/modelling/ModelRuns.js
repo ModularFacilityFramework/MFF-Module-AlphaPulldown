@@ -1,0 +1,230 @@
+// Modelling the shortlisted folds with ABCFold: the engines to run, the runs
+// started and their scores. The ABCFold module keeps its own queue and runs a
+// few of a person's jobs at a time, so a large run finishes over hours without
+// the page open; every time this page is opened it catches up.
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import styles from '../../styles/SequencesTab.module.css';
+import { usePageState } from '../../utils/pageState';
+import { HelpIcon } from '../../utils/help';
+import { formatDateTime } from '../../utils/dates';
+import { count } from '../../utils/libraryFormat';
+import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { formatScore } from '../../utils/screenPatterns';
+import { ENGINES, engineLabel, engineOf, jobStateText } from '../../utils/modelling';
+
+const message = err => err.response?.data?.error || err.message;
+const POLL_MS = 10000;
+
+function download(name, text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function csvOf(run, rows) {
+  const cell = v => {
+    const text = v === null || v === undefined ? '' : String(v);
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const head = ['fold', 'candidate', 'pattern', 'state', 'screen_interface_ipTM'];
+  run.engines.forEach(e => head.push(`${e}_ipTM`, `${e}_interface_ipTM`, `${e}_ranking_score`));
+  const lines = rows.map(j => {
+    const cells = [j.foldOrd, j.candidate, j.pattern, jobStateText(j), j.screenScores ? j.screenScores.interfaceIptmBest : ''];
+    run.engines.forEach(e => {
+      const s = engineOf(j, e);
+      cells.push(s ? s.iptm : '', s ? s.interfaceIptm : '', s ? s.rankingScore : '');
+    });
+    return cells.map(cell).join(',');
+  });
+  return `${[head.join(','), ...lines].join('\n')}\n`;
+}
+
+function Results({ coreApi, run }) {
+  const { api } = coreApi;
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.get(`/alphapulldown/models/${run.id}`)
+      .then(res => { if (alive) { setData(res.data); setError(''); } })
+      .catch(err => { if (alive) setError(message(err)); });
+    load();
+    const timer = run.active ? setInterval(load, POLL_MS) : null;
+    return () => { alive = false; if (timer) clearInterval(timer); };
+  }, [api, run.id, run.active]);
+
+  const rows = data ? data.jobs : [];
+  const columns = useMemo(() => {
+    const out = {
+      candidate: { value: j => j.candidate || '', type: 'text' },
+      pattern: { value: j => j.pattern, type: 'text' },
+      state: { value: j => jobStateText(j), type: 'text' },
+      screen: { value: j => (j.screenScores ? j.screenScores.interfaceIptmBest : null), type: 'number' }
+    };
+    run.engines.forEach(e => {
+      out[`${e}:interface`] = { value: j => { const s = engineOf(j, e); return s ? s.interfaceIptm : null; }, type: 'number' };
+      out[`${e}:iptm`] = { value: j => { const s = engineOf(j, e); return s ? s.iptm : null; }, type: 'number' };
+      out[`${e}:rank`] = { value: j => { const s = engineOf(j, e); return s ? s.rankingScore : null; }, type: 'number' };
+    });
+    return out;
+  }, [run.engines]);
+  const table = useSortedRows(rows, columns, { rememberAs: 'alphapulldown.modelling.results' });
+
+  if (error && !data) return <p className={styles.errorText}>{error}</p>;
+  if (!data) return <p className={styles.muted}>Reading the results…</p>;
+  const anyUnchecked = rows.some(j => (j.engines || []).some(e => e.interfaceIptm !== null && !e.interfaceChecked));
+  return (
+    <div>
+      {data.statusError && <p className={styles.warningBanner}>{`The ABCFold module could not be asked just now: ${data.statusError}`}</p>}
+      {data.submitError && <p className={styles.warningBanner}>{data.submitError}</p>}
+      <div className={styles.controls}>
+        <button type="button" className={styles.btnGray} onClick={() => download(`${run.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, csvOf(run, table.rows))}>Download as CSV</button>
+      </div>
+      {anyUnchecked && <p className={styles.hint}>The interface ipTM of a model with several chains has not yet been compared with a model checked by hand; read it as a guide.</p>}
+      <div className={styles.tableWrapper}>
+        <table className={styles.table}>
+          <thead>
+            <tr>
+              <SortHeader table={table} column="candidate">Candidate</SortHeader>
+              <SortHeader table={table} column="pattern">Fold</SortHeader>
+              <SortHeader table={table} column="state">State</SortHeader>
+              <SortHeader table={table} column="screen" className={styles.numeric}>Screen interface ipTM</SortHeader>
+              {run.engines.map(e => (
+                <React.Fragment key={e}>
+                  <SortHeader table={table} column={`${e}:interface`} className={styles.numeric}>{`${engineLabel(e)} interface ipTM`}</SortHeader>
+                  <SortHeader table={table} column={`${e}:iptm`} className={styles.numeric}>{`${engineLabel(e)} ipTM`}</SortHeader>
+                  <SortHeader table={table} column={`${e}:rank`} className={styles.numeric}>{`${engineLabel(e)} ranking score`}</SortHeader>
+                </React.Fragment>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {table.rows.map(j => (
+              <tr key={j.foldOrd}>
+                <td className={styles.mono}>{j.candidate}</td>
+                <td title={j.spec}>{j.pattern}</td>
+                <td title={j.error || undefined}>{jobStateText(j)}</td>
+                <td className={styles.numeric}>{j.screenScores ? formatScore(j.screenScores.interfaceIptmBest) : ''}</td>
+                {run.engines.map(e => {
+                  const s = engineOf(j, e);
+                  return (
+                    <React.Fragment key={e}>
+                      <td className={styles.numeric}>{s ? formatScore(s.interfaceIptm) : ''}</td>
+                      <td className={styles.numeric}>{s ? formatScore(s.iptm) : ''}</td>
+                      <td className={styles.numeric}>{s ? formatScore(s.rankingScore) : ''}</td>
+                    </React.Fragment>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function ModelRuns({ coreApi, screen, shortlistVersion }) {
+  const { api } = coreApi;
+  const sid = screen.id;
+  const [engines, setEngines] = usePageState(`modelling:engines:${sid}`, ['alphafold3'], v => Array.isArray(v));
+  const [seeds, setSeeds] = usePageState(`modelling:seeds:${sid}`, 1, v => Number.isInteger(v));
+  const [templates, setTemplates] = usePageState(`modelling:templates:${sid}`, true, v => typeof v === 'boolean');
+  const [openId, setOpenId] = usePageState(`modelling:open:${sid}`, null, v => v === null || Number.isInteger(v));
+  const [plan, setPlan] = useState(null);
+  const [runs, setRuns] = useState(null);
+  const [error, setError] = useState('');
+  const [starting, setStarting] = useState(false);
+
+  const load = useCallback(() => api.get(`/alphapulldown/screens/${sid}/models`)
+    .then(res => { setRuns(res.data.runs); setError(''); })
+    .catch(err => setError(message(err))), [api, sid]);
+  useEffect(() => { load(); }, [load]);
+  const anyActive = !!runs && runs.some(r => r.active);
+  useEffect(() => {
+    if (!anyActive) return undefined;
+    const timer = setInterval(load, POLL_MS);
+    return () => clearInterval(timer);
+  }, [anyActive, load]);
+
+  const request = JSON.stringify({ engines, seeds, templates });
+  useEffect(() => {
+    let alive = true;
+    setPlan(null);
+    const timer = setTimeout(() => {
+      api.post(`/alphapulldown/screens/${sid}/models/preview`, JSON.parse(request))
+        .then(res => { if (alive) setPlan(res.data); })
+        .catch(err => { if (alive) setError(message(err)); });
+    }, 400);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [api, sid, request, shortlistVersion]);
+
+  const toggle = key => setEngines(engines.includes(key) ? engines.filter(e => e !== key) : [...engines, key]);
+  const start = () => {
+    setStarting(true);
+    api.post(`/alphapulldown/screens/${sid}/models`, JSON.parse(request))
+      .then(res => { setOpenId(res.data.id); return load(); })
+      .catch(err => setError(message(err)))
+      .finally(() => setStarting(false));
+  };
+  const act = promise => promise.then(load).catch(err => setError(message(err)));
+  const onlyAf3 = engines.length === 1 && engines[0] === 'alphafold3';
+  const open = runs ? runs.find(r => r.id === openId) || null : null;
+
+  return (
+    <div>
+      <h4 className={styles.sectionTitle}>Model the shortlist <HelpIcon page="modelling" anchor="engines" label="Help on the engines" /></h4>
+      <div className={styles.controls}>
+        {ENGINES.map(e => (
+          <label key={e.key} className={styles.checkboxField}>
+            <input type="checkbox" checked={engines.includes(e.key)} onChange={() => toggle(e.key)} /><span>{e.label}</span>
+          </label>
+        ))}
+        <label>Seeds{' '}
+          <input className={styles.input} style={{ width: '4em' }} type="number" min="1" max="20" value={seeds} onChange={e => setSeeds(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
+        </label>
+        <label className={styles.checkboxField} title="Templates are only used when AlphaFold 3 is the only engine.">
+          <input type="checkbox" checked={templates} disabled={!onlyAf3} onChange={e => setTemplates(e.target.checked)} /><span>Templates</span>
+        </label>
+      </div>
+      {plan && plan.problems.length > 0 && <p className={styles.warningBanner}>{plan.problems[0]}</p>}
+      {plan && plan.problems.length === 0 && (
+        <p className={styles.hint}>
+          {`${count(plan.folds)} fold${plan.folds === 1 ? '' : 's'}, ${count(plan.engines.length)} engine${plan.engines.length === 1 ? '' : 's'}, ${count(plan.seeds)} seed${plan.seeds === 1 ? '' : 's'} each. ${plan.note}`}
+          {plan.proteinsWithFeatures < plan.proteins ? ` ${count(plan.proteins - plan.proteinsWithFeatures)} of ${count(plan.proteins)} proteins have no stored features; ABCFold searches for them itself.` : ''}
+        </p>
+      )}
+      {error && <p className={styles.errorText} role="alert">{error}</p>}
+      <button type="button" className={styles.btnBlue} disabled={starting || !plan || plan.problems.length > 0} onClick={start}>{starting ? 'Starting…' : 'Model the shortlist'}</button>
+
+      {runs && runs.length > 0 && (
+        <div>
+          <h4 className={styles.sectionTitle}>Modelling runs <HelpIcon page="modelling" anchor="results" label="Help on the results" /></h4>
+          <ul>
+            {runs.map(r => {
+              const c = r.counts;
+              return (
+                <li key={r.id}>
+                  <strong>{r.name}</strong>{` · ${formatDateTime(r.createdAt)} · ${r.engines.map(engineLabel).join(', ')} · ${count(c.done)} of ${count(r.total)} done`}
+                  {c.queued + c.running > 0 ? `, ${count(c.running)} running, ${count(c.queued)} waiting` : ''}{c.failed > 0 ? `, ${count(c.failed)} failed` : ''}{r.cancelled ? ' · cancelled' : ''}
+                  {r.statusError ? ` · ${r.statusError}` : ''}{' '}
+                  <button type="button" className={styles.btnGray} onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}
+                  {c.failed > 0 && !r.cancelled && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}
+                  {r.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`))}>Stop</button>}{' '}
+                  {!r.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this run from the list? The jobs stay in the ABCFold module.')) act(api.delete(`/alphapulldown/models/${r.id}`)); }}>Delete</button>}
+                </li>
+              );
+            })}
+          </ul>
+          {open && <Results coreApi={coreApi} run={open} />}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default ModelRuns;

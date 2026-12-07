@@ -6,7 +6,7 @@
 // process). Everything a job leaves is read through workspaceFiles.
 const express = require('express');
 const path = require('path');
-const { projectDir, isInside } = require('../services/projectPaths');
+const { projectDir } = require('../services/projectPaths');
 const workspaceFiles = require('../services/workspaceFiles');
 const { getRequestContext } = require('../services/requestContext');
 const { loadSettings } = require('../services/settingsStore');
@@ -19,6 +19,7 @@ const libraryPaths = require('../services/libraryPaths');
 const { namesWithFeatures } = require('../services/featureFiles');
 const siteConfig = require('../services/siteConfig');
 const makeScreenInput = require('../services/screenInput');
+const makeScreenAccess = require('../services/screenAccess');
 const msaPlan = require('../services/msaPlan');
 const screenPlan = require('../services/screenPlan');
 const { buildFolds } = require('../services/screenFolds');
@@ -88,8 +89,8 @@ module.exports = function buildRouter(coreApi) {
     const workspace = await coreApi.getUserWorkspacePath(req.user);
     const options = screenPlan.cleanOptions((body || {}).options);
     const maxResidues = maxResiduesOf(body);
-    const bait = input.rows.filter(r => r.role === 'bait').map(r => ({ name: r.name, length: r.length, copies: r.copies }));
-    const candidates = input.rows.filter(r => r.role === 'candidate').map(r => ({ name: r.name, length: r.length, description: r.description }));
+    const bait = input.rows.filter(r => r.role === 'bait').map(r => ({ name: r.name, length: r.length, copies: r.copies, sequence: r.sequence }));
+    const candidates = input.rows.filter(r => r.role === 'candidate').map(r => ({ name: r.name, length: r.length, description: r.description, sequence: r.sequence }));
     const built = buildFolds({ bait, candidates, patterns: (body || {}).patterns, maxResidues });
     const problems = [...built.problems, ...screenPlan.screenProblems({ site, settings })];
     if (!workspace.active) problems.push('Workspace storage is not available for your account, so there is nowhere to write the run.');
@@ -143,21 +144,7 @@ module.exports = function buildRouter(coreApi) {
     res.json(describePlan(await evaluate(conn, req, req.body, { write: false })));
   }));
 
-  async function screenOf(conn, req, { write = false } = {}) {
-    const rows = await conn.query('SELECT * FROM alphapulldown_screens WHERE id = ? AND owner_id = ?', [Number(req.params.sid), req.user.id]);
-    if (!rows[0]) throw httpError(404, 'Screen not found');
-    const link = await science.linkById(conn, rows[0].project_id);
-    if (!link || !link.science_project_id) throw httpError(404, 'Screen not found');
-    const access = await science.requireAccess(coreApi, req.user, link.science_project_id, { write });
-    return { screen: rows[0], link, access };
-  }
-
-  function screenPath(workspace, link, screen) {
-    const base = path.join(projectDir(workspace.path, link.project_number), SCREEN_DIRNAME);
-    const dir = path.join(base, `screen-${screen.id}`);
-    if (!isInside(base, dir) || dir === base) throw httpError(500, 'Run folder is outside the project');
-    return dir;
-  }
+  const { screenOf, screenPath } = makeScreenAccess(coreApi);
 
   // Writes the files of each batch, sends it to Slurm and links its folds to it.
   // refuseFirst: a definite refusal of the first job (before anything was

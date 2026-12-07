@@ -75,7 +75,7 @@ function oneFold(pattern, candidate, control, chains, maxResidues) {
     pattern: patternLabel(pattern),
     candidate: candidate ? candidate.name : null,
     control,
-    chains: joined.map(c => ({ name: c.name, copies: c.copies, length: c.length, role: c.role })),
+    chains: joined.map(c => ({ name: c.name, copies: c.copies, length: c.length, role: c.role, ...(c.sequence ? { sequence: c.sequence } : {}) })),
     residues,
     spec: specOf(joined),
     tooBig: maxResidues > 0 && residues > maxResidues
@@ -90,7 +90,7 @@ function buildFolds({ bait, candidates, patterns, maxResidues = 0 }) {
   for (const c of [...bait, ...candidates]) if (!SAFE_NAME.test(c.name)) problems.push(`The name "${c.name}" cannot be written in a fold list.`);
   if (problems.length > 0) return { folds: [], problems, summary: summarise([], maxResidues) };
 
-  const baitAs = (times, flatten) => bait.map(b => ({ name: b.name, length: b.length, copies: flatten ? times : b.copies * times, role: 'bait' }));
+  const baitAs = (times, flatten) => bait.map(b => ({ name: b.name, length: b.length, sequence: b.sequence, copies: flatten ? times : b.copies * times, role: 'bait' }));
   const folds = [];
   const seen = new Set();
   const add = fold => {
@@ -100,7 +100,7 @@ function buildFolds({ bait, candidates, patterns, maxResidues = 0 }) {
   };
   for (const pattern of patterns) {
     for (const cand of candidates) {
-      const as = copies => ({ name: cand.name, length: cand.length, copies, role: 'candidate' });
+      const as = copies => ({ name: cand.name, length: cand.length, sequence: cand.sequence, copies, role: 'candidate' });
       if (pattern.kind === 'as_defined') add(oneFold(pattern, cand, null, [...baitAs(1, false), as(1)], maxResidues));
       if (pattern.kind === 'bait_monomer') add(oneFold(pattern, cand, null, [...baitAs(1, true), as(1)], maxResidues));
       if (pattern.kind === 'candidate_oligomer') add(oneFold(pattern, cand, null, [...baitAs(1, false), as(pattern.copies)], maxResidues));

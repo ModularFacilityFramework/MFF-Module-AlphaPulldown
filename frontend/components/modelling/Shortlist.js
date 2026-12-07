@@ -1,0 +1,172 @@
+// The folds of a screen that go on to ABCFold: a rule (the scores a fold must
+// reach, how many to keep) plus changes by hand. Every change is saved with
+// the screen at once, so the choice is there when the user comes back.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import styles from '../../styles/SequencesTab.module.css';
+import { HelpIcon } from '../../utils/help';
+import { count } from '../../utils/libraryFormat';
+import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { formatScore } from '../../utils/screenPatterns';
+
+const message = err => err.response?.data?.error || err.message;
+const SAVE_DELAY_MS = 600;
+const FIELDS = [
+  { key: 'minIptm', label: 'Least ipTM', tip: 'Whole-complex ipTM of the fold. Empty: no limit.' },
+  { key: 'minIpsae', label: 'Least ipSAE', tip: 'ipSAE from AlphaJudge. Empty: no limit.' },
+  { key: 'minPdockq2', label: 'Least pDockQ2', tip: 'pDockQ2 from AlphaJudge. Empty: no limit.' },
+  { key: 'maxInterfacePae', label: 'Most interface PAE', tip: 'Smallest error between bait and candidate, in angstrom. Empty: no limit.' },
+  { key: 'top', label: 'Keep the best', tip: 'How many folds go on, best first.' }
+];
+
+const toText = v => (v === null || v === undefined ? '' : String(v));
+const toValue = text => (text.trim() === '' ? null : Number(text));
+
+function Shortlist({ coreApi, screen, onChanged }) {
+  const { api } = coreApi;
+  const [data, setData] = useState(null);
+  const [fields, setFields] = useState({});
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [folds, setFolds] = useState([]);
+  const timer = useRef(null);
+
+  const adopt = useCallback(res => {
+    setData(res);
+    setFields(Object.fromEntries(FIELDS.map(f => [f.key, toText(res.rule[f.key])])));
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setData(null);
+    Promise.all([api.get(`/alphapulldown/screens/${screen.id}/shortlist`), api.get(`/alphapulldown/screens/${screen.id}/folds`)])
+      .then(([short, list]) => {
+        if (!alive) return;
+        adopt(short.data);
+        setFolds(list.data.folds);
+        setError('');
+      })
+      .catch(err => { if (alive) setError(message(err)); });
+    return () => { alive = false; };
+  }, [api, screen.id, adopt]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const save = useCallback((rule, added, removed) => {
+    setSaving(true);
+    return api.put(`/alphapulldown/screens/${screen.id}/shortlist`, { rule, added, removed })
+      .then(res => {
+        setData(prev => ({ ...prev, ...res.data, saved: true }));
+        setError('');
+        if (onChanged) onChanged();
+        // the ranking does not depend on the rule's numbers except pass/fail: ask again
+        return api.get(`/alphapulldown/screens/${screen.id}/shortlist`).then(r => setData(r.data));
+      })
+      .catch(err => setError(message(err)))
+      .finally(() => setSaving(false));
+  }, [api, screen.id, onChanged]);
+
+  const ruleOf = (nextFields, onePerCandidate) => ({
+    ...Object.fromEntries(FIELDS.map(f => [f.key, toValue(nextFields[f.key] === undefined ? '' : nextFields[f.key])])),
+    onePerCandidate
+  });
+  const change = (key, text) => {
+    const next = { ...fields, [key]: text };
+    setFields(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => save(ruleOf(next, data.rule.onePerCandidate), data.added, data.removed), SAVE_DELAY_MS);
+  };
+  const toggleMember = ord => {
+    const member = data.members.includes(ord);
+    let { added, removed } = data;
+    if (member) {
+      if (added.includes(ord)) added = added.filter(o => o !== ord);
+      else removed = [...removed, ord];
+    } else if (removed.includes(ord)) removed = removed.filter(o => o !== ord);
+    else added = [...added, ord];
+    setData(prev => ({ ...prev, added, removed }));
+    save(data.rule, added, removed);
+  };
+
+  const byOrd = useMemo(() => new Map(folds.map(f => [f.ord, f])), [folds]);
+  const rows = useMemo(() => (data ? data.ranking.map(r => ({ ...r, fold: byOrd.get(r.ord) || {}, member: data.members.includes(r.ord) })) : []), [data, byOrd]);
+  const table = useSortedRows(rows, {
+    member: { value: r => (r.member ? 1 : 0), type: 'number' },
+    rank: { value: r => r.rank, type: 'number' },
+    candidate: { value: r => r.candidate || '', type: 'text' },
+    description: { value: r => r.fold.candidateDescription || '', type: 'text' },
+    pattern: { value: r => r.fold.pattern || '', type: 'text' },
+    composite: { value: r => r.composite, type: 'number' },
+    interfaceIptm: { value: r => r.criteria.interfaceIptm, type: 'number' },
+    ipsae: { value: r => r.criteria.ipsae, type: 'number' },
+    pdockq2: { value: r => r.criteria.pdockq2, type: 'number' },
+    pae: { value: r => r.criteria.pae, type: 'number' },
+    iptm: { value: r => r.criteria.iptm, type: 'number' }
+  }, { rememberAs: 'alphapulldown.modelling.shortlist' });
+
+  if (error && !data) return <p className={styles.errorText}>{error}</p>;
+  if (!data) return <p className={styles.muted}>Reading the shortlist…</p>;
+  return (
+    <div>
+      <h4 className={styles.sectionTitle}>Shortlist <HelpIcon page="modelling" anchor="shortlist" label="Help on the shortlist" /></h4>
+      <p className={styles.hint}>
+        The folds that pass the limits are ranked by how they stand among all the folds of the screen on the interface scores
+        (interface ipTM, ipSAE, pDockQ2 and interface PAE, each by rank, then averaged), so no single score decides. The best go on. You can add or remove any fold by hand.
+      </p>
+      <div className={styles.controls}>
+        {FIELDS.map(f => (
+          <label key={f.key} title={f.tip}>{f.label}{' '}
+            <input className={styles.input} style={{ width: '5em' }} inputMode="decimal" value={fields[f.key] === undefined ? '' : fields[f.key]} onChange={e => change(f.key, e.target.value)} aria-label={f.label} />
+          </label>
+        ))}
+        <label className={styles.checkboxField}>
+          <input type="checkbox" checked={data.rule.onePerCandidate} onChange={e => save(ruleOf(fields, e.target.checked), data.added, data.removed)} />
+          <span>One fold per candidate</span>
+        </label>
+        {saving && <span className={styles.muted}>Saving…</span>}
+      </div>
+      {error && <p className={styles.errorText} role="alert">{error}</p>}
+      <p><strong>{`${count(data.members.length)} fold${data.members.length === 1 ? '' : 's'} on the shortlist`}</strong>{` of ${count(rows.length)} finished.`}</p>
+      {rows.length === 0 ? <p className={styles.muted}>No fold has finished yet.</p> : (
+        <div className={styles.tableWrapper}>
+          <table className={styles.table}>
+            <thead>
+              <tr>
+                <SortHeader table={table} column="member">On the list</SortHeader>
+                <SortHeader table={table} column="rank" className={styles.numeric}>Rank</SortHeader>
+                <SortHeader table={table} column="candidate">Candidate</SortHeader>
+                <SortHeader table={table} column="description">Protein</SortHeader>
+                <SortHeader table={table} column="pattern">Fold</SortHeader>
+                <SortHeader table={table} column="composite" className={styles.numeric}>Combined</SortHeader>
+                <SortHeader table={table} column="interfaceIptm" className={styles.numeric}>Interface ipTM</SortHeader>
+                <SortHeader table={table} column="ipsae" className={styles.numeric}>ipSAE</SortHeader>
+                <SortHeader table={table} column="pdockq2" className={styles.numeric}>pDockQ2</SortHeader>
+                <SortHeader table={table} column="pae" className={styles.numeric}>Interface PAE min</SortHeader>
+                <SortHeader table={table} column="iptm" className={styles.numeric}>ipTM</SortHeader>
+                <th>Why not</th>
+              </tr>
+            </thead>
+            <tbody>
+              {table.rows.map(r => (
+                <tr key={r.ord}>
+                  <td><input type="checkbox" checked={r.member} onChange={() => toggleMember(r.ord)} aria-label={`Fold of ${r.candidate} on the shortlist`} /></td>
+                  <td className={styles.numeric}>{r.rank === null ? '' : r.rank}</td>
+                  <td className={styles.mono}>{r.candidate}</td>
+                  <td>{r.fold.candidateDescription}</td>
+                  <td title={r.fold.spec}>{r.fold.pattern}</td>
+                  <td className={styles.numeric}>{formatScore(r.composite)}</td>
+                  <td className={styles.numeric}>{formatScore(r.criteria.interfaceIptm)}</td>
+                  <td className={styles.numeric}>{formatScore(r.criteria.ipsae)}</td>
+                  <td className={styles.numeric}>{formatScore(r.criteria.pdockq2)}</td>
+                  <td className={styles.numeric}>{formatScore(r.criteria.pae, 1)}</td>
+                  <td className={styles.numeric}>{formatScore(r.criteria.iptm)}</td>
+                  <td>{r.passes ? '' : r.why.join('; ')}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default Shortlist;

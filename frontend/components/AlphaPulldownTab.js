@@ -31,6 +31,7 @@ import TargetBar, { NEW_TARGET } from './TargetBar';
 import TargetTab from './TargetTab';
 import CandidatesTab from './CandidatesTab';
 import ScreenTab from './ScreenTab';
+import ModellingTab from './ModellingTab';
 import LockedStep from './LockedStep';
 import LibraryTab from './LibraryTab';
 import SetupTab from './SetupTab';
@@ -69,7 +70,15 @@ const TABS = [
     lockedMessage: 'Confirm the bait first',
     isOpen: ({ target }) => !!target && target.status === 'confirmed'
   },
-  { key: 'modelling', label: 'Modelling (ABCFold)', component: LockedStep, lockedMessage: 'Needs the AlphaPulldown step (not built yet)', isOpen: never },
+  {
+    key: 'modelling',
+    label: 'Modelling (ABCFold)',
+    usesTarget: true,
+    needsProject: true,
+    component: ModellingTab,
+    lockedMessage: 'Confirm the bait first',
+    isOpen: ({ target }) => !!target && target.status === 'confirmed'
+  },
   { key: 'summary', label: 'Summary', component: LockedStep, lockedMessage: 'Needs the modelling step (not built yet)', isOpen: never },
   { key: 'setup', label: 'Setup', component: SetupTab }
 ];
