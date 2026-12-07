@@ -26,7 +26,7 @@ test('the screen routes exist and need a bait or a screen the caller owns', asyn
   for (const [method, url] of [
     ['POST', '/targets/1/screens/preview'], ['POST', '/targets/1/screens'], ['GET', '/targets/1/screens'],
     ['GET', '/screens/1'], ['GET', '/screens/1/folds'], ['GET', '/screens/1/log?batch=1&file=slurm.out'],
-    ['POST', '/screens/1/cancel'], ['DELETE', '/screens/1']
+    ['POST', '/screens/1/cancel'], ['POST', '/screens/1/resume'], ['DELETE', '/screens/1']
   ]) {
     const status = await call(method, url);
     assert.notStrictEqual(status, 500, `${method} ${url}`);

@@ -118,7 +118,8 @@ module.exports = function buildRouter(coreApi) {
   }
 
   function describePlan(info) {
-    const batches = screenPlan.splitBatches(info.built.folds.filter(f => !f.tooBig));
+    const smallMax = info.site.gresLarge ? info.site.smallMaxResidues : 0;
+    const batches = screenPlan.splitBatches(info.built.folds.filter(f => !f.tooBig), smallMax);
     return {
       problems: info.problems,
       summary: info.built.summary,
@@ -129,6 +130,8 @@ module.exports = function buildRouter(coreApi) {
       batches: batches.length,
       partition: info.site.partition,
       gres: info.site.gres,
+      // large folds ask for the big cards only when the site says which and where the cut is
+      sizeClasses: smallMax > 0 ? { smallMax, large: batches.filter(b => b.klass === 'large').reduce((n, b) => n + b.folds.length, 0), gresLarge: info.site.gresLarge } : null,
       // no fold has been timed on this cluster yet
       estimate: null,
       sample: info.built.folds.slice(0, 8).map(f => ({ spec: f.spec, residues: f.residues, pattern: f.pattern, control: f.control, tooBig: f.tooBig }))
@@ -156,6 +159,47 @@ module.exports = function buildRouter(coreApi) {
     return dir;
   }
 
+  // Writes the files of each batch, sends it to Slurm and links its folds to it.
+  // refuseFirst: a definite refusal of the first job (before anything was
+  // sent) is an error; any other refusal leaves that batch NOT_SUBMITTED.
+  // Returns whether any job was (or may have been) queued.
+  async function launch(conn, req, { screenId, dir, rootPath, batches, firstSeq, settings, site, email, options, featureDirs, refuseFirst }) {
+    const mamba = siteConfig.mambaSettings();
+    let submittedAny = false;
+    for (let b = 0; b < batches.length; b += 1) {
+      const seq = firstSeq + b;
+      const batchDir = path.join(dir, `batch-${seq}`);
+      await workspaceFiles.mkdir(rootPath, path.join(batchDir, 'logs'));
+      const files = screenPlan.buildBatchFiles({
+        slug: `ap-scr-${screenId}-${seq}`,
+        settings: { ...settings, ...mamba },
+        site, email, options, featureDirs, folds: batches[b].folds, klass: batches[b].klass
+      });
+      for (const [fileName, content] of Object.entries(files)) {
+        await workspaceFiles.writeFile(rootPath, path.join(batchDir, fileName), content, { mode: fileName.endsWith('.sh') ? 0o755 : 0o644 });
+      }
+      const made = await conn.query('INSERT INTO alphapulldown_screen_batches (screen_id, seq, folds) VALUES (?, ?, ?)', [screenId, seq, batches[b].folds.length]);
+      const batchId = Number(made.insertId);
+      await conn.query(
+        `UPDATE alphapulldown_screen_folds SET batch_id = ?, state = 'pending' WHERE screen_id = ? AND ord IN (${batches[b].folds.map(() => '?').join(', ')})`,
+        [batchId, screenId, ...batches[b].folds.map(f => f.ord)]
+      );
+      const sent = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: batchDir, jobName: `ap-scr-${screenId}-${seq}` });
+      if (sent.success) {
+        submittedAny = true;
+        await conn.query('UPDATE alphapulldown_screen_batches SET slurm_job_id = ?, state = ? WHERE id = ?', [String(sent.jobId), 'PENDING', batchId]);
+      } else if (sent.mayBeQueued) {
+        submittedAny = true;
+        await conn.query('UPDATE alphapulldown_screen_batches SET state = ? WHERE id = ?', [UNKNOWN_STATE, batchId]);
+      } else if (refuseFirst && !submittedAny) {
+        throw httpError(502, slurm.refusalText(sent));
+      } else {
+        await conn.query('UPDATE alphapulldown_screen_batches SET state = ? WHERE id = ?', [NOT_SUBMITTED, batchId]);
+      }
+    }
+    return submittedAny;
+  }
+
   // POST /targets/:tid/screens { listId, patterns, options, maxResidues, name }
   router.post('/targets/:tid/screens', ...guard, withConn('Failed to start the screen', async (req, res, conn) => {
     const info = await evaluate(conn, req, req.body, { write: true });
@@ -174,7 +218,8 @@ module.exports = function buildRouter(coreApi) {
     const rootPath = info.workspace.path;
     const folds = info.built.folds.map((f, k) => ({ ...f, ord: k + 1 }));
     const runnable = folds.filter(f => !f.tooBig);
-    const batches = screenPlan.splitBatches(runnable);
+    const smallMax = info.site.gresLarge ? info.site.smallMaxResidues : 0;
+    const batches = screenPlan.splitBatches(runnable, smallMax);
     let submittedAny = false;
     try {
       const descriptions = new Map(info.candidates.map(c => [c.name, c.description]));
@@ -200,35 +245,9 @@ module.exports = function buildRouter(coreApi) {
       await workspaceFiles.mkdir(rootPath, path.join(dir, 'folds'));
       await workspaceFiles.mkdir(rootPath, path.join(dir, 'work'));
       await workspaceFiles.writeFile(rootPath, path.join(dir, 'provenance.json'), `${JSON.stringify(record, null, 2)}\n`);
-      const mamba = siteConfig.mambaSettings();
-      for (let b = 0; b < batches.length; b += 1) {
-        const seq = b + 1;
-        const batchDir = path.join(dir, `batch-${seq}`);
-        await workspaceFiles.mkdir(rootPath, path.join(batchDir, 'logs'));
-        const files = screenPlan.buildBatchFiles({
-          slug: `ap-scr-${screenId}-${seq}`,
-          settings: { ...info.settings, ...mamba },
-          site: info.site, email, options: info.options, featureDirs: info.featureDirs, folds: batches[b]
-        });
-        for (const [fileName, content] of Object.entries(files)) {
-          await workspaceFiles.writeFile(rootPath, path.join(batchDir, fileName), content, { mode: fileName.endsWith('.sh') ? 0o755 : 0o644 });
-        }
-        const made = await conn.query('INSERT INTO alphapulldown_screen_batches (screen_id, seq, folds) VALUES (?, ?, ?)', [screenId, seq, batches[b].length]);
-        const batchId = Number(made.insertId);
-        await conn.query(`UPDATE alphapulldown_screen_folds SET batch_id = ? WHERE screen_id = ? AND ord IN (${batches[b].map(() => '?').join(', ')})`, [batchId, screenId, ...batches[b].map(f => f.ord)]);
-        const sent = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: batchDir, jobName: `ap-scr-${screenId}-${seq}` });
-        if (sent.success) {
-          submittedAny = true;
-          await conn.query('UPDATE alphapulldown_screen_batches SET slurm_job_id = ?, state = ? WHERE id = ?', [String(sent.jobId), 'PENDING', batchId]);
-        } else if (sent.mayBeQueued) {
-          submittedAny = true;
-          await conn.query('UPDATE alphapulldown_screen_batches SET state = ? WHERE id = ?', [UNKNOWN_STATE, batchId]);
-        } else if (!submittedAny) {
-          throw httpError(502, slurm.refusalText(sent));
-        } else {
-          await conn.query('UPDATE alphapulldown_screen_batches SET state = ? WHERE id = ?', [NOT_SUBMITTED, batchId]);
-        }
-      }
+      submittedAny = await launch(conn, req, {
+        screenId, dir, rootPath, batches, firstSeq: 1, settings: info.settings, site: info.site, email, options: info.options, featureDirs: info.featureDirs, refuseFirst: true
+      });
     } catch (err) {
       if (!submittedAny) {
         await conn.query('DELETE FROM alphapulldown_screen_folds WHERE screen_id = ?', [screenId]);
@@ -399,6 +418,37 @@ module.exports = function buildRouter(coreApi) {
     } finally {
       await handle.close();
     }
+  }));
+
+  // POST /screens/:sid/resume - folds that were stopped (a job ran out of time
+  // or was cancelled) or whose job was never sent are put into new jobs. Folds
+  // that are whole are never made again.
+  router.post('/screens/:sid/resume', ...guard, withConn('Failed to resume the screen', async (req, res, conn) => {
+    const { screen, link } = await screenOf(conn, req, { write: true });
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const parts = await refresh(conn, req, screen, link, workspace);
+    if (parts.batches.some(b => !msaPlan.isTerminalState(b.state) && b.state !== NOT_SUBMITTED)) throw httpError(409, 'This screen is still going.');
+    const notSent = new Set(parts.batches.filter(b => b.state === NOT_SUBMITTED).map(b => Number(b.id)));
+    const left = parts.folds.filter(f => f.state === 'stopped' || (f.state === 'pending' && notSent.has(Number(f.batch_id))));
+    if (left.length === 0) throw httpError(409, 'Nothing is left to resume: every fold is done or failed.');
+    const settings = await loadSettings(conn, req.user.id);
+    const site = siteConfig.screenSettings();
+    const problems = screenPlan.screenProblems({ site, settings });
+    if (problems.length > 0) throw httpError(400, problems[0]);
+    const dir = screenPath(workspace, link, screen);
+    const featureDirs = (await readTextIfExists(workspace.path, path.join(dir, 'batch-1', 'feature_dirs.txt'))).split('\n').filter(Boolean);
+    if (featureDirs.length === 0) throw httpError(409, 'The folders of this screen\'s features are not known any more.');
+    const rows = await conn.query(`SELECT ord, spec, residues FROM alphapulldown_screen_folds WHERE screen_id = ? AND ord IN (${left.map(() => '?').join(', ')}) ORDER BY ord`, [screen.id, ...left.map(f => f.ord)]);
+    const smallMax = site.gresLarge ? site.smallMaxResidues : 0;
+    const batches = screenPlan.splitBatches(rows, smallMax);
+    const firstSeq = Math.max(0, ...parts.batches.map(b => b.seq)) + 1;
+    const { email } = await getRequestContext(coreApi, req);
+    await launch(conn, req, {
+      screenId: screen.id, dir, rootPath: workspace.path, batches, firstSeq, settings, site, email,
+      options: screenPlan.cleanOptions(parseJson(screen.options_json, {})), featureDirs, refuseFirst: false
+    });
+    res.json({ success: true, folds: rows.length, batches: batches.length });
   }));
 
   // POST /screens/:sid/cancel - stops every batch that is still going

@@ -19,10 +19,11 @@ test('options are held to a sane range', () => {
 
 test('folds are shared out in at most 40 batches of at least 20', () => {
   assert.strictEqual(plan.splitBatches(folds(5)).length, 1);
-  assert.strictEqual(plan.splitBatches(folds(45)).map(b => b.length).join(), '20,20,5');
+  assert.strictEqual(plan.splitBatches(folds(45)).map(b => b.folds.length).join(), '20,20,5');
   const big = plan.splitBatches(folds(2000));
   assert.ok(big.length <= 40);
-  assert.strictEqual(big.reduce((s, b) => s + b.length, 0), 2000);
+  assert.strictEqual(big.reduce((s, b) => s + b.folds.length, 0), 2000);
+  assert.strictEqual(big[0].klass, 'all');
 });
 
 test('the time limit of a batch is the per-fold limit times its folds, capped at a week', () => {
@@ -149,4 +150,18 @@ test('a failed fold leaves nothing that looks whole and is recorded as failed', 
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('large folds go to batches of their own that ask for the big cards', () => {
+  const mixed = [{ ord: 1, spec: 'a', residues: 900 }, { ord: 2, spec: 'b', residues: 3000 }, { ord: 3, spec: 'c', residues: 1000 }];
+  const batches = plan.splitBatches(mixed, 1500);
+  assert.deepStrictEqual(batches.map(b => [b.klass, b.folds.map(f => f.ord)]), [['small', [1, 3]], ['large', [2]]]);
+  const bigSite = { ...site, gresLarge: 'gpu:rtxpro6000_0:1' };
+  const large = plan.buildBatchFiles({ slug: 's', settings, site: bigSite, email: '', options: {}, featureDirs: ['/x'], folds: [mixed[1]], klass: 'large' });
+  const small = plan.buildBatchFiles({ slug: 's', settings, site: bigSite, email: '', options: {}, featureDirs: ['/x'], folds: [mixed[0]], klass: 'small' });
+  assert.match(large['submit.sh'], /#SBATCH --gres=gpu:rtxpro6000_0:1/);
+  assert.match(small['submit.sh'], /#SBATCH --gres=gpu:1/);
+  // without a big-card request the large folds use the ordinary one
+  const none = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: ['/x'], folds: [mixed[1]], klass: 'large' });
+  assert.match(none['submit.sh'], /#SBATCH --gres=gpu:1/);
 });

@@ -70,7 +70,7 @@ function mambaSettings(cfg = getConfig()) {
 // What the screen's GPU jobs need from the site. The weights folder has no
 // default (it is never guessed); the partition, GPU request and AlphaJudge
 // environment have the defaults named in the manifest.
-const SCREEN_DEFAULTS = { partition: 'gpu', gres: 'gpu:1', judgeEnv: 'alphajudge' };
+const SCREEN_DEFAULTS = { partition: 'gpu', gres: 'gpu:1', gresLarge: '', judgeEnv: 'alphajudge', smallMaxResidues: 0 };
 const WORD = /^[\w.:,=-]{1,100}$/;
 
 function screenSettings(cfg = getConfig()) {
@@ -84,6 +84,9 @@ function screenSettings(cfg = getConfig()) {
     weightsProblem: weights.problem,
     partition: word('SCREEN_PARTITION', SCREEN_DEFAULTS.partition),
     gres: word('SCREEN_GRES', SCREEN_DEFAULTS.gres),
+    // folds above smallMaxResidues ask for gresLarge (the big cards); both must be set
+    gresLarge: word('SCREEN_GRES_LARGE', SCREEN_DEFAULTS.gresLarge),
+    smallMaxResidues: Number.isInteger(Number(cfg.SCREEN_SMALL_MAX_RESIDUES)) && Number(cfg.SCREEN_SMALL_MAX_RESIDUES) >= 100 && Number(cfg.SCREEN_SMALL_MAX_RESIDUES) <= 20000 ? Number(cfg.SCREEN_SMALL_MAX_RESIDUES) : 0,
     judgeEnv: word('ALPHAJUDGE_ENV', SCREEN_DEFAULTS.judgeEnv)
   };
 }

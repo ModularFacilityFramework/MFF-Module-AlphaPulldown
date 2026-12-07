@@ -163,6 +163,7 @@ function ScreenRuns({ coreApi, target, newestId }) {
               {s.statusError ? ` · ${s.statusError}` : ''}{' '}
               <button type="button" className={styles.btnGray} onClick={() => setOpenId(open && open.id === s.id ? null : s.id)}>{open && open.id === s.id ? 'Hide results' : 'Show results'}</button>{' '}
               {s.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}
+              {!s.active && c.stopped > 0 && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`))}>{`Continue the ${count(c.stopped)} stopped fold${c.stopped === 1 ? '' : 's'}`}</button>}{' '}
               {!s.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
             </li>
           );

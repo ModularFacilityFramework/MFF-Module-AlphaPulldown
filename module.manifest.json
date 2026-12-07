@@ -1,7 +1,7 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.77",
+  "version": "0.1.78",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
@@ -49,6 +49,16 @@
       "key": "SCREEN_GRES",
       "required": false,
       "description": "Optional. GPU request of one screen job (MODULE_ALPHAPULLDOWN_SCREEN_GRES, default gpu:1)."
+    },
+    {
+      "key": "SCREEN_GRES_LARGE",
+      "required": false,
+      "description": "Optional. GPU request for screen folds too large for the small cards, e.g. gpu:rtxpro6000_0:1 (MODULE_ALPHAPULLDOWN_SCREEN_GRES_LARGE). Used together with SCREEN_SMALL_MAX_RESIDUES."
+    },
+    {
+      "key": "SCREEN_SMALL_MAX_RESIDUES",
+      "required": false,
+      "description": "Optional. Largest fold (total residues) that goes to the ordinary GPU request; larger folds use SCREEN_GRES_LARGE (MODULE_ALPHAPULLDOWN_SCREEN_SMALL_MAX_RESIDUES). Not set: every fold uses SCREEN_GRES."
     },
     {
       "key": "ALPHAJUDGE_ENV",

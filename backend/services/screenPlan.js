@@ -39,11 +39,18 @@ function batchSize(foldCount) {
   return Math.max(FOLDS_PER_BATCH, Math.ceil(foldCount / MAX_BATCHES));
 }
 
-// folds: [{ ord, spec, residues }] -> [[fold, ...], ...] in order.
-function splitBatches(folds) {
+// folds: [{ ord, spec, residues }] -> [{ klass, folds }] in order. With a size
+// class set (smallMax, in residues) the folds above it go to batches of their
+// own, which ask for the big cards; klass is 'small', 'large' or 'all'.
+function splitBatches(folds, smallMax = 0) {
   const size = batchSize(folds.length);
+  const groups = smallMax > 0
+    ? [['small', folds.filter(f => f.residues <= smallMax)], ['large', folds.filter(f => f.residues > smallMax)]]
+    : [['all', folds]];
   const batches = [];
-  for (let at = 0; at < folds.length; at += size) batches.push(folds.slice(at, at + size));
+  for (const [klass, list] of groups) {
+    for (let at = 0; at < list.length; at += size) batches.push({ klass, folds: list.slice(at, at + size) });
+  }
   return batches;
 }
 
@@ -118,14 +125,14 @@ function buildRunFoldScript({ settings, site, options, featureDirs }) {
   return lines.join('\n');
 }
 
-function buildSubmitScript({ slug, settings, site, email, resources, count }) {
+function buildSubmitScript({ slug, settings, site, email, resources, count, gres }) {
   const lines = [
     '#!/bin/bash',
     `#SBATCH --job-name=${slug}`,
     '#SBATCH --nodes=1',
     '#SBATCH --ntasks=1',
     `#SBATCH --partition=${site.partition}`,
-    `#SBATCH --gres=${site.gres}`,
+    `#SBATCH --gres=${gres || site.gres}`,
     // a fold that was running when the job was put back in the queue starts again, whole folds are kept
     '#SBATCH --requeue',
     `#SBATCH --cpus-per-task=${resources.cpus}`,
@@ -157,10 +164,11 @@ function buildSubmitScript({ slug, settings, site, email, resources, count }) {
 
 // Everything written into one batch's folder, as { name: content }.
 // featureDirs: the folders AlphaPulldown looks the features up in.
-function buildBatchFiles({ slug, settings, site, email, options, featureDirs, folds }) {
+function buildBatchFiles({ slug, settings, site, email, options, featureDirs, folds, klass = 'all' }) {
   const resources = batchResources(folds.length);
+  const gres = klass === 'large' && site.gresLarge ? site.gresLarge : site.gres;
   return {
-    'submit.sh': buildSubmitScript({ slug, settings, site, email, resources, count: folds.length }),
+    'submit.sh': buildSubmitScript({ slug, settings, site, email, resources, count: folds.length, gres }),
     'run_fold.sh': buildRunFoldScript({ settings, site, options, featureDirs }),
     'folds.txt': folds.map(f => `${f.spec}\n`).join(''),
     'fold_ords.txt': folds.map(f => `${f.ord}\n`).join(''),
