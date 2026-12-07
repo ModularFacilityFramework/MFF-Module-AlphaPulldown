@@ -1,0 +1,176 @@
+/* eslint-disable no-template-curly-in-string -- shell snippets are written as plain strings */
+// What a screen's GPU jobs are and the scripts they run. Pure functions - no
+// database, no disk, no Slurm.
+//
+// A screen's folds are shared out in batches; each batch is ONE Slurm job
+// (the Slurm module takes single jobs) that folds its share one after the
+// other on one GPU with AlphaPulldown's run_multimer_jobs.py (custom mode, the
+// AlphaFold 3 backend, reading the features already stored: nothing is
+// searched here). Each fold is made under a temporary name and renamed into
+// folds/<n>/ when whole, so a job put back in the queue or cancelled never
+// leaves a half fold that looks done, and a fold that is there is skipped.
+// AlphaJudge, from its own environment, then scores the fold. One fold
+// failing does not stop the batch. Each fold appends one line to timings.tsv in
+// the same layout as feature runs (index, residues, seconds, exit, status,
+// start, end, node, job).
+const { shellQuote, activationLines, parseSlurmTime, formatSlurmTime } = require('./msaPlan');
+
+const DEFAULT_OPTIONS = { seeds: 1, diffusionSamples: 5, recycles: 10 };
+// per fold: how long one may take before it is stopped (seconds)
+const FOLD_SECONDS_LIMIT = 4 * 3600;
+const RESOURCES = { cpus: 8, mem: '64G' };
+const FOLDS_PER_BATCH = 20;
+const MAX_BATCHES = 40;
+const MAX_JOB_SECONDS = 7 * 86400;
+const MAIL_ADDRESS = /^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+$/;
+
+// The options a user may change, each held to a sane range.
+function cleanOptions(raw = {}) {
+  const whole = (v, min, max, fallback) => (Number.isInteger(v) && v >= min && v <= max ? v : fallback);
+  return {
+    seeds: whole(raw.seeds, 1, 20, DEFAULT_OPTIONS.seeds),
+    diffusionSamples: whole(raw.diffusionSamples, 1, 20, DEFAULT_OPTIONS.diffusionSamples),
+    recycles: whole(raw.recycles, 1, 20, DEFAULT_OPTIONS.recycles)
+  };
+}
+
+// How many folds go into each of at most MAX_BATCHES jobs.
+function batchSize(foldCount) {
+  return Math.max(FOLDS_PER_BATCH, Math.ceil(foldCount / MAX_BATCHES));
+}
+
+// folds: [{ ord, spec, residues }] -> [[fold, ...], ...] in order.
+function splitBatches(folds) {
+  const size = batchSize(folds.length);
+  const batches = [];
+  for (let at = 0; at < folds.length; at += size) batches.push(folds.slice(at, at + size));
+  return batches;
+}
+
+function batchResources(count) {
+  const seconds = Math.min(FOLD_SECONDS_LIMIT * count, MAX_JOB_SECONDS);
+  return { cpus: RESOURCES.cpus, mem: RESOURCES.mem, timeSeconds: seconds, time: formatSlurmTime(seconds) };
+}
+
+// The part of a run's problems that does not depend on the folds.
+function screenProblems({ site, settings }) {
+  const problems = [];
+  if (site.weightsProblem) problems.push(site.weightsProblem);
+  if (!settings.env_name) problems.push('The software environment is not set in Setup.');
+  return problems;
+}
+
+function judgeCommand(settings, judgeEnv) {
+  return settings.env_manager === 'conda'
+    ? `"$CONDA_EXE" run -n ${shellQuote(judgeEnv)} alphajudge`
+    : `"$MAMBA_EXE" run -n ${shellQuote(judgeEnv)} alphajudge`;
+}
+
+// The script xargs calls once per fold ($1 = its position in the batch).
+function buildRunFoldScript({ settings, site, options, featureDirs }) {
+  const o = cleanOptions(options);
+  const lines = [
+    '#!/bin/bash',
+    '# Folds one fold of this batch: $1 is its 1-based position in folds.txt.',
+    'i="$1"',
+    'ord=$(sed -n -e "$i p" fold_ords.txt)',
+    'spec=$(sed -n -e "$i p" folds.txt)',
+    'len=$(sed -n -e "$i p" fold_residues.txt)',
+    'final="../folds/$ord"',
+    `limit=${FOLD_SECONDS_LIMIT}`,
+    'node=$(hostname -s 2>/dev/null || echo unknown)',
+    'job=${SLURM_JOB_ID:-0}',
+    'note() { printf \'%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n\' "$i" "$len" "$1" "$2" "$3" "$4" "$5" "$node" "$job" >> timings.tsv; }',
+    'umask 002',
+    'dest="../work/$ord.$job"',
+    'trap \'exit 143\' TERM INT HUP',
+    '# A fold that is already whole is left alone (this job may be a second start).',
+    'if [ -f "$final/.done" ]; then now=$(date +%s); note 0 0 skipped "$now" "$now"; exit 0; fi',
+    'mkdir -p ../folds ../work && rm -rf -- "$dest" && mkdir -p "$dest/out" || exit 1',
+    'printf \'%s\\n\' "$spec" > "$dest/fold.txt"',
+    'dirs=$(paste -sd, feature_dirs.txt)',
+    'start=$(date +%s)',
+    'note 0 0 running "$start" 0',
+    // never the user's own files for the weights: the site's folder
+    `timeout "$limit" run_multimer_jobs.py --mode=custom --protein_lists="$dest/fold.txt" --monomer_objects_dir="$dirs" --output_path="$dest/out" --data_dir=${shellQuote(site.weightsDir)} --fold_backend=alphafold3 --num_cycle=${o.recycles} --num_diffusion_samples=${o.diffusionSamples} --num_seeds=${o.seeds} > "logs/$i.log" 2>&1`,
+    'code=$?',
+    // stopped from outside (put back in the queue, or cancelled): neither done nor failed
+    '[ "$code" -ne 143 ] || exit 143',
+    'end=$(date +%s)',
+    '# A timeout is reported as out of time, a kill as out of memory.',
+    'if [ "$code" -eq 0 ] && ! find "$dest/out" -name \'*summary_confidences*.json\' -print -quit | grep -q .; then',
+    '  echo "The prediction ended but left no confidence file." >> "logs/$i.log"; code=1',
+    'fi',
+    'if [ "$code" -eq 0 ]; then',
+    `  ${judgeCommand(settings, site.judgeEnv)} "$dest/out" -r --skip_pae_png --skip_biophysical_scores -o "$dest/scores_summary.csv" >> "logs/$i.log" 2>&1 || echo "AlphaJudge could not score this fold; its own numbers are kept." >> "logs/$i.log"`,
+    '  touch "$dest/.done"',
+    '  rm -rf -- "$final"',
+    '  mv -T -- "$dest" "$final" || { echo "The finished fold could not be put in place." >> "logs/$i.log"; code=1; }',
+    'fi',
+    '[ "$code" -eq 0 ] || rm -rf -- "$dest"',
+    'status=ok',
+    'if [ "$code" -eq 137 ]; then status=oom; elif [ "$code" -ne 0 ]; then status=failed; fi',
+    'note "$((end - start))" "$code" "$status" "$start" "$end"',
+    '[ "$code" -eq 0 ]',
+    `# options: ${o.seeds} seed(s), ${o.diffusionSamples} diffusion sample(s), ${o.recycles} recycle(s); features from ${featureDirs.length} folder(s)`,
+    ''
+  ];
+  return lines.join('\n');
+}
+
+function buildSubmitScript({ slug, settings, site, email, resources, count }) {
+  const lines = [
+    '#!/bin/bash',
+    `#SBATCH --job-name=${slug}`,
+    '#SBATCH --nodes=1',
+    '#SBATCH --ntasks=1',
+    `#SBATCH --partition=${site.partition}`,
+    `#SBATCH --gres=${site.gres}`,
+    // a fold that was running when the job was put back in the queue starts again, whole folds are kept
+    '#SBATCH --requeue',
+    `#SBATCH --cpus-per-task=${resources.cpus}`,
+    `#SBATCH --mem=${resources.mem}`,
+    `#SBATCH --time=${resources.time}`,
+    '#SBATCH --output=slurm.out',
+    '#SBATCH --error=slurm.err'
+  ];
+  if (email && MAIL_ADDRESS.test(email)) {
+    lines.push(`#SBATCH --mail-user=${email}`);
+    if (settings.slurm_mail_type) lines.push(`#SBATCH --mail-type=${settings.slurm_mail_type}`);
+  }
+  lines.push(
+    '',
+    // No -e: one fold failing must not stop the others.
+    'set -uo pipefail',
+    '',
+    ...activationLines(settings),
+    '',
+    'umask 002',
+    'mkdir -p logs ../folds ../work',
+    'printf \'%s\\n\' "${SLURM_RESTART_COUNT:-0}" > restarts',
+    `echo "Folding ${count} folds, one after the other"`,
+    `seq 1 ${count} | xargs -P 1 -n 1 bash ./run_fold.sh`,
+    ''
+  );
+  return lines.join('\n');
+}
+
+// Everything written into one batch's folder, as { name: content }.
+// featureDirs: the folders AlphaPulldown looks the features up in.
+function buildBatchFiles({ slug, settings, site, email, options, featureDirs, folds }) {
+  const resources = batchResources(folds.length);
+  return {
+    'submit.sh': buildSubmitScript({ slug, settings, site, email, resources, count: folds.length }),
+    'run_fold.sh': buildRunFoldScript({ settings, site, options, featureDirs }),
+    'folds.txt': folds.map(f => `${f.spec}\n`).join(''),
+    'fold_ords.txt': folds.map(f => `${f.ord}\n`).join(''),
+    'fold_residues.txt': folds.map(f => `${f.residues}\n`).join(''),
+    'feature_dirs.txt': featureDirs.map(d => `${d}\n`).join('')
+  };
+}
+
+module.exports = {
+  DEFAULT_OPTIONS, FOLD_SECONDS_LIMIT, FOLDS_PER_BATCH, MAX_BATCHES,
+  cleanOptions, batchSize, splitBatches, batchResources, screenProblems,
+  buildRunFoldScript, buildSubmitScript, buildBatchFiles, parseSlurmTime
+};

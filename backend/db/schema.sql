@@ -553,3 +553,64 @@ CREATE TABLE IF NOT EXISTS alphapulldown_database_jobs (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   ended_at DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- The AlphaPulldown step's screen: a bait folded with every candidate of one
+-- saved list, in the stoichiometries (patterns) the user chose. One row per
+-- screen; its folds are in alphapulldown_screen_folds, and the GPU jobs that
+-- do them (batches) in alphapulldown_screen_batches. The run's own folder is
+-- <workspace>/.../P<n>/screen/screen-<id>/. project_id is the user's link row.
+CREATE TABLE IF NOT EXISTS alphapulldown_screens (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  project_id BIGINT NOT NULL,
+  owner_id BIGINT NOT NULL,
+  target_id BIGINT NOT NULL,
+  list_id BIGINT NULL,
+  name VARCHAR(100) NOT NULL DEFAULT '',
+  run_dir VARCHAR(255) NOT NULL DEFAULT '',
+  predictor VARCHAR(20) NOT NULL DEFAULT 'alphafold3',
+  patterns_json TEXT NOT NULL,
+  options_json TEXT NOT NULL,
+  max_residues INT NOT NULL DEFAULT 0,
+  provenance_json MEDIUMTEXT NULL,
+  speed_ingested_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  KEY idx_screen_project (project_id),
+  KEY idx_screen_target (target_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One fold. spec is the line AlphaPulldown reads ("name,copies;name,copies");
+-- state is pending, running, done, failed, oom or too_big; scores_json holds
+-- the numbers read from the finished fold, outside_genome whether a candidate
+-- is not a protein of the bait's proteome.
+CREATE TABLE IF NOT EXISTS alphapulldown_screen_folds (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  screen_id BIGINT NOT NULL,
+  ord INT NOT NULL,
+  batch_id BIGINT NULL,
+  pattern VARCHAR(120) NOT NULL DEFAULT '',
+  candidate VARCHAR(100) NULL,
+  control VARCHAR(10) NULL,
+  spec VARCHAR(2000) NOT NULL,
+  chains_json TEXT NOT NULL,
+  residues INT NOT NULL DEFAULT 0,
+  outside_genome TINYINT(1) NOT NULL DEFAULT 0,
+  state VARCHAR(10) NOT NULL DEFAULT 'pending',
+  seconds INT NULL,
+  scores_json MEDIUMTEXT NULL,
+  UNIQUE KEY uniq_screen_fold (screen_id, ord),
+  KEY idx_fold_batch (batch_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- One GPU job: a share of a screen's folds, in its own folder
+-- batch-<n>/. state is Slurm's own word (PREPARING before it is submitted).
+CREATE TABLE IF NOT EXISTS alphapulldown_screen_batches (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  screen_id BIGINT NOT NULL,
+  seq INT NOT NULL,
+  slurm_job_id VARCHAR(40) NULL,
+  state VARCHAR(30) NOT NULL DEFAULT 'PREPARING',
+  folds INT NOT NULL,
+  started_at DATETIME NULL,
+  ended_at DATETIME NULL,
+  UNIQUE KEY uniq_screen_batch (screen_id, seq)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

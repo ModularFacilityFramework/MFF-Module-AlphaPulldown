@@ -1,7 +1,7 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.76",
+  "version": "0.1.77",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
@@ -34,6 +34,26 @@
       "key": "MAMBA_EXE",
       "required": false,
       "description": "Optional. Absolute path of the micromamba program the jobs use (MODULE_ALPHAPULLDOWN_MAMBA_EXE). Without it a job asks the server's shell setup where micromamba is."
+    },
+    {
+      "key": "AF3_WEIGHTS_DIR",
+      "required": false,
+      "description": "Optional until screens are run. Absolute path of the AlphaFold 3 model parameters folder the screen jobs read (MODULE_ALPHAPULLDOWN_AF3_WEIGHTS_DIR); the accounts jobs run as must be able to read it."
+    },
+    {
+      "key": "SCREEN_PARTITION",
+      "required": false,
+      "description": "Optional. Slurm partition the screen's GPU jobs use (MODULE_ALPHAPULLDOWN_SCREEN_PARTITION, default gpu)."
+    },
+    {
+      "key": "SCREEN_GRES",
+      "required": false,
+      "description": "Optional. GPU request of one screen job (MODULE_ALPHAPULLDOWN_SCREEN_GRES, default gpu:1)."
+    },
+    {
+      "key": "ALPHAJUDGE_ENV",
+      "required": false,
+      "description": "Optional. Name of the micromamba environment that holds AlphaJudge (MODULE_ALPHAPULLDOWN_ALPHAJUDGE_ENV, default alphajudge)."
     },
     {
       "key": "MAMBA_ROOT_PREFIX",

@@ -1,0 +1,152 @@
+/* eslint-disable no-template-curly-in-string -- shell snippets are written as plain strings */
+const test = require('node:test');
+const assert = require('node:assert');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const plan = require('./screenPlan');
+
+const site = { weightsDir: '/w/af3', partition: 'gpu', gres: 'gpu:1', judgeEnv: 'alphajudge', weightsProblem: '' };
+const settings = { env_name: 'alphafold3_alphapulldown', env_manager: 'micromamba', mamba_exe: '/m/micromamba', mamba_root: '/m' };
+const folds = n => Array.from({ length: n }, (_, k) => ({ ord: k + 1, spec: `A,1;B${k},1`, residues: 500 + k }));
+
+test('options are held to a sane range', () => {
+  assert.deepStrictEqual(plan.cleanOptions({}), { seeds: 1, diffusionSamples: 5, recycles: 10 });
+  assert.deepStrictEqual(plan.cleanOptions({ seeds: 0, diffusionSamples: 99, recycles: 3.5 }), { seeds: 1, diffusionSamples: 5, recycles: 10 });
+  assert.deepStrictEqual(plan.cleanOptions({ seeds: 3, diffusionSamples: 2, recycles: 4 }), { seeds: 3, diffusionSamples: 2, recycles: 4 });
+});
+
+test('folds are shared out in at most 40 batches of at least 20', () => {
+  assert.strictEqual(plan.splitBatches(folds(5)).length, 1);
+  assert.strictEqual(plan.splitBatches(folds(45)).map(b => b.length).join(), '20,20,5');
+  const big = plan.splitBatches(folds(2000));
+  assert.ok(big.length <= 40);
+  assert.strictEqual(big.reduce((s, b) => s + b.length, 0), 2000);
+});
+
+test('the time limit of a batch is the per-fold limit times its folds, capped at a week', () => {
+  assert.strictEqual(plan.batchResources(2).timeSeconds, 8 * 3600);
+  assert.strictEqual(plan.batchResources(100).timeSeconds, 7 * 86400);
+});
+
+test('the problems name the missing weights folder', () => {
+  assert.match(plan.screenProblems({ site: { ...site, weightsProblem: 'The weights folder is not set' }, settings }).join(' '), /weights folder/);
+  assert.deepStrictEqual(plan.screenProblems({ site, settings }), []);
+});
+
+test('the batch asks for a GPU, may be requeued and folds one at a time', () => {
+  const files = plan.buildBatchFiles({ slug: 'ap-scr-1-1', settings, site, email: 'a@b.c', options: {}, featureDirs: ['/lib/set'], folds: folds(3) });
+  assert.match(files['submit.sh'], /#SBATCH --gres=gpu:1/);
+  assert.match(files['submit.sh'], /#SBATCH --partition=gpu/);
+  assert.match(files['submit.sh'], /#SBATCH --requeue/);
+  assert.match(files['submit.sh'], /xargs -P 1 -n 1 bash \.\/run_fold\.sh/);
+  assert.match(files['submit.sh'], /--mail-user=a@b\.c/);
+  assert.strictEqual(files['folds.txt'], 'A,1;B0,1\nA,1;B1,1\nA,1;B2,1\n');
+  assert.strictEqual(files['fold_ords.txt'], '1\n2\n3\n');
+  assert.strictEqual(files['feature_dirs.txt'], '/lib/set\n');
+});
+
+test('a fold is made under a temporary name and renamed whole; a whole fold is skipped', () => {
+  const script = plan.buildRunFoldScript({ settings, site, options: { seeds: 2 }, featureDirs: ['/x'] });
+  assert.match(script, /--fold_backend=alphafold3/);
+  assert.match(script, /--data_dir='\/w\/af3'/);
+  assert.match(script, /--num_seeds=2/);
+  assert.match(script, /mv -T -- "\$dest" "\$final"/);
+  assert.match(script, /\[ -f "\$final\/\.done" \]/);
+  assert.match(script, /\[ "\$code" -ne 143 \] \|\| exit 143/);
+  assert.match(script, /"\$MAMBA_EXE" run -n 'alphajudge' alphajudge/);
+});
+
+test('the scripts are valid shell', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screenplan-'));
+  try {
+    const files = plan.buildBatchFiles({ slug: 'ap-scr-1-1', settings, site, email: '', options: {}, featureDirs: ['/lib/set'], folds: folds(2) });
+    for (const name of ['submit.sh', 'run_fold.sh']) {
+      fs.writeFileSync(path.join(dir, name), files[name]);
+      execFileSync('bash', ['-n', path.join(dir, name)]);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a fold is skipped when it is already whole (run for real with a fake predictor)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screenrun-'));
+  try {
+    const batch = path.join(dir, 'batch-1');
+    fs.mkdirSync(path.join(batch, 'logs'), { recursive: true });
+    fs.mkdirSync(path.join(dir, 'folds', '7'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'folds', '7', '.done'), '');
+    const files = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: ['/lib/set'], folds: [{ ord: 7, spec: 'A,1;B,1', residues: 10 }] });
+    for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(batch, name), content);
+    execFileSync('bash', ['./run_fold.sh', '1'], { cwd: batch });
+    const lines = fs.readFileSync(path.join(batch, 'timings.tsv'), 'utf8').trim().split('\n');
+    assert.strictEqual(lines.length, 1);
+    assert.strictEqual(lines[0].split('\t')[4], 'skipped');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A fold run for real with stand-ins for the predictor and for AlphaJudge.
+function standIns(dir, { fail = false } = {}) {
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  const predictor = [
+    '#!/bin/bash',
+    'for a in "$@"; do case "$a" in --output_path=*) out="${a#--output_path=}";; esac; done',
+    fail ? 'echo "boom" >&2; exit 1' : 'mkdir -p "$out/job" && echo \'{"iptm": 0.5}\' > "$out/job/job_summary_confidences.json"; exit 0'
+  ].join('\n');
+  fs.writeFileSync(path.join(bin, 'run_multimer_jobs.py'), predictor, { mode: 0o755 });
+  const judge = ['#!/bin/bash', 'while [ $# -gt 0 ]; do [ "$1" = "-o" ] && echo "jobs,ipsae" > "$2" && echo "job,0.7" >> "$2"; shift; done', 'exit 0'].join('\n');
+  fs.writeFileSync(path.join(bin, 'micromamba'), judge, { mode: 0o755 });
+  return bin;
+}
+
+function runOne(dir, bin, foldRows) {
+  const batch = path.join(dir, 'batch-1');
+  fs.mkdirSync(path.join(batch, 'logs'), { recursive: true });
+  const files = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: ['/lib/set'], folds: foldRows });
+  for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(batch, name), content);
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, MAMBA_EXE: path.join(bin, 'micromamba') };
+  let code = 0;
+  try {
+    execFileSync('bash', ['./run_fold.sh', '1'], { cwd: batch, env, stdio: 'ignore' });
+  } catch (err) {
+    code = err.status;
+  }
+  const timings = fs.readFileSync(path.join(batch, 'timings.tsv'), 'utf8').trim().split('\n').map(l => l.split('\t'));
+  return { batch, code, timings };
+}
+
+test('a finished fold is renamed into place with its score file, and a second start skips it', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screenrun-'));
+  try {
+    const bin = standIns(dir);
+    const first = runOne(dir, bin, [{ ord: 3, spec: 'A,1;B,1', residues: 10 }]);
+    assert.strictEqual(first.code, 0);
+    assert.ok(fs.existsSync(path.join(dir, 'folds', '3', '.done')));
+    assert.ok(fs.existsSync(path.join(dir, 'folds', '3', 'scores_summary.csv')));
+    assert.strictEqual(fs.readdirSync(path.join(dir, 'work')).length, 0);
+    assert.strictEqual(first.timings[first.timings.length - 1][4], 'ok');
+    const second = runOne(dir, bin, [{ ord: 3, spec: 'A,1;B,1', residues: 10 }]);
+    assert.strictEqual(second.timings[second.timings.length - 1][4], 'skipped');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a failed fold leaves nothing that looks whole and is recorded as failed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screenrun-'));
+  try {
+    const bin = standIns(dir, { fail: true });
+    const result = runOne(dir, bin, [{ ord: 4, spec: 'A,1;B,1', residues: 10 }]);
+    assert.notStrictEqual(result.code, 0);
+    assert.ok(!fs.existsSync(path.join(dir, 'folds', '4')));
+    assert.strictEqual(fs.readdirSync(path.join(dir, 'work')).length, 0);
+    assert.strictEqual(result.timings[result.timings.length - 1][4], 'failed');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

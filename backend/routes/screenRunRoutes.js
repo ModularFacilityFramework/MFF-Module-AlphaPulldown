@@ -1,0 +1,440 @@
+// The AlphaPulldown step's screen: plan it (patterns, number of folds, size,
+// what is missing), start it (one GPU job per batch of folds, as the user, through
+// the Slurm module), follow it and read its results. Every query is scoped to
+// the caller; a run's state is refreshed from Slurm and from the files its
+// jobs wrote whenever the owner lists or opens it (there is no background
+// process). Everything a job leaves is read through workspaceFiles.
+const express = require('express');
+const path = require('path');
+const { projectDir, isInside } = require('../services/projectPaths');
+const workspaceFiles = require('../services/workspaceFiles');
+const { getRequestContext } = require('../services/requestContext');
+const { loadSettings } = require('../services/settingsStore');
+const slurm = require('../services/slurmClient');
+const { httpError, makeHelpers } = require('../services/routeHelpers');
+const { pageGate } = require('../services/pageGate');
+const science = require('../services/scienceProjects');
+const library = require('../services/libraryService');
+const libraryPaths = require('../services/libraryPaths');
+const { namesWithFeatures } = require('../services/featureFiles');
+const siteConfig = require('../services/siteConfig');
+const makeScreenInput = require('../services/screenInput');
+const msaPlan = require('../services/msaPlan');
+const screenPlan = require('../services/screenPlan');
+const { buildFolds } = require('../services/screenFolds');
+const { readFoldResult } = require('../services/screenResults');
+const manifest = require('../../module.manifest.json');
+
+const SCREEN_DIRNAME = 'screen';
+const DEFAULT_MAX_RESIDUES = 3500;
+const MIN_MAX_RESIDUES = 500;
+const MAX_MAX_RESIDUES = 8000;
+const INSERT_AT_A_TIME = 300;
+const MAX_FOLDS_LISTED = 5000;
+const MAX_LISTED_SCREENS = 50;
+const RESULTS_READ_PER_REFRESH = 150;
+const LOG_TAIL_BYTES = 64 * 1024;
+const MAX_RUN_FILE_BYTES = 8 * 1024 * 1024;
+const UNKNOWN_STATE = 'UNKNOWN';
+const NOT_SUBMITTED = 'NOT_SUBMITTED';
+const FINAL_FOLD_STATES = ['done', 'failed', 'oom', 'too_big'];
+
+function toDate(value) {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+async function readTextIfExists(root, file, maxBytes = MAX_RUN_FILE_BYTES) {
+  try {
+    return await workspaceFiles.readFile(root, file, 'utf8', { maxBytes });
+  } catch (err) {
+    if (err.code === 'ENOENT' || err.outsideWorkspace) return '';
+    throw err;
+  }
+}
+
+function parseJson(text, fallback) {
+  try {
+    return text ? JSON.parse(text) : fallback;
+  } catch (err) {
+    return fallback;
+  }
+}
+
+function maxResiduesOf(body) {
+  const asked = Number((body || {}).maxResidues);
+  return Number.isInteger(asked) && asked >= MIN_MAX_RESIDUES && asked <= MAX_MAX_RESIDUES ? asked : DEFAULT_MAX_RESIDUES;
+}
+
+// The numbers the table shows for one fold row.
+function compactScores(scoresJson) {
+  const s = parseJson(scoresJson, null);
+  if (!s) return null;
+  return { ...(s.scores || {}), judge: s.judge || null, model: s.model || null };
+}
+
+module.exports = function buildRouter(coreApi) {
+  const router = express.Router();
+  const guard = [coreApi.authenticateToken, ...pageGate(coreApi, 'alphapulldown')];
+  const { withConn } = makeHelpers(coreApi);
+  const loadScreenInput = makeScreenInput(coreApi);
+
+  // The folds a request asks for, and what stops them running.
+  async function evaluate(conn, req, body, { write }) {
+    const input = await loadScreenInput(conn, req, (body || {}).listId, { write });
+    const settings = await loadSettings(conn, req.user.id);
+    const site = siteConfig.screenSettings();
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const options = screenPlan.cleanOptions((body || {}).options);
+    const maxResidues = maxResiduesOf(body);
+    const bait = input.rows.filter(r => r.role === 'bait').map(r => ({ name: r.name, length: r.length, copies: r.copies }));
+    const candidates = input.rows.filter(r => r.role === 'candidate').map(r => ({ name: r.name, length: r.length, description: r.description }));
+    const built = buildFolds({ bait, candidates, patterns: (body || {}).patterns, maxResidues });
+    const problems = [...built.problems, ...screenPlan.screenProblems({ site, settings })];
+    if (!workspace.active) problems.push('Workspace storage is not available for your account, so there is nowhere to write the run.');
+
+    // Where the features of each protein are, and which are missing.
+    const featureDirs = [];
+    let missing = [];
+    if (workspace.active && built.folds.length > 0) {
+      const link = await science.findLink(conn, input.access.id, req.user.id);
+      const featuresDir = link ? path.join(projectDir(workspace.path, link.project_number), 'features') : null;
+      const sharedDate = await library.existingSetDate(conn, input.config, input.proteome, settings, async name => (await namesWithFeatures(input.config.libraryDir, libraryPaths.featureSetDir(input.config.libraryDir, name))).size);
+      const sharedDir = sharedDate ? libraryPaths.featureSetDir(input.config.libraryDir, library.setKeyOf(input.config, input.proteome, { ...settings, max_template_date: sharedDate })) : null;
+      const shared = sharedDir ? await namesWithFeatures(input.config.libraryDir, sharedDir) : new Set();
+      const own = featuresDir ? await namesWithFeatures(workspace.path, featuresDir) : new Set();
+      const inProteome = new Map(input.rows.map(r => [r.name, r.inProteome]));
+      const used = new Set(built.folds.filter(f => !f.tooBig).flatMap(f => f.chains.map(c => c.name)));
+      missing = [...used].filter(name => (inProteome.get(name) ? !shared.has(name) : !own.has(name)));
+      if (sharedDir) featureDirs.push(sharedDir);
+      if (featuresDir) featureDirs.push(featuresDir);
+      if (missing.length > 0) {
+        problems.push(`${missing.length} of the proteins have no features yet. Make them first with the features section above.`);
+      }
+    }
+    if (built.folds.length > 0 && built.summary.toRun === 0) problems.push('Every fold is above the size limit, so nothing would be run.');
+    return { input, settings, site, workspace, options, maxResidues, built, problems, missing, featureDirs, candidates };
+  }
+
+  function describePlan(info) {
+    const batches = screenPlan.splitBatches(info.built.folds.filter(f => !f.tooBig));
+    return {
+      problems: info.problems,
+      summary: info.built.summary,
+      options: info.options,
+      maxResidues: info.maxResidues,
+      candidates: info.candidates.length,
+      missingFeatures: { count: info.missing.length, names: info.missing.slice(0, 10) },
+      batches: batches.length,
+      partition: info.site.partition,
+      gres: info.site.gres,
+      // no fold has been timed on this cluster yet
+      estimate: null,
+      sample: info.built.folds.slice(0, 8).map(f => ({ spec: f.spec, residues: f.residues, pattern: f.pattern, control: f.control, tooBig: f.tooBig }))
+    };
+  }
+
+  // POST /targets/:tid/screens/preview { listId, patterns, options, maxResidues }
+  router.post('/targets/:tid/screens/preview', ...guard, withConn('Failed to plan the screen', async (req, res, conn) => {
+    res.json(describePlan(await evaluate(conn, req, req.body, { write: false })));
+  }));
+
+  async function screenOf(conn, req, { write = false } = {}) {
+    const rows = await conn.query('SELECT * FROM alphapulldown_screens WHERE id = ? AND owner_id = ?', [Number(req.params.sid), req.user.id]);
+    if (!rows[0]) throw httpError(404, 'Screen not found');
+    const link = await science.linkById(conn, rows[0].project_id);
+    if (!link || !link.science_project_id) throw httpError(404, 'Screen not found');
+    const access = await science.requireAccess(coreApi, req.user, link.science_project_id, { write });
+    return { screen: rows[0], link, access };
+  }
+
+  function screenPath(workspace, link, screen) {
+    const base = path.join(projectDir(workspace.path, link.project_number), SCREEN_DIRNAME);
+    const dir = path.join(base, `screen-${screen.id}`);
+    if (!isInside(base, dir) || dir === base) throw httpError(500, 'Run folder is outside the project');
+    return dir;
+  }
+
+  // POST /targets/:tid/screens { listId, patterns, options, maxResidues, name }
+  router.post('/targets/:tid/screens', ...guard, withConn('Failed to start the screen', async (req, res, conn) => {
+    const info = await evaluate(conn, req, req.body, { write: true });
+    if (info.problems.length > 0) throw httpError(400, info.problems[0]);
+    const link = await science.ensureLink(conn, info.input.access, req.user.id);
+    const { email } = await getRequestContext(coreApi, req);
+    const name = String((req.body || {}).name || '').trim().slice(0, 100) || `${info.input.list.name} (${new Date().toISOString().slice(0, 10)})`;
+    const created = await conn.query(
+      `INSERT INTO alphapulldown_screens (project_id, owner_id, target_id, list_id, name, patterns_json, options_json, max_residues)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [link.id, req.user.id, info.input.row.id, info.input.list.id, name, JSON.stringify(req.body.patterns), JSON.stringify(info.options), info.maxResidues]
+    );
+    const screenId = Number(created.insertId);
+    const screen = { id: screenId };
+    const dir = screenPath(info.workspace, link, screen);
+    const rootPath = info.workspace.path;
+    const folds = info.built.folds.map((f, k) => ({ ...f, ord: k + 1 }));
+    const runnable = folds.filter(f => !f.tooBig);
+    const batches = screenPlan.splitBatches(runnable);
+    let submittedAny = false;
+    try {
+      const descriptions = new Map(info.candidates.map(c => [c.name, c.description]));
+      for (let at = 0; at < folds.length; at += INSERT_AT_A_TIME) {
+        const part = folds.slice(at, at + INSERT_AT_A_TIME);
+        await conn.query(
+          `INSERT INTO alphapulldown_screen_folds (screen_id, ord, pattern, candidate, control, spec, chains_json, residues, state)
+           VALUES ${part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
+          part.flatMap(f => [screenId, f.ord, f.pattern, f.candidate, f.control, f.spec,
+            JSON.stringify(f.chains.map(c => (c.role === 'candidate' ? { ...c, description: String(descriptions.get(c.name) || '').slice(0, 200) } : c))),
+            f.residues, f.tooBig ? 'too_big' : 'pending'])
+        );
+      }
+      const record = {
+        module: { id: manifest.id, version: manifest.version },
+        predictor: 'alphafold3', options: info.options, patterns: req.body.patterns, maxResidues: info.maxResidues,
+        list: { id: info.input.list.id, name: info.input.list.name },
+        proteome: { upid: info.input.proteome.upid, release: info.input.proteome.release_name, subset: info.input.proteome.subset, sha256: info.input.proteome.sha256 },
+        featureDirs: info.featureDirs.map(d => path.basename(d)),
+        environment: info.settings.env_name, createdAt: new Date().toISOString()
+      };
+      await conn.query('UPDATE alphapulldown_screens SET provenance_json = ?, run_dir = ? WHERE id = ?', [JSON.stringify(record), path.join(SCREEN_DIRNAME, `screen-${screenId}`), screenId]);
+      await workspaceFiles.mkdir(rootPath, path.join(dir, 'folds'));
+      await workspaceFiles.mkdir(rootPath, path.join(dir, 'work'));
+      await workspaceFiles.writeFile(rootPath, path.join(dir, 'provenance.json'), `${JSON.stringify(record, null, 2)}\n`);
+      const mamba = siteConfig.mambaSettings();
+      for (let b = 0; b < batches.length; b += 1) {
+        const seq = b + 1;
+        const batchDir = path.join(dir, `batch-${seq}`);
+        await workspaceFiles.mkdir(rootPath, path.join(batchDir, 'logs'));
+        const files = screenPlan.buildBatchFiles({
+          slug: `ap-scr-${screenId}-${seq}`,
+          settings: { ...info.settings, ...mamba },
+          site: info.site, email, options: info.options, featureDirs: info.featureDirs, folds: batches[b]
+        });
+        for (const [fileName, content] of Object.entries(files)) {
+          await workspaceFiles.writeFile(rootPath, path.join(batchDir, fileName), content, { mode: fileName.endsWith('.sh') ? 0o755 : 0o644 });
+        }
+        const made = await conn.query('INSERT INTO alphapulldown_screen_batches (screen_id, seq, folds) VALUES (?, ?, ?)', [screenId, seq, batches[b].length]);
+        const batchId = Number(made.insertId);
+        await conn.query(`UPDATE alphapulldown_screen_folds SET batch_id = ? WHERE screen_id = ? AND ord IN (${batches[b].map(() => '?').join(', ')})`, [batchId, screenId, ...batches[b].map(f => f.ord)]);
+        const sent = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: batchDir, jobName: `ap-scr-${screenId}-${seq}` });
+        if (sent.success) {
+          submittedAny = true;
+          await conn.query('UPDATE alphapulldown_screen_batches SET slurm_job_id = ?, state = ? WHERE id = ?', [String(sent.jobId), 'PENDING', batchId]);
+        } else if (sent.mayBeQueued) {
+          submittedAny = true;
+          await conn.query('UPDATE alphapulldown_screen_batches SET state = ? WHERE id = ?', [UNKNOWN_STATE, batchId]);
+        } else if (!submittedAny) {
+          throw httpError(502, slurm.refusalText(sent));
+        } else {
+          await conn.query('UPDATE alphapulldown_screen_batches SET state = ? WHERE id = ?', [NOT_SUBMITTED, batchId]);
+        }
+      }
+    } catch (err) {
+      if (!submittedAny) {
+        await conn.query('DELETE FROM alphapulldown_screen_folds WHERE screen_id = ?', [screenId]);
+        await conn.query('DELETE FROM alphapulldown_screen_batches WHERE screen_id = ?', [screenId]);
+        await conn.query('DELETE FROM alphapulldown_screens WHERE id = ?', [screenId]);
+        await workspaceFiles.remove(rootPath, dir, { recursive: true, force: true }).catch(() => {});
+      }
+      throw err;
+    }
+    res.status(201).json({ id: screenId, batches: batches.length });
+  }));
+
+  // Brings the stored states of a screen up to date from Slurm and from the
+  // files its jobs left; reads the results of folds that have just finished.
+  async function refresh(conn, req, screen, link, workspace) {
+    const dir = screenPath(workspace, link, screen);
+    const root = workspace.path;
+    const batches = await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ? ORDER BY seq', [screen.id]);
+    const folds = await conn.query('SELECT id, ord, batch_id, state, seconds, scores_json, chains_json FROM alphapulldown_screen_folds WHERE screen_id = ?', [screen.id]);
+    const statusErrors = [];
+    for (const batch of batches) {
+      let current = batch;
+      if (!msaPlan.isTerminalState(batch.state) && batch.slurm_job_id) {
+        const status = await slurm.getJobStatus(coreApi, req.headers.authorization, batch.slurm_job_id);
+        if (status.success) {
+          current = { ...batch, state: String(status.state || batch.state).slice(0, 30), started_at: toDate(status.startedAt) || batch.started_at, ended_at: toDate(status.endedAt) || batch.ended_at };
+          await conn.query('UPDATE alphapulldown_screen_batches SET state = ?, started_at = ?, ended_at = ? WHERE id = ?', [current.state, current.started_at, current.ended_at, batch.id]);
+        } else {
+          statusErrors.push(status.error || 'Slurm status unavailable');
+        }
+      }
+      const mine = folds.filter(f => Number(f.batch_id) === Number(batch.id));
+      if (mine.length === 0) continue;
+      const finished = msaPlan.isTerminalState(current.state);
+      if (finished && mine.every(f => FINAL_FOLD_STATES.includes(f.state) || f.state === 'stopped')) continue;
+      const batchDir = path.join(dir, `batch-${batch.seq}`);
+      const timings = msaPlan.parseTimings(await readTextIfExists(root, path.join(batchDir, 'timings.tsv')), { keepRunning: true });
+      const ords = (await readTextIfExists(root, path.join(batchDir, 'fold_ords.txt'))).split('\n');
+      const byOrd = new Map(timings.map(t => [Number(ords[t.index - 1]), t]));
+      for (const fold of mine) {
+        const t = byOrd.get(fold.ord);
+        let next = fold.state;
+        let seconds = fold.seconds;
+        if (t && (t.status === 'ok' || t.status === 'skipped')) { next = 'done'; if (t.status === 'ok') seconds = t.seconds; }
+        else if (t && t.status === 'failed') next = 'failed';
+        else if (t && t.status === 'oom') next = 'oom';
+        else if (t && t.status === 'running') next = finished ? 'stopped' : 'running';
+        else next = finished ? 'stopped' : 'pending';
+        if (next !== fold.state || seconds !== fold.seconds) {
+          await conn.query('UPDATE alphapulldown_screen_folds SET state = ?, seconds = ? WHERE id = ?', [next, seconds, fold.id]);
+          fold.state = next;
+          fold.seconds = seconds;
+        }
+      }
+    }
+    let read = 0;
+    for (const fold of folds) {
+      if (fold.state !== 'done' || fold.scores_json || read >= RESULTS_READ_PER_REFRESH) continue;
+      read += 1;
+      const result = await readFoldResult(root, path.join(dir, 'folds', String(fold.ord)), parseJson(fold.chains_json, []));
+      fold.scores_json = JSON.stringify(result);
+      await conn.query('UPDATE alphapulldown_screen_folds SET scores_json = ? WHERE id = ?', [fold.scores_json, fold.id]);
+    }
+    return { batches: await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ? ORDER BY seq', [screen.id]), folds, statusErrors };
+  }
+
+  function countStates(folds) {
+    const counts = { pending: 0, running: 0, done: 0, failed: 0, oom: 0, stopped: 0, too_big: 0 };
+    folds.forEach(f => { counts[f.state] = (counts[f.state] || 0) + 1; });
+    return counts;
+  }
+
+  function describeScreen(screen, parts) {
+    const active = parts.batches.some(b => !msaPlan.isTerminalState(b.state) && b.state !== NOT_SUBMITTED);
+    return {
+      id: Number(screen.id),
+      targetId: Number(screen.target_id),
+      listId: screen.list_id === null ? null : Number(screen.list_id),
+      name: screen.name,
+      createdAt: screen.created_at,
+      predictor: screen.predictor,
+      patterns: parseJson(screen.patterns_json, []),
+      options: parseJson(screen.options_json, {}),
+      maxResidues: screen.max_residues,
+      provenance: parseJson(screen.provenance_json, null),
+      counts: countStates(parts.folds),
+      total: parts.folds.length,
+      batches: parts.batches.map(b => ({ seq: b.seq, slurmJobId: b.slurm_job_id, state: b.state, folds: b.folds, startedAt: b.started_at, endedAt: b.ended_at })),
+      active,
+      statusError: parts.statusErrors[0] || null
+    };
+  }
+
+  // GET /targets/:tid/screens - the caller's screens of this bait, newest first
+  router.get('/targets/:tid/screens', ...guard, withConn('Failed to list the screens', async (req, res, conn) => {
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const rows = await conn.query('SELECT * FROM alphapulldown_screens WHERE target_id = ? AND owner_id = ? ORDER BY id DESC LIMIT ?', [Number(req.params.tid), req.user.id, MAX_LISTED_SCREENS]);
+    const screens = [];
+    for (const row of rows) {
+      const link = await science.linkById(conn, row.project_id);
+      if (!link || !workspace.active) continue;
+      screens.push(describeScreen(row, await refresh(conn, req, row, link, workspace)));
+    }
+    res.json({ screens });
+  }));
+
+  // GET /screens/:sid - one screen
+  router.get('/screens/:sid', ...guard, withConn('Failed to read the screen', async (req, res, conn) => {
+    const { screen, link } = await screenOf(conn, req);
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    res.json(describeScreen(screen, await refresh(conn, req, screen, link, workspace)));
+  }));
+
+  // GET /screens/:sid/folds - every fold with its state and numbers
+  router.get('/screens/:sid/folds', ...guard, withConn('Failed to read the folds', async (req, res, conn) => {
+    const { screen, link } = await screenOf(conn, req);
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const parts = await refresh(conn, req, screen, link, workspace);
+    const rows = await conn.query('SELECT * FROM alphapulldown_screen_folds WHERE screen_id = ? ORDER BY ord LIMIT ?', [screen.id, MAX_FOLDS_LISTED]);
+    res.json({
+      screen: describeScreen(screen, parts),
+      truncated: parts.folds.length > MAX_FOLDS_LISTED,
+      folds: rows.map(r => {
+        const chains = parseJson(r.chains_json, []);
+        const cand = chains.find(c => c.role === 'candidate');
+        return {
+          ord: r.ord, pattern: r.pattern, candidate: r.candidate, candidateDescription: cand ? cand.description || '' : '',
+          control: r.control, spec: r.spec, residues: r.residues, state: r.state, seconds: r.seconds,
+          outsideGenome: !!r.outside_genome, scores: compactScores(r.scores_json)
+        };
+      })
+    });
+  }));
+
+  // GET /screens/:sid/log?file=slurm.out|slurm.err|fold&batch=N&ord=N
+  router.get('/screens/:sid/log', ...guard, withConn('Failed to read the log', async (req, res, conn) => {
+    const { screen, link } = await screenOf(conn, req);
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const dir = screenPath(workspace, link, screen);
+    const seq = Number(req.query.batch);
+    if (!Number.isInteger(seq) || seq < 1) throw httpError(400, 'batch is not a batch of this screen');
+    let file;
+    if (req.query.file === 'slurm.out' || req.query.file === 'slurm.err') {
+      file = path.join(dir, `batch-${seq}`, req.query.file);
+    } else if (req.query.file === 'fold') {
+      const index = Number(req.query.index);
+      if (!Number.isInteger(index) || index < 1) throw httpError(400, 'index is not a fold of this batch');
+      file = path.join(dir, `batch-${seq}`, 'logs', `${index}.log`);
+    } else {
+      throw httpError(400, 'file must be slurm.out, slurm.err or fold');
+    }
+    let handle;
+    try {
+      handle = await workspaceFiles.openForRead(workspace.path, file);
+    } catch (err) {
+      if (err.code === 'ENOENT') return res.json({ text: '', truncated: false });
+      throw err;
+    }
+    try {
+      const { size } = await handle.stat();
+      const length = Math.min(size, LOG_TAIL_BYTES);
+      const buffer = Buffer.alloc(length);
+      await handle.read(buffer, 0, length, size - length);
+      res.json({ text: buffer.toString('utf8'), truncated: size > length });
+    } finally {
+      await handle.close();
+    }
+  }));
+
+  // POST /screens/:sid/cancel - stops every batch that is still going
+  router.post('/screens/:sid/cancel', ...guard, withConn('Failed to cancel the screen', async (req, res, conn) => {
+    const { screen } = await screenOf(conn, req, { write: true });
+    const batches = await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ? ORDER BY seq', [screen.id]);
+    let cancelled = 0;
+    for (const batch of batches) {
+      if (msaPlan.isTerminalState(batch.state) || !batch.slurm_job_id) continue;
+      const result = await slurm.cancelJob(coreApi, req.headers.authorization, batch.slurm_job_id);
+      if (!result.success) throw httpError(502, `The Slurm module could not cancel a job: ${result.error}`);
+      cancelled += 1;
+    }
+    res.json({ success: true, cancelled });
+  }));
+
+  // DELETE /screens/:sid - the record and its folder, once nothing is running
+  router.delete('/screens/:sid', ...guard, withConn('Failed to delete the screen', async (req, res, conn) => {
+    const { screen, link } = await screenOf(conn, req, { write: true });
+    const batches = await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ?', [screen.id]);
+    if (batches.some(b => b.slurm_job_id && !msaPlan.isTerminalState(b.state))) throw httpError(409, 'Cancel the screen before deleting it.');
+    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    await conn.query('DELETE FROM alphapulldown_screen_folds WHERE screen_id = ?', [screen.id]);
+    await conn.query('DELETE FROM alphapulldown_screen_batches WHERE screen_id = ?', [screen.id]);
+    await conn.query('DELETE FROM alphapulldown_screens WHERE id = ?', [screen.id]);
+    let folderRemoved = false;
+    if (workspace.active) {
+      try {
+        await workspaceFiles.remove(workspace.path, screenPath(workspace, link, screen), { recursive: true, force: true });
+        folderRemoved = true;
+      } catch (err) {
+        folderRemoved = false;
+      }
+    }
+    res.json({ success: true, folderRemoved });
+  }));
+
+  return router;
+};

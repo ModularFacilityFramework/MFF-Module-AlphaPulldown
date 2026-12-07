@@ -67,4 +67,25 @@ function mambaSettings(cfg = getConfig()) {
   return Object.fromEntries(Object.entries(MAMBA_KEYS).map(([name, key]) => [name, resolveDir(cfg, key, key).dir]));
 }
 
-module.exports = { KEYS, MAMBA_KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath, mambaSettings };
+// What the screen's GPU jobs need from the site. The weights folder has no
+// default (it is never guessed); the partition, GPU request and AlphaJudge
+// environment have the defaults named in the manifest.
+const SCREEN_DEFAULTS = { partition: 'gpu', gres: 'gpu:1', judgeEnv: 'alphajudge' };
+const WORD = /^[\w.:,=-]{1,100}$/;
+
+function screenSettings(cfg = getConfig()) {
+  const word = (key, fallback) => {
+    const raw = cfg[key];
+    return raw !== undefined && WORD.test(String(raw).trim()) ? String(raw).trim() : fallback;
+  };
+  const weights = resolveDir(cfg, 'AF3_WEIGHTS_DIR', 'The AlphaFold 3 model parameters folder');
+  return {
+    weightsDir: weights.dir,
+    weightsProblem: weights.problem,
+    partition: word('SCREEN_PARTITION', SCREEN_DEFAULTS.partition),
+    gres: word('SCREEN_GRES', SCREEN_DEFAULTS.gres),
+    judgeEnv: word('ALPHAJUDGE_ENV', SCREEN_DEFAULTS.judgeEnv)
+  };
+}
+
+module.exports = { KEYS, MAMBA_KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath, mambaSettings, screenSettings, SCREEN_DEFAULTS };

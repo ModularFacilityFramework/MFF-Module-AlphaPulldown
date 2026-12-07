@@ -19,6 +19,7 @@ const buildTargetRouter = require('./routes/targetRoutes');
 const buildCandidateRouter = require('./routes/candidateRoutes');
 const buildFeatureRunRouter = require('./routes/featureRunRoutes');
 const buildScreenRouter = require('./routes/screenRoutes');
+const buildScreenRunRouter = require('./routes/screenRunRoutes');
 const buildProvenanceRouter = require('./routes/provenanceRoutes');
 const buildSpeedRouter = require('./routes/speedRoutes');
 const buildPageAccessRouter = require('./routes/pageAccessRoutes');
@@ -41,6 +42,7 @@ module.exports = function register(coreApi) {
   router.use(buildCandidateRouter(moduleApi));
   router.use(buildFeatureRunRouter(moduleApi));
   router.use(buildScreenRouter(moduleApi));
+  router.use(buildScreenRunRouter(moduleApi));
   router.use(buildProvenanceRouter(moduleApi));
   router.use(buildSequenceRouter(moduleApi));
   router.use(buildMsaRouter(moduleApi));

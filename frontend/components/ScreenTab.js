@@ -6,6 +6,8 @@
 // core through the coreApi prop.
 import React, { useCallback, useEffect, useState } from 'react';
 import MsaTab from './MsaTab';
+import ScreenPlanner from './screen/ScreenPlanner';
+import ScreenRuns from './screen/ScreenRuns';
 import styles from '../styles/SequencesTab.module.css';
 import { usePageState } from '../utils/pageState';
 import { HelpIcon } from '../utils/help';
@@ -19,6 +21,7 @@ function ScreenTab({ coreApi, project, target, onNavigate }) {
   const [error, setError] = useState('');
   const [prepared, setPrepared] = useState(null); // { listId, ...counts } of the last sync
   const [preparing, setPreparing] = useState(false);
+  const [newestId, setNewestId] = useState(null);
   const targetId = target ? target.id : null;
   // the chosen list is remembered per bait
   const [listId, setListId] = usePageState(`screen:list:${targetId}`, null, v => v === null || Number.isInteger(v));
@@ -89,6 +92,8 @@ function ScreenTab({ coreApi, project, target, onNavigate }) {
         </p>
       )}
       {prepared && !preparing && project && <MsaTab key={`${project.id}:${prepared.listId}`} coreApi={coreApi} project={project} onChanged={prepare} />}
+      {prepared && !preparing && <ScreenPlanner key={`${target.id}:${prepared.listId}`} coreApi={coreApi} target={target} listId={prepared.listId} onStarted={setNewestId} />}
+      <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} />
     </div>
   );
 }
