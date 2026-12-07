@@ -34,7 +34,8 @@ function setOf(d, held) {
 }
 
 // `startFor(d)`: { busy, error } of that proteome and variant now.
-function DownloadsPanel({ downloads, held, startFor, onRestart, forAnyProject }) {
+// canDownload: only staff may start a download again.
+function DownloadsPanel({ downloads, held, startFor, onRestart, canDownload }) {
   const running = downloads.filter(d => d.state === 'downloading');
   const finished = downloads.filter(d => d.state !== 'downloading').slice(0, SHOWN_FINISHED);
   if (downloads.length === 0) return null;
@@ -52,7 +53,7 @@ function DownloadsPanel({ downloads, held, startFor, onRestart, forAnyProject })
               <span className={`${styles.chip} ${d.state === 'done' ? styles.chipGreen : d.state === 'downloading' ? styles.chipBlue : styles.chipAmber}`}>{stateText(d)}</span>
               {d.isoforms && <span className={styles.muted}>with isoforms</span>}
               {setOf(d, held) && <span>{setOf(d, held)}</span>}
-              {(d.state === 'error' || d.state === 'interrupted') && forAnyProject(
+              {canDownload && (d.state === 'error' || d.state === 'interrupted') && (
                 <button type="button" className={again.busy ? styles.btnGray : styles.btnBlue} onClick={() => onRestart(d)} disabled={again.busy}>
                   {again.busy ? 'Downloading…' : 'Start again'}
                 </button>

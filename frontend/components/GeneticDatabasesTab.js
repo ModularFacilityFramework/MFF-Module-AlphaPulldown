@@ -225,6 +225,7 @@ function GeneticDatabasesTab({ coreApi }) {
         {` · looked at ${formatDateTime(data.checkedAt)}`}
       </p>
       {error && <div className={styles.errorBanner}>{error}</div>}
+      {!data.canChange && <p className={styles.hint} data-read-only>You can look at the databases, the history and the logs. Only staff can update, check, stop or resume them.</p>}
       {actionError && <div className={styles.errorBanner} role="alert">{actionError}</div>}
       {data.otherUpdate && <div className={styles.warningBanner} data-other-update>{data.otherUpdate.note}</div>}
       {data.warnings.map(w => <div key={w} className={styles.warningBanner}>{w}</div>)}

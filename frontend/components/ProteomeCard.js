@@ -166,7 +166,7 @@ function LocalState({ h, canRemove, onRemove, removing, api, runs, onRunsChanged
   );
 }
 
-function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, onDownload, onRemove, forAnyProject, reloadKey, runs, onRunsChanged }) {
+function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, onDownload, onRemove, forStaff, reloadKey, runs, onRunsChanged }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
@@ -277,7 +277,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, o
         <span>Include isoforms (extra alternative sequences of the same genes; by default only the canonical sequence of each gene is taken)</span>
       </label>
       <HelpTip tab="library" tipKey="isoforms" anchor="download" />
-      <DownloadButton choice={buttonFor(c.upid)} onClick={() => onDownload(c.upid)} forAnyProject={forAnyProject} />
+      <DownloadButton choice={buttonFor(c.upid)} onClick={() => onDownload(c.upid)} forStaff={forStaff} />
       {held.length > 0 && <p className={styles.hint}>A release the library already holds is kept as it is, never overwritten or downloaded again.</p>}
       {held.map(h => <LocalState api={api} runs={runs} onRunsChanged={onRunsChanged} key={h.release} h={h} canRemove={canManage} onRemove={onRemove} removing={false} />)}
     </div>

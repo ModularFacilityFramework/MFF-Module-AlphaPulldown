@@ -62,17 +62,6 @@ async function requireAccess(coreApi, user, id, { write = false } = {}) {
   return access;
 }
 
-// For something new that belongs to no particular project (adding a proteome
-// to the shared library): the user needs a project of their own to work in.
-// Staff look after the library and are not held to it.
-async function requireSomeProject(coreApi, user) {
-  if (isStaff(user)) return;
-  if (!coreApi.projects || typeof coreApi.projects.hasWritableProject !== 'function') {
-    throw httpError(503, 'Projects are not available: this core is too old (0.1.227 or later is needed).');
-  }
-  if (!(await coreApi.projects.hasWritableProject(user))) throw httpError(403, 'You need a project first: ask for one on the project tabs, or ask a project owner for write access.');
-}
-
 // The rows (a condition on project_id and owner_id) of work that has no
 // Science project: its old project has not been moved, or is gone. It is shown
 // under the Project template, to its owner and to staff only.
@@ -125,4 +114,4 @@ async function openOwnLink(coreApi, conn, req, { write = req.method !== 'GET' } 
   return { ...row, name: access.title, science: access };
 }
 
-module.exports = { NOT_MOVED, isStaff, projectAccess, requireAccess, requireSomeProject, oldWork, linksFor, linkById, findLink, ensureLink, openOwnLink };
+module.exports = { NOT_MOVED, isStaff, projectAccess, requireAccess, oldWork, linksFor, linkById, findLink, ensureLink, openOwnLink };

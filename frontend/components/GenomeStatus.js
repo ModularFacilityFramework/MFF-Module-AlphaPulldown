@@ -61,7 +61,7 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
     setError('');
     loadInfo();
     api.get('/alphapulldown/library')
-      .then(res => setLibrary({ configured: res.data.configured, problem: res.data.problem }))
+      .then(res => setLibrary({ configured: res.data.configured, problem: res.data.problem, canDownload: !!res.data.canDownload }))
       .catch(err => setError(err.response?.data?.error || err.message));
   }, [api, upid, loadInfo]);
   const clicks = useDownloadStarts();
@@ -85,7 +85,7 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
   const held = loaded && info.held.length > 0 ? info.held : null;
   const failed = !!(click && click.error) || (!!download && (download.state === 'error' || download.state === 'interrupted'));
   // Started by itself only for a genome the app took, once, never again after a failure.
-  const startNow = loaded && auto && !readOnly && library.configured && !held && !running && !failed && started.current !== upid;
+  const startNow = loaded && auto && !readOnly && library.canDownload && library.configured && !held && !running && !failed && started.current !== upid;
   useEffect(() => {
     if (startNow) start();
   }, [startNow, start]);
@@ -124,11 +124,14 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
       {!held && !running && library.configured && (
         <p className={shared.hint}>{`Not in the shared library yet (about ${formatBytes(info.estimatedBytes)}, an estimate). It takes all entries, reviewed and unreviewed, canonical sequences only.`}</p>
       )}
-      {!readOnly && library.configured && (
+      {!held && !running && library.configured && !library.canDownload && (
+        <p className={shared.hint}>Only staff can download a proteome into the shared library. Ask staff to add it.</p>
+      )}
+      {!readOnly && library.configured && library.canDownload && (
         <DownloadButton
           choice={{ ...choice, disabled: choice.disabled || startNow }}
           onClick={start}
-          forAnyProject={node => node}
+          forStaff={node => node}
         />
       )}
       {error && <p className={shared.errorText}>{error}</p>}

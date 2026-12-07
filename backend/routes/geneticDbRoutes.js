@@ -6,6 +6,7 @@ const express = require('express');
 const fs = require('fs').promises;
 const { makeHelpers, httpError } = require('../services/routeHelpers');
 const { pageGate } = require('../services/pageGate');
+const { isStaffUser, staffOnly } = require('../services/staffOnly');
 const dbs = require('../services/geneticDbs');
 const createDbJobs = require('../services/dbJobs');
 
@@ -28,12 +29,13 @@ module.exports = function buildRouter(coreApi) {
 
   // The newest `limit` jobs as the API gives them. A job that ended since the
   // last look has changed what is on disk, so the folders are counted again.
-  async function jobList(root, who, limit = HISTORY) {
+  // Someone who may not change anything is not offered Stop or Resume.
+  async function jobList(root, who, staff, limit = HISTORY) {
     const out = [];
     for (const row of await jobs.history(limit)) {
       const job = await jobs.describe(root, row, who);
       if (row.state === 'running' && !job.canStop && job.state !== 'stopping') counter.forget();
-      out.push(job);
+      out.push(staff ? job : { ...job, canStop: false, canResume: false });
     }
     return out;
   }
@@ -58,12 +60,13 @@ module.exports = function buildRouter(coreApi) {
   router.get('/genetic-databases', ...gate, handle('Failed to list the genetic databases', async (req, res) => {
     const root = jobs.database();
     if (!await fs.stat(root).then(s => s.isDirectory(), () => false)) throw httpError(503, 'The genetic database folder is not there.');
-    const history = await jobList(root, await names());
+    const staff = isStaffUser(req.user);
+    const history = await jobList(root, await names(), staff);
     const outside = await jobs.outside(root);
     const list = await dbs.listDatabases(root, { counter, remote });
     const databases = list.map(({ group, ...entry }) => {
       const job = history.find(j => j.group === group) || null;
-      let { status, statusNote, canUpdate, canCheck } = entry;
+      let { status, statusNote, canUpdate, canCheck, noUpdateReason } = entry;
       if (outside.has(group)) {
         status = 'updating';
         statusNote = 'Being updated outside the app. Update is off until that ends.';
@@ -81,7 +84,12 @@ module.exports = function buildRouter(coreApi) {
           statusNote = job.result;
         }
       }
-      return { ...entry, status, statusNote, canUpdate, canCheck, job };
+      if (!staff) {
+        canUpdate = false;
+        canCheck = false;
+        noUpdateReason = noUpdateReason || 'Only staff can update or check the databases.';
+      }
+      return { ...entry, status, statusNote, canUpdate, canCheck, noUpdateReason, job };
     });
     const warnings = [];
     const dateOf = id => {
@@ -93,6 +101,7 @@ module.exports = function buildRouter(coreApi) {
     const disk = await fs.statfs(root).catch(() => null);
     res.json({
       folder: root,
+      canChange: staff,
       diskFreeBytes: disk ? disk.bavail * disk.bsize : null,
       checkedAt: new Date().toISOString(),
       warnings,
@@ -108,21 +117,22 @@ module.exports = function buildRouter(coreApi) {
     await answerJob(res, id, 201);
   });
 
-  router.post('/genetic-databases/:id/update', ...gate, startJob('update'));
-  router.post('/genetic-databases/:id/check', ...gate, startJob('check'));
+  const staffChange = staffOnly('update, check, stop or resume the databases');
+  router.post('/genetic-databases/:id/update', ...gate, staffChange, startJob('update'));
+  router.post('/genetic-databases/:id/check', ...gate, staffChange, startJob('check'));
 
   router.get('/genetic-database-jobs', ...gate, handle('Failed to read the history', async (req, res) => {
-    res.json({ jobs: await jobList(jobs.database(), await names()) });
+    res.json({ jobs: await jobList(jobs.database(), await names(), isStaffUser(req.user)) });
   }));
 
-  router.post('/genetic-database-jobs/:id/stop', ...gate, handle('Failed to stop the job', async (req, res) => {
+  router.post('/genetic-database-jobs/:id/stop', ...gate, staffChange, handle('Failed to stop the job', async (req, res) => {
     const row = await rowFor(req.params.id);
     await jobs.stop(row);
     await answerJob(res, row.id);
   }));
 
   // A new job that carries on from what the old one left.
-  router.post('/genetic-database-jobs/:id/resume', ...gate, handle('Failed to resume the job', async (req, res) => {
+  router.post('/genetic-database-jobs/:id/resume', ...gate, staffChange, handle('Failed to resume the job', async (req, res) => {
     const row = await rowFor(req.params.id);
     const before = await jobs.describe(jobs.database(), row, () => '');
     if (!before.canResume) throw httpError(409, 'Only a job that stopped or failed can be resumed.');

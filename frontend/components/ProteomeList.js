@@ -26,7 +26,7 @@ function opensCard(event) {
 // `statusFor(upid)` is what the library has of it, `sizeFor(row)` the size shown
 // and sorted by ({ bytes, estimate }), `buttonFor(upid)` the download button's
 // state; a button that would only repeat the status is left out.
-function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor, openUpid, onOpen, onDownload, forAnyProject }) {
+function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor, openUpid, onOpen, onDownload, forStaff }) {
   const table = useSortedRows(rows, {
     organism: p => `${nameOf(p)} ${p.strain || ''}`,
     upid: p => p.upid,
@@ -77,7 +77,7 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
                     {runsOf && runsOf(p.upid).slice(0, 1).map(run => <div key={run.id} className={styles.muted} data-progress>{progressText(run)}</div>)}
                   </td>
                   <td onClick={e => e.stopPropagation()}>
-                    {choice.label !== status.text && <DownloadButton choice={choice} onClick={() => onDownload(p.upid)} forAnyProject={forAnyProject} />}
+                    {choice.label !== status.text && <DownloadButton choice={choice} onClick={() => onDownload(p.upid)} forStaff={forStaff} />}
                     {canCompute && canCompute(p.upid) && (
                       <>
                         {' '}

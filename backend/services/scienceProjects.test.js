@@ -30,14 +30,6 @@ test('nothing is changed in the Project template, even by an administrator', asy
   await assert.rejects(science.requireAccess(core, USER, 1, { write: true }), err => err.status === 403 && /older work/.test(err.message));
 });
 
-test('something new outside a project needs a project of one\'s own; staff do not', async () => {
-  const core = has => ({ projects: { hasWritableProject: async () => has } });
-  await science.requireSomeProject(core(true), USER);
-  await assert.rejects(science.requireSomeProject(core(false), USER), err => err.status === 403 && /need a project first/.test(err.message));
-  await assert.rejects(science.requireSomeProject({ projects: {} }, USER), status(503));
-  await science.requireSomeProject({}, { id: 1, roles: ['administrator'] });
-});
-
 test('work without a Science project is limited to its owner, except for staff', () => {
   const mine = science.oldWork(USER);
   assert.match(mine.where, /AND owner_id = \?$/);

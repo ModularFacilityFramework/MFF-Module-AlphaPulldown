@@ -21,7 +21,7 @@ const { createDownloads } = require('../services/libraryDownloads');
 const { cleanEnvironment } = require('../services/provenance');
 const { ADMIN_ROLES } = require('../services/adminRoles');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
-const { requireSomeProject } = require('../services/scienceProjects');
+const { isStaffUser, staffOnly } = require('../services/staffOnly');
 
 const REMOTE_TTL_MS = 12 * 60 * 60 * 1000;
 const RELEASE_TTL_MS = 60 * 60 * 1000;
@@ -216,6 +216,7 @@ module.exports = function buildRouter(coreApi) {
     const base = {
       configured: config.configured,
       problem: config.problem,
+      canDownload: isStaffUser(req.user),
       featureSetTag: config.featureSetTag,
       geneticDb: { configured: !!geneticDb.dir, problem: geneticDb.problem },
       currentRelease: await uniprotReleaseNow()
@@ -323,11 +324,10 @@ module.exports = function buildRouter(coreApi) {
     res.json({ downloads: await downloads.list() });
   }));
 
-  // POST /api/alphapulldown/library/downloads - { upid, isoforms }. Starts the
+  // POST /api/alphapulldown/library/downloads - staff: { upid, isoforms }. Starts the
   // download in the background; 409 while the same one is already running. The
   // same call restarts one that failed or was interrupted.
-  router.post('/library/downloads', auth, handle('Failed to start the download', async (req, res) => {
-    await requireSomeProject(coreApi, req.user);
+  router.post('/library/downloads', auth, staffOnly('download proteomes'), handle('Failed to start the download', async (req, res) => {
     await db(conn => requireLibrary(conn));
     const body = req.body || {};
     const upid = String(body.upid || '').toUpperCase();

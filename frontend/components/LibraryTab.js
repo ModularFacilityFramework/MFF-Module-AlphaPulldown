@@ -1,8 +1,8 @@
 // Library tab: the proteomes every MFF-core user shares - one copy per
 // UniProt release, never one per user - and the feature sets built from them.
-// Everyone can look, search UniProt, read a proteome's ID card and download
-// it (a release the library already holds is never downloaded again); staff
-// can remove one. One table lists the suggested proteomes, those held and what
+// Everyone can look, search UniProt and read a proteome's ID card; staff download
+// a proteome (a release the library already holds is never downloaded again)
+// and developers and administrators remove one. One table lists the suggested proteomes, those held and what
 // a search found; a row opens the ID card in a window. Downloads run in the
 // backend and go on when the page is left. The library folder is set in core's
 // .env, not here. Only ever touches core through the coreApi prop.
@@ -26,10 +26,7 @@ const isUpidOrNull = v => v === null || /^UP\d{9}$/.test(v);
 const isSearchOrNull = v => v === null || (!!v && typeof v.q === 'string' && Array.isArray(v.results));
 
 // canAdminister: whether the server lets this person remove a release.
-function LibraryTab({ coreApi, selection, canAdminister }) {
-  // Downloading needs a project of one's own (any one): core greys the
-  // buttons, with the reason, for someone who has none. The server checks too.
-  const ProjectTask = (selection && coreApi.ui && coreApi.ui.ProjectTask) || null;
+function LibraryTab({ coreApi, canAdminister }) {
   const { api } = coreApi;
   const [library, setLibrary] = useState(null);
   const [suggested, setSuggested] = useState(null);
@@ -101,7 +98,9 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
     return () => clearInterval(timer);
   }, [watching, loadDownloads]);
 
-  const forAnyProject = node => (ProjectTask ? <ProjectTask selection={selection} need="any">{node}</ProjectTask> : node);
+  // Only staff download; the server says who they are and checks again.
+  const canDownload = !!(library && library.canDownload);
+  const forStaff = node => (canDownload ? node : <span className={styles.muted}>Only staff can download proteomes.</span>);
 
   function find(e) {
     e.preventDefault();
@@ -194,7 +193,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
       </p>
       {error && <p className={styles.errorText}>{error}</p>}
 
-      <DownloadsPanel downloads={downloads || []} held={library.proteomes} startFor={startFor} onRestart={restart} forAnyProject={forAnyProject} />
+      <DownloadsPanel downloads={downloads || []} held={library.proteomes} startFor={startFor} onRestart={restart} canDownload={canDownload} />
 
       <h4 className={styles.sectionTitle}>Proteomes <HelpIcon page="library" anchor="table" label="Help on the table" /></h4>
       <form className={styles.controls} onSubmit={find}>
@@ -218,7 +217,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
       </p>
       {!suggested && <p className={styles.hint}>Asking UniProt for the suggested proteomes...</p>}
       {rows.length > 0 ? (
-        <ProteomeList rows={rows} runsOf={runsOf} canCompute={upid => !!runs && heldReleases(library.proteomes, upid).length > 0} statusFor={statusFor} sizeFor={sizeFor} buttonFor={buttonFor} openUpid={open} onOpen={show} onDownload={download} forAnyProject={forAnyProject} />
+        <ProteomeList rows={rows} runsOf={runsOf} canCompute={upid => !!runs && heldReleases(library.proteomes, upid).length > 0} statusFor={statusFor} sizeFor={sizeFor} buttonFor={buttonFor} openUpid={open} onOpen={show} onDownload={download} forStaff={forStaff} />
       ) : (
         query.trim() && (
           <p className={styles.empty}>{searched ? 'No proteomes found.' : 'None of the listed proteomes matches. Press Search UniProt to look further.'}</p>
@@ -238,7 +237,7 @@ function LibraryTab({ coreApi, selection, canAdminister }) {
             buttonFor={buttonFor}
             onDownload={download}
             onRemove={remove}
-            forAnyProject={forAnyProject}
+            forStaff={forStaff}
             reloadKey={reloadKey}
             runs={runs}
             onRunsChanged={loadRuns}
