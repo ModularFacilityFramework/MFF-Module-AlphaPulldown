@@ -28,7 +28,7 @@ docs/                       # symlink to mff-core's own docs/ - a shared space c
 
 ## User help
 
-The help text is in the shared documentation, `help/alphapulldown/`: one page per tab key (`library`, `target`, `baits`, ...), `tips.md`, `faq.md`, `whats-new.md`; change it through `mff-docs`. The screens point into it with core's `HelpIcon` and `HelpTip` (core 0.1.303 on) through `frontend/utils/help.js`; on an older core nothing is drawn. A new tab, field or column needs its help written and wired the same way.
+The help text is in the shared documentation, `help/alphapulldown/`: one page per tab key (`library`, `target`, `baits`, ...), `tips.md`, `faq.md`, `whats-new.md`; change it through `mff-help-documentation`. The screens point into it with core's `HelpIcon` and `HelpTip` (core 0.1.303 on) through `frontend/utils/help.js`; on an older core nothing is drawn. A new tab, field or column needs its help written and wired the same way.
 
 ## Page state
 
