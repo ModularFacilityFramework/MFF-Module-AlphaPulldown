@@ -358,19 +358,39 @@ module.exports = function buildRouter(coreApi) {
     res.json({ success: true, retried: Number(done.affectedRows) });
   }));
 
-  // POST /models/:rid/cancel - drops what is not yet sent and cancels what runs in Slurm
+  // POST /models/:rid/cancel - drops what is not yet sent, cancels every job still
+  // queued inside ABCFold FIRST (cancelling in Slurm first would free places and
+  // ABCFold would send queued jobs into them), then the ones running in Slurm.
   router.post('/models/:rid/cancel', ...guard, withConn('Failed to cancel the run', async (req, res, conn) => {
     const { run } = await runOf(conn, req);
     const dropped = await conn.query("UPDATE alphapulldown_model_jobs SET state = 'CANCELLED', ended_at = NOW() WHERE run_id = ? AND state = 'UNSENT'", [run.id]);
     await conn.query('UPDATE alphapulldown_model_runs SET cancelled_at = COALESCE(cancelled_at, NOW()) WHERE id = ?', [run.id]);
-    const open = (await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id])).filter(j => !model.isFinishedState(j.state) && j.abcfold_job_id);
-    let cancelled = 0;
+    const open = (await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? AND abcfold_job_id IS NOT NULL', [run.id])).filter(j => !model.isFinishedState(j.state));
+    const token = req.headers.authorization;
+    let cancelledInAbcfold = 0;
+    const sent = [];
+    let failed = 0;
     for (const job of open) {
-      if (!job.slurm_job_id) continue;
-      const result = await slurm.cancelJob(coreApi, req.headers.authorization, job.slurm_job_id);
-      if (result.success) cancelled += 1;
+      let answer = await abcfold.cancelQueued(coreApi, token, job.abcfold_job_id);
+      if (answer.busy) answer = await abcfold.cancelQueued(coreApi, token, job.abcfold_job_id);
+      if (answer.success) {
+        cancelledInAbcfold += 1;
+        await conn.query("UPDATE alphapulldown_model_jobs SET state = 'CANCELLED', ended_at = NOW() WHERE id = ?", [job.id]);
+      } else if (answer.sent) sent.push(job);
+      else failed += 1;
     }
-    res.json({ success: true, dropped: Number(dropped.affectedRows), cancelled, notCancellable: open.length - cancelled });
+    // what ABCFold had already sent: cancel in Slurm, with the id ABCFold gives now
+    let cancelledInSlurm = 0;
+    for (const job of sent) {
+      const status = await abcfold.getJobStatus(coreApi, token, job.abcfold_job_id);
+      if (status.success && model.isFinishedState(status.state)) continue;
+      const slurmId = (status.success && (status.slurm_job_id || status.slurmJobId)) || job.slurm_job_id;
+      if (!slurmId) { failed += 1; continue; }
+      const result = await slurm.cancelJob(coreApi, token, slurmId);
+      if (result.success) cancelledInSlurm += 1;
+      else failed += 1;
+    }
+    res.json({ success: true, dropped: Number(dropped.affectedRows), cancelledInAbcfold, cancelledInSlurm, notCancelled: failed });
   }));
 
   // DELETE /models/:rid - the record only (the ABCFold jobs stay in the ABCFold module)

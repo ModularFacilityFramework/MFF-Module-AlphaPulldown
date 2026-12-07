@@ -57,4 +57,17 @@ async function getScores(coreApi, token, jobId) {
   return { success: true, data: r.data || {} };
 }
 
-module.exports = { createJob, getJobStatus, getScores };
+// Cancels a job that is still queued inside ABCFold (POST /jobs/:id/cancel, own
+// jobs only). Answers { success } or { success: false, sent: true } when the job
+// is not waiting any more (it has been sent to Slurm or has ended), or
+// { success: false, busy: true } when ABCFold's queue was busy (try again).
+async function cancelQueued(coreApi, token, jobId) {
+  const r = await coreApi.callModule(token, 'abcfold', 'POST', `/jobs/${encodeURIComponent(jobId)}/cancel`, { timeoutMs: 25000 });
+  if (r.ok) return { success: true };
+  const text = String(r.error || '');
+  if (r.status === 409 && /busy/i.test(text)) return { success: false, busy: true, error: text, status: r.status };
+  if (r.status === 409) return { success: false, sent: true, error: text, status: r.status };
+  return { success: false, error: text || `ABCFold answered ${r.status}`, status: r.status };
+}
+
+module.exports = { createJob, getJobStatus, getScores, cancelQueued };
