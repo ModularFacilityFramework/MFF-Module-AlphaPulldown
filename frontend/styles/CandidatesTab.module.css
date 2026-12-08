@@ -136,3 +136,32 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+.chromosomeBox {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+
+.chromosomeOn {
+  border-color: var(--brand);
+}
+
+.chromosomePopup {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 20;
+  min-width: 320px;
+  max-width: min(520px, 92vw);
+  max-height: 60vh;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background-color: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+}
