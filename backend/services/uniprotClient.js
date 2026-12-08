@@ -106,23 +106,89 @@ function proteomeWordsQuery(q) {
   return words.length > 1 ? words.join(' AND ') : (words[0] || q);
 }
 
-async function proteomePage(query, size) {
+async function proteomeBatch(query, size, cursor) {
   const params = new URLSearchParams({ query, format: 'json', size: String(size) });
+  if (cursor) params.set('cursor', cursor);
   const res = await request(`${BASE}/proteomes/search?${params}`);
   const body = await res.json();
-  return (body.results || []).map(describeProteomeRecord);
+  const total = Number(res.headers.get('x-total-results'));
+  const link = /<[^>]*[?&]cursor=([^&>]+)[^>]*>;\s*rel="next"/.exec(res.headers.get('link') || '');
+  return {
+    records: (body.results || []).map(describeProteomeRecord),
+    total: Number.isFinite(total) ? total : (body.results || []).length,
+    next: link ? decodeURIComponent(link[1]) : ''
+  };
 }
 
-// The reference proteomes come first (there are few, and they are the ones
-// worth taking), then the others, the excluded ones last. A search for an id
-// or taxon is one question; one for words is asked for the references alone
-// and for the rest, so a reference is never lost among thousands of strains.
+async function proteomePage(query, size) {
+  return (await proteomeBatch(query, size, '')).records;
+}
+
+const REFERENCE_CAP = 2000;
+const PROTEOME_KINDS = ['REFERENCE', 'NON_REFERENCE', 'EXCLUDED'];
+const kindQuery = (base, kind) => `${base} AND proteome_type:${kind}`;
+
+// Every match of a name, in pages: the reference proteomes first (all of them
+// in the first answer, there are few), then the other proteomes, the excluded
+// ones last, `size` at a time. `more` is what the last answer's `next` said
+// ('' for the first page). A search for an id or taxon is one question.
+// Answers { results, total, referenceTotal, next }; `next` is '' at the end.
+async function searchProteomesPaged({ query, size = 200, more = '' }) {
+  const q = proteomeSearchQuery(query);
+  if (/^(upid|taxonomy_id):/.test(q)) {
+    const one = await proteomeBatch(q, size, '');
+    return { results: one.records, total: one.total, referenceTotal: one.records.filter(r => r.isReference).length, next: '' };
+  }
+  const base = `(${proteomeWordsQuery(q)})`;
+  if (!more) {
+    const [references, nonReference, excluded] = await Promise.all([
+      (async () => {
+        const out = [];
+        let cursor = '';
+        do {
+          const batch = await proteomeBatch(kindQuery(base, 'REFERENCE'), 500, cursor);
+          out.push(...batch.records);
+          cursor = batch.next;
+        } while (cursor && out.length < REFERENCE_CAP);
+        return out;
+      })(),
+      proteomeBatch(kindQuery(base, 'NON_REFERENCE'), 1, ''),
+      proteomeBatch(kindQuery(base, 'EXCLUDED'), 1, '')
+    ]);
+    const counts = [references.length, nonReference.total, excluded.total];
+    const total = counts[0] + counts[1] + counts[2];
+    return { results: references, total, referenceTotal: counts[0], next: total > counts[0] ? encodeToken({ kind: 1, cursor: '', counts }) : '' };
+  }
+  const token = decodeToken(more);
+  const batch = await proteomeBatch(kindQuery(base, PROTEOME_KINDS[token.kind]), size, token.cursor);
+  let next = null;
+  if (batch.next) next = { ...token, cursor: batch.next };
+  else if (token.kind === 1 && token.counts[2] > 0) next = { ...token, kind: 2, cursor: '' };
+  const total = token.counts[0] + token.counts[1] + token.counts[2];
+  return { results: batch.records, total, referenceTotal: token.counts[0], next: next ? encodeToken(next) : '' };
+}
+
+function encodeToken(token) {
+  return Buffer.from(JSON.stringify(token)).toString('base64url');
+}
+
+function decodeToken(text) {
+  try {
+    const t = JSON.parse(Buffer.from(String(text), 'base64url').toString('utf8'));
+    if (t && Number.isInteger(t.kind) && t.kind >= 1 && t.kind <= 2 && typeof t.cursor === 'string'
+      && Array.isArray(t.counts) && t.counts.length === 3 && t.counts.every(Number.isFinite)) return t;
+  } catch (err) { /* falls through */ }
+  throw new Error('The rest of the list could not be found; search again');
+}
+
+// The first proteomes of a name: the reference ones first, then the others,
+// the excluded ones last, at most `size` * 2 (the Bait tab's short list).
 async function searchProteomes({ query, size = 25 }) {
   const q = proteomeSearchQuery(query);
   if (/^(upid|taxonomy_id):/.test(q)) return proteomePage(q, size);
   const base = `(${proteomeWordsQuery(q)})`;
   const [references, others] = await Promise.all([
-    proteomePage(`${base} AND proteome_type:REFERENCE`, size),
+    proteomePage(kindQuery(base, 'REFERENCE'), size),
     proteomePage(`${base} AND NOT proteome_type:REFERENCE`, size)
   ]);
   const rest = others.filter(p => !references.some(r => r.upid === p.upid));
@@ -407,6 +473,7 @@ module.exports = {
   searchProteins,
   searchProteinsBoth,
   searchProteomes,
+  searchProteomesPaged,
   fetchFasta,
   fetchEntry,
   peekRelease,

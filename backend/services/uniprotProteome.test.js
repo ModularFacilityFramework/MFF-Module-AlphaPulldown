@@ -84,3 +84,43 @@ test('a search for organism words asks for the reference proteomes first and nee
     global.fetch = realFetch;
   }
 });
+
+test('a paged search lists every reference proteome first, then the others in pages, and counts them all', async () => {
+  const realFetch = global.fetch;
+  const rec = (id, type) => ({ id, taxonomy: { scientificName: 'Pseudomonas' }, proteomeType: type });
+  const answer = (results, total, next) => ({
+    ok: true,
+    status: 200,
+    headers: new Map([['x-total-results', String(total)], ...(next ? [['link', `<https://rest.uniprot.org/proteomes/search?query=x&cursor=${next}&size=2>; rel="next"`]] : [])]),
+    json: async () => ({ results })
+  });
+  global.fetch = async url => {
+    const params = new URL(url).searchParams;
+    const query = params.get('query');
+    const cursor = params.get('cursor');
+    if (query.endsWith('proteome_type:REFERENCE')) {
+      return cursor ? answer([rec('UP000000003', 'Reference proteome')], 3, '') : answer([rec('UP000000001', 'Reference proteome'), rec('UP000000002', 'Reference proteome')], 3, 'r2');
+    }
+    if (query.endsWith('proteome_type:NON_REFERENCE')) {
+      return Number(params.get('size')) === 1 ? answer([rec('UP000000010', 'Non Reference proteome')], 3, 'n1')
+        : cursor ? answer([rec('UP000000012', 'Non Reference proteome')], 3, '') : answer([rec('UP000000010', 'Non Reference proteome'), rec('UP000000011', 'Non Reference proteome')], 3, 'n2');
+    }
+    return Number(params.get('size')) === 1 ? answer([rec('UP000000020', 'Excluded')], 1, '') : answer([rec('UP000000020', 'Excluded')], 1, '');
+  };
+  try {
+    const first = await u.searchProteomesPaged({ query: 'pseudomonas', size: 2 });
+    assert.deepStrictEqual(first.results.map(p => p.upid), ['UP000000001', 'UP000000002', 'UP000000003']);
+    assert.strictEqual(first.total, 7);
+    assert.strictEqual(first.referenceTotal, 3);
+    const second = await u.searchProteomesPaged({ query: 'pseudomonas', size: 2, more: first.next });
+    assert.deepStrictEqual(second.results.map(p => p.upid), ['UP000000010', 'UP000000011']);
+    const third = await u.searchProteomesPaged({ query: 'pseudomonas', size: 2, more: second.next });
+    assert.deepStrictEqual(third.results.map(p => p.upid), ['UP000000012']);
+    const last = await u.searchProteomesPaged({ query: 'pseudomonas', size: 2, more: third.next });
+    assert.deepStrictEqual(last.results.map(p => p.upid), ['UP000000020']);
+    assert.strictEqual(last.next, '');
+    await assert.rejects(() => u.searchProteomesPaged({ query: 'pseudomonas', more: 'not a place' }), /search again/);
+  } finally {
+    global.fetch = realFetch;
+  }
+});

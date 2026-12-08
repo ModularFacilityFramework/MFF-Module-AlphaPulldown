@@ -269,21 +269,24 @@ module.exports = function buildRouter(coreApi) {
     res.json({ results: await suggestions(LISTED, await heldNow()) });
   }));
 
-  // GET /api/alphapulldown/library/search?q= - UniProt proteomes by organism
-  // name, taxon id or proteome id
+  // GET /api/alphapulldown/library/search?q=&more= - UniProt proteomes by organism
+  // name, taxon id or proteome id: the reference ones first, the rest in pages
+  // (`more` is the `next` of the last answer)
   router.get('/library/search', auth, page(['library', 'target', 'baits', 'alphapulldown']), handle('Proteome search failed', async (req, res) => {
     const q = String(req.query.q || '').trim();
     if (!q) throw httpError(400, 'q is required');
     if (q.length > 200) throw httpError(400, 'Search text is too long');
+    const more = String(req.query.more || '');
+    if (more.length > 500) throw httpError(400, 'Not a place in the list');
     const held = await heldNow();
     let found;
     try {
-      found = await remembered(`search:${q.toLowerCase()}`, () => uniprot.searchProteomes({ query: q }));
+      found = await remembered(`search:${q.toLowerCase()}:${more}`, () => uniprot.searchProteomesPaged({ query: q, more }));
     } catch (err) {
       throw httpError(502, `UniProt did not answer the search: ${err.message}`);
     }
-    for (const card of found) remote.set(`card:${card.upid}`, { at: Date.now(), value: card });
-    res.json({ results: found.map(card => summaryOf(card, held)) });
+    if (!more) for (const card of found.results) remote.set(`card:${card.upid}`, { at: Date.now(), value: card });
+    res.json({ results: found.results.map(card => summaryOf(card, held)), total: found.total, referenceTotal: found.referenceTotal, next: found.next });
   }));
 
   // GET /api/alphapulldown/library/card/:upid - everything UniProt says about

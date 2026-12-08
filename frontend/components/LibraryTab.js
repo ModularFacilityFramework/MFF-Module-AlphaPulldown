@@ -19,12 +19,13 @@ import DownloadsPanel from './DownloadsPanel';
 import styles from '../styles/SequencesTab.module.css';
 import { HelpIcon, HelpTip } from '../utils/help';
 import { useWriteAccess } from '../utils/access';
+import { count } from '../utils/libraryFormat';
 import { isGoing } from '../utils/featureRuns';
 
 const POLL_MS = 2000;
 const RUNS_POLL_MS = 15000;
 const isUpidOrNull = v => v === null || /^UP\d{9}$/.test(v);
-const isSearchOrNull = v => v === null || (!!v && typeof v.q === 'string' && Array.isArray(v.results));
+const isTextOrNull = v => v === null || typeof v === 'string';
 
 // canAdminister: whether the server lets this person remove a release.
 function LibraryTab({ coreApi, canAdminister, canEdit }) {
@@ -38,10 +39,14 @@ function LibraryTab({ coreApi, canAdminister, canEdit }) {
   const [reloadKey, setReloadKey] = useState(0);
   // Search text, results, the opened card and the isoform choice are remembered per user.
   const [query, setQuery] = usePageState('library:query', '');
-  const [found, setFound] = usePageState('library:search-results', null, isSearchOrNull);
+  // The results themselves are too many to keep; the words searched for are kept,
+  // and asked again (the server remembers the answer) when the page comes back.
+  const [searchedFor, setSearchedFor] = usePageState('library:search-text', null, isTextOrNull);
+  const [found, setFound] = useState(null);
   const [open, setOpen] = usePageState('library:open-upid', null, isUpidOrNull);
   const [isoforms, setIsoforms] = usePageState('library:isoforms', false);
   const [finding, setFinding] = useState(false);
+  const foundOnce = useRef(false);
   // The feature runs; null for someone who may not precompute features.
   const [runs, setRuns] = useState(null);
 
@@ -104,14 +109,30 @@ function LibraryTab({ coreApi, canAdminister, canEdit }) {
   const canDownload = !!(library && library.canDownload) && canEdit !== false;
   const forStaff = node => (canDownload ? node : <span className={styles.muted}>Only staff can download proteomes.</span>);
 
+  const runSearch = useCallback(q => {
+    setFinding(true);
+    setError('');
+    return api.get('/alphapulldown/library/search', { params: { q } })
+      .then(res => { setSearchedFor(q); setFound({ q, results: res.data.results, total: res.data.total, referenceTotal: res.data.referenceTotal, next: res.data.next || '' }); })
+      .catch(err => setError(err.response?.data?.error || err.message))
+      .finally(() => setFinding(false));
+  }, [api, setSearchedFor]);
+
+  useEffect(() => { if (searchedFor && !foundOnce.current) { foundOnce.current = true; runSearch(searchedFor); } }, [searchedFor, runSearch]);
+
   function find(e) {
     e.preventDefault();
     const q = query.trim();
-    if (!q) return;
+    if (q) runSearch(q);
+  }
+
+  // The next page of what the last search found.
+  function findMore() {
+    if (!found || !found.next) return;
     setFinding(true);
     setError('');
-    api.get('/alphapulldown/library/search', { params: { q } })
-      .then(res => setFound({ q, results: res.data.results }))
+    api.get('/alphapulldown/library/search', { params: { q: found.q, more: found.next } })
+      .then(res => setFound({ ...found, results: [...found.results, ...res.data.results], next: res.data.next || '' }))
       .catch(err => setError(err.response?.data?.error || err.message))
       .finally(() => setFinding(false));
   }
@@ -209,7 +230,7 @@ function LibraryTab({ coreApi, canAdminister, canEdit }) {
         />
         <button type="submit" className={styles.btnBlue} disabled={finding || !query.trim()}>{finding ? 'Searching...' : 'Search UniProt'}</button>
         <HelpTip tab="library" tipKey="search" anchor="find" />
-        {(query || found) && <button type="button" className={styles.btnGray} onClick={() => { setQuery(''); setFound(null); }}>Show all</button>}
+        {(query || found) && <button type="button" className={styles.btnGray} onClick={() => { setQuery(''); setFound(null); setSearchedFor(null); }}>Show all</button>}
       </form>
 
       <ProteinSetHelp />
@@ -224,6 +245,13 @@ function LibraryTab({ coreApi, canAdminister, canEdit }) {
         query.trim() && (
           <p className={styles.empty}>{searched ? 'No proteomes found.' : 'None of the listed proteomes matches. Press Search UniProt to look further.'}</p>
         )
+      )}
+
+      {found && found.total > 0 && (
+        <p className={styles.hint} data-search-count>
+          {`${count(found.total)} proteomes match "${found.q}" (${count(found.referenceTotal || 0)} reference); ${count(found.results.length)} loaded, ${count(rows.length)} shown. Type in the box to narrow the list.`}
+          {found.next && <>{' '}<button type="button" className={styles.btnGray} onClick={findMore} disabled={finding}>{finding ? 'Loading...' : `Show ${count(Math.min(200, found.total - found.results.length))} more`}</button></>}
+        </p>
       )}
 
       {open && (

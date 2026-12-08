@@ -15,6 +15,9 @@ const EMBL_NOTE = 'EMBL has precomputed features for it. They are AlphaFold 2 fe
 const TONES = { ok: 'chipGreen', warn: 'chipAmber', busy: 'chipBlue' };
 
 const nameOf = p => p.suggestedName || p.organism || p.upid;
+// Reference proteomes first, then the others, the excluded last; by name within each.
+const kindOf = p => (p.isReference ? 0 : (p.excluded || /exclu/i.test(p.proteomeType || '') ? 2 : 1));
+const KIND_TEXT = ['Reference', 'Other', 'Excluded'];
 
 // A click on the row opens the card, unless it was on something that does its
 // own thing or ended a text selection.
@@ -28,12 +31,13 @@ function opensCard(event) {
 // state; a button that would only repeat the status is left out.
 function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor, openUpid, onOpen, onDownload, forStaff }) {
   const table = useSortedRows(rows, {
+    kind: p => `${kindOf(p)} ${nameOf(p)} ${p.strain || ''} ${p.upid}`.toLowerCase(),
     organism: p => `${nameOf(p)} ${p.strain || ''}`,
     upid: p => p.upid,
     reviewed: { value: reviewedOrder, type: 'number' },
     size: { value: p => sizeFor(p).bytes, type: 'number' },
     status: p => statusFor(p.upid).text
-  }, { rememberAs: 'alphapulldown.library.list', defaultSort: { column: 'organism', direction: 'asc' } });
+  }, { rememberAs: 'alphapulldown.library.list2', defaultSort: { column: 'kind', direction: 'asc' } });
   const open = upid => event => { if (opensCard(event)) onOpen(upid); };
   return (
     <div className={styles.tableWrapper}>
@@ -41,6 +45,7 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
         <thead>
           <tr>
             <SortHeader table={table} column="organism">Organism</SortHeader>
+            <SortHeader table={table} column="kind">Type</SortHeader>
             <SortHeader table={table} column="upid">Proteome</SortHeader>
             <SortHeader table={table} column="reviewed" label="Reviewed, unreviewed"><HelpTip tab="library" tipKey="reviewed_unreviewed">Reviewed, unreviewed</HelpTip></SortHeader>
             <SortHeader table={table} column="size" label="Size" className={styles.numeric}><HelpTip tab="library" tipKey="size" anchor="table">Size</HelpTip></SortHeader>
@@ -63,6 +68,7 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
                     {p.emblFeatures && <>{' '}<span className={own.emblMark} title={EMBL_NOTE}>EMBL</span></>}
                     {!p.suggestedName && p.strain ? <div className={styles.muted}>{`strain ${p.strain}`}</div> : null}
                   </td>
+                  <td>{KIND_TEXT[kindOf(p)]}</td>
                   <td className={styles.mono}>{p.upid}</td>
                   <td>
                     {splitText(p.reviewedCount, p.unreviewedCount) || (p.error ? '' : 'not recorded')}
@@ -90,7 +96,7 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
                 </tr>
                 {noted && (
                   <tr className={rowClass} onClick={open(p.upid)}>
-                    <td colSpan={6}>
+                    <td colSpan={7}>
                       {p.error && <div className={styles.errorText}>{`UniProt did not answer for this one: ${p.error}`}</div>}
                       <ul className={own.warnList}>
                         {(p.warnings || []).map(w => <li key={w.code} className={own.warnItem}>{w.text}</li>)}
