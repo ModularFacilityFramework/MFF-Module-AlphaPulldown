@@ -10,6 +10,7 @@ import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 import { HelpTip } from '../utils/help';
 import { isGoing, progressText } from '../utils/featureRuns';
+import { legendFor, tagsOf } from '../utils/proteomeWarningTags';
 
 const EMBL_NOTE = 'EMBL has precomputed features for it. They are AlphaFold 2 features: they do not replace the AlphaFold 3 ones this module will use.';
 const TONES = { ok: 'chipGreen', warn: 'chipAmber', busy: 'chipBlue' };
@@ -36,8 +37,15 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
     status: p => statusFor(p.upid).text
   }, { rememberAs: 'alphapulldown.library.list2', defaultSort: { column: 'kind', direction: 'asc' } });
   const open = upid => event => { if (opensCard(event)) onOpen(upid); };
+  const legend = legendFor(rows);
   return (
     <div className={styles.tableWrapper}>
+      {legend.length > 0 && (
+        <p className={styles.hint} data-warning-legend>
+          {'Marks under a name (point at one for what it says of that proteome): '}
+          {legend.map((item, i) => <React.Fragment key={item.code}>{i > 0 ? ' ' : ''}<strong>{item.label}</strong>{` - ${item.note}`}</React.Fragment>)}
+        </p>
+      )}
       <table className={styles.table}>
         <thead>
           <tr>
@@ -55,7 +63,8 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
             const status = statusFor(p.upid);
             const size = sizeFor(p);
             const choice = buttonFor(p.upid);
-            const noted = p.error || (p.warnings && p.warnings.length > 0);
+            const noted = !!p.error;
+            const tags = tagsOf(p);
             const rowClass = `${own.proteomeRow}${openUpid === p.upid ? ` ${own.openRow}` : ''}`;
             return (
               <React.Fragment key={p.upid}>
@@ -64,6 +73,11 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
                     <button type="button" className={own.nameButton} onClick={() => onOpen(p.upid)} aria-haspopup="dialog">{nameOf(p)}</button>
                     {p.emblFeatures && <>{' '}<span className={own.emblMark} title={EMBL_NOTE}>EMBL</span></>}
                     {!p.suggestedName && p.strain ? <div className={styles.muted}>{`strain ${p.strain}`}</div> : null}
+                    {tags.length > 0 && (
+                      <div className={own.warnTags}>
+                        {tags.map(t => <span key={t.code} className={own.warnTag} title={t.text}>{t.label}</span>)}
+                      </div>
+                    )}
                   </td>
                   <td>{KIND_TEXT[kindOf(p)]}</td>
                   <td className={styles.mono}>{p.upid}</td>
@@ -95,9 +109,6 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
                   <tr className={rowClass} onClick={open(p.upid)}>
                     <td colSpan={7}>
                       {p.error && <div className={styles.errorText}>{`UniProt did not answer for this one: ${p.error}`}</div>}
-                      <ul className={own.warnList}>
-                        {(p.warnings || []).map(w => <li key={w.code} className={own.warnItem}>{w.text}</li>)}
-                      </ul>
                     </td>
                   </tr>
                 )}

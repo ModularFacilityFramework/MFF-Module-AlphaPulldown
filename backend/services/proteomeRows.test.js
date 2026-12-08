@@ -69,3 +69,15 @@ test('what a search found is narrowed by the words typed after it, and kept whol
   assert.deepStrictEqual(results.map(kindOf), [0, 1, 2]);
   assert.ok(kindOrder(results[0], 'b') < kindOrder(results[1], 'a'));
 });
+
+test('the warnings of the rows become marks, explained once', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../../frontend/utils/proteomeWarningTags.js'), 'utf8');
+  const { tagsOf, legendFor } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+  const rows = [
+    { upid: 'UP1', warnings: [{ code: 'no_reviewed', text: 'No reviewed (Swiss-Prot) entries: ...' }, { code: 'non_reference', text: 'x' }] },
+    { upid: 'UP2', warnings: [{ code: 'no_reviewed', text: 'again' }, { code: 'very_large', text: 'big' }] },
+    { upid: 'UP3' }
+  ];
+  assert.deepStrictEqual(tagsOf(rows[0]).map(t => t.label), ['No reviewed']);
+  assert.deepStrictEqual(legendFor(rows).map(l => l.code), ['no_reviewed', 'very_large']);
+});

@@ -40,6 +40,23 @@
   margin-bottom: 3px;
 }
 
+.warnTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.warnTag {
+  border: 1px solid var(--status-warn);
+  border-radius: 3px;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--ink);
+  cursor: help;
+}
+
 .warnBox {
   border: 1px solid var(--status-warn);
   border-radius: 4px;
