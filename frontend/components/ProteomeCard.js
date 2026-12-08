@@ -216,7 +216,7 @@ function ProteomeCard({ api, upid, canManage, canRun, isoforms, onIsoforms, butt
             ['Assembly', c.genomeAssembly ? c.genomeAssembly.id : 'not given'],
             ['Assembly level', c.genomeAssembly ? c.genomeAssembly.level : ''],
             ['Assembly source', c.genomeAssembly ? c.genomeAssembly.source : ''],
-            ['Assembly link', url ? <a key="u" href={url} target="_blank" rel="noopener noreferrer">{url}</a> : ''],
+            ['Assembly link', url ? <a key="u" href={url}>{url}</a> : ''],
             ['Genes', count(c.geneCount)]
           ]}
           />
