@@ -54,3 +54,18 @@ test('before UniProt has answered the held proteomes are there', async () => {
   const { proteomeRows } = await load();
   assert.deepStrictEqual(ids(proteomeRows({ listed: null, held, found: null, query: '' })), ['UP000000625', 'UP000001584', 'UP000002311']);
 });
+
+test('what a search found is narrowed by the words typed after it, and kept whole while the box still holds the search', async () => {
+  const { narrowedHits, kindOf, kindOrder } = await load();
+  const results = [
+    { upid: 'UP000002438', organism: 'Pseudomonas aeruginosa (strain PAO1)', isReference: true },
+    { upid: 'UP000024265', organism: 'Pseudomonas aeruginosa PAO1-GFP', proteomeType: 'Non Reference proteome' },
+    { upid: 'UP000000001', organism: 'Pseudomonas putida', proteomeType: 'Excluded' }
+  ];
+  const found = { q: 'pseudomonas', results };
+  assert.strictEqual(narrowedHits(found, 'pseudomonas').length, 3);
+  assert.deepStrictEqual(narrowedHits(found, 'pseudomonas pao1').map(r => r.upid), ['UP000002438', 'UP000024265']);
+  assert.strictEqual(narrowedHits(null, 'x').length, 0);
+  assert.deepStrictEqual(results.map(kindOf), [0, 1, 2]);
+  assert.ok(kindOrder(results[0], 'b') < kindOrder(results[1], 'a'));
+});

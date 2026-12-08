@@ -201,27 +201,6 @@ module.exports = function buildRouter(coreApi) {
     }
   }));
 
-  // GET /api/alphapulldown/target/genomes?q= - UniProt proteomes matching an
-  // organism name, taxon id or proteome id, and which of them the shared
-  // library already holds.
-  router.get('/target/genomes', auth, page(['target', 'baits', 'alphapulldown', 'modelling', 'summary']), handle('Failed to search proteomes', async (req, res) => {
-    const text = String(req.query.q || '').trim().slice(0, 200);
-    if (!text) throw httpError(400, 'Type an organism name, a taxon id or a proteome id (UP...).');
-    const query = /^\d+$/.test(text) ? `taxonomy_id:${text}` : text;
-    let found;
-    try {
-      found = await uniprot.searchProteomes({ query, size: 15 });
-    } catch (err) {
-      throw httpError(502, `UniProt could not be reached: ${err.message}`);
-    }
-    const held = found.length > 0
-      ? await db(conn => conn.query(`SELECT upid, release_name, subset FROM alphapulldown_library_proteomes WHERE upid IN (${found.map(() => '?').join(', ')})`, found.map(p => p.upid)))
-      : [];
-    res.json({
-      results: found.map(p => ({ ...p, inLibrary: held.filter(h => h.upid === p.upid).map(h => ({ release: h.release_name, subset: h.subset })) }))
-    });
-  }));
-
   // GET /api/alphapulldown/target/chain-genome?accession= - the proteome a
   // UniProt entry belongs to, to take as the bait's genome (null, with the
   // reason, when the entry lists none).

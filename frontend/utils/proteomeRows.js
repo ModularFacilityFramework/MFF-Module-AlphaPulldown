@@ -8,6 +8,27 @@ function matches(row, words) {
   return words.every(word => text.includes(word));
 }
 
+const wordsOf = query => String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+
+// What a search found, narrowed by what is typed in the box now: all of it
+// while the box still holds the words searched for, else the proteomes that
+// have every typed word in their name, strain, id or taxon.
+export function narrowedHits(found, query) {
+  const hits = (found && found.results) || [];
+  const words = wordsOf(query);
+  if (words.length === 0 || (found && found.q === String(query).trim())) return hits;
+  return hits.filter(row => matches(row, words));
+}
+
+// Reference proteomes first, then the others, the excluded last.
+export function kindOf(row) {
+  if (row.isReference) return 0;
+  return row.excluded || /exclu/i.test(row.proteomeType || '') ? 2 : 1;
+}
+export const KIND_TEXT = ['Reference', 'Other', 'Excluded'];
+// The value the Type column sorts by: the kind, then the name.
+export const kindOrder = (row, name) => `${kindOf(row)} ${name} ${row.strain || ''} ${row.upid}`.toLowerCase();
+
 // listed: the rows of the proteomes always listed (null until UniProt has
 // answered). held: the library listing, newest release of a proteome first.
 // found: { q, results } of the last UniProt search, or null. query: what is in
@@ -26,7 +47,7 @@ export function proteomeRows({ listed, held, found, query }) {
   hits.forEach(add);
   (held || []).forEach(h => { if (h.summary) add(h.summary); });
   const all = [...rows.values()];
-  const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+  const words = wordsOf(query);
   if (words.length === 0) return all;
   const searched = found && found.q === String(query).trim() ? new Set(hits.map(h => h.upid)) : new Set();
   return all.filter(row => searched.has(row.upid) || matches(row, words));

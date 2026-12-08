@@ -5,7 +5,7 @@ import React from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
 import { formatBytes, percentText, splitText } from '../utils/libraryFormat';
 import DownloadButton from './DownloadButton';
-import { reviewedOrder } from '../utils/proteomeRows';
+import { reviewedOrder, kindOf, kindOrder, KIND_TEXT } from '../utils/proteomeRows';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 import { HelpTip } from '../utils/help';
@@ -15,9 +15,6 @@ const EMBL_NOTE = 'EMBL has precomputed features for it. They are AlphaFold 2 fe
 const TONES = { ok: 'chipGreen', warn: 'chipAmber', busy: 'chipBlue' };
 
 const nameOf = p => p.suggestedName || p.organism || p.upid;
-// Reference proteomes first, then the others, the excluded last; by name within each.
-const kindOf = p => (p.isReference ? 0 : (p.excluded || /exclu/i.test(p.proteomeType || '') ? 2 : 1));
-const KIND_TEXT = ['Reference', 'Other', 'Excluded'];
 
 // A click on the row opens the card, unless it was on something that does its
 // own thing or ended a text selection.
@@ -31,7 +28,7 @@ function opensCard(event) {
 // state; a button that would only repeat the status is left out.
 function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor, openUpid, onOpen, onDownload, forStaff }) {
   const table = useSortedRows(rows, {
-    kind: p => `${kindOf(p)} ${nameOf(p)} ${p.strain || ''} ${p.upid}`.toLowerCase(),
+    kind: p => kindOrder(p, nameOf(p)),
     organism: p => `${nameOf(p)} ${p.strain || ''}`,
     upid: p => p.upid,
     reviewed: { value: reviewedOrder, type: 'number' },
