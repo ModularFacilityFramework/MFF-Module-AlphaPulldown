@@ -8,6 +8,7 @@ const buildSpeed = require('./speedRoutes');
 // Core's pieces, faked: the caller's role comes from a header.
 const coreApi = {
   authenticateToken: (req, res, next) => { req.user = { id: 1, role: req.headers['x-role'] }; next(); },
+  requirePage: () => (req, res, next) => next(),
   checkRole: roles => (req, res, next) => (roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'forbidden' })),
   pool: { getConnection: async () => ({ query: async () => [], beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {} }) }
 };

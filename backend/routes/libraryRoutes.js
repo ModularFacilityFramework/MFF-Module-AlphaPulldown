@@ -107,6 +107,8 @@ function describeHeld(rows, { featureSets, usedBy, disk }) {
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const auth = coreApi.authenticateToken;
+  // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
+  const page = keys => coreApi.requirePage(keys);
   const staff = coreApi.checkRole(ADMIN_ROLES);
   const { db, handle, withConn } = makeHelpers(coreApi);
   const downloads = createDownloads({ pool: coreApi.pool, library, libraryDir: () => siteConfig.libraryDir() });
@@ -210,7 +212,7 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/library - the library as the Library tab shows it
-  router.get('/library', auth, handle('Failed to read the library', async (req, res) => {
+  router.get('/library', auth, page(['library', 'target', 'baits', 'alphapulldown']), handle('Failed to read the library', async (req, res) => {
     const config = await db(conn => library.loadConfig(conn));
     const geneticDb = siteConfig.read().geneticDb;
     const base = {
@@ -226,7 +228,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // PUT /api/alphapulldown/library/config - staff: { featureSetTag }
-  router.put('/library/config', auth, staff, withConn('Failed to save the library settings', async (req, res, conn) => {
+  router.put('/library/config', auth, page('setup'), staff, withConn('Failed to save the library settings', async (req, res, conn) => {
     const featureSetTag = String((req.body || {}).featureSetTag || library.DEFAULT_TAG).trim();
     if (!paths.TAG.test(featureSetTag)) throw httpError(400, 'The feature set tag must be 1 to 32 letters, digits, dots, dashes or underscores.');
     await library.saveConfig(conn, { featureSetTag }, req.user.id);
@@ -235,11 +237,11 @@ module.exports = function buildRouter(coreApi) {
 
   // What the jobs of the precompute service ask for (developers and
   // administrators): they run as the facility's account, not as a person.
-  router.get('/library/service-settings', auth, staff, withConn('Failed to read the service settings', async (req, res, conn) => {
+  router.get('/library/service-settings', auth, page('setup'), staff, withConn('Failed to read the service settings', async (req, res, conn) => {
     res.json(await serviceSettings.read(conn));
   }));
 
-  router.put('/library/service-settings', auth, staff, withConn('Failed to save the service settings', async (req, res, conn) => {
+  router.put('/library/service-settings', auth, page('setup'), staff, withConn('Failed to save the service settings', async (req, res, conn) => {
     const { values, error } = await serviceSettings.save(conn, req.body, req.user.id);
     if (error) throw httpError(400, error);
     res.json(values);
@@ -263,13 +265,13 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/library/suggested - the proteomes always listed, with live sizes
-  router.get('/library/suggested', auth, handle('Failed to read the suggestions', async (req, res) => {
+  router.get('/library/suggested', auth, page(['library', 'target', 'baits', 'alphapulldown']), handle('Failed to read the suggestions', async (req, res) => {
     res.json({ results: await suggestions(LISTED, await heldNow()) });
   }));
 
   // GET /api/alphapulldown/library/search?q= - UniProt proteomes by organism
   // name, taxon id or proteome id
-  router.get('/library/search', auth, handle('Proteome search failed', async (req, res) => {
+  router.get('/library/search', auth, page(['library', 'target', 'baits', 'alphapulldown']), handle('Proteome search failed', async (req, res) => {
     const q = String(req.query.q || '').trim();
     if (!q) throw httpError(400, 'q is required');
     if (q.length > 200) throw httpError(400, 'Search text is too long');
@@ -286,7 +288,7 @@ module.exports = function buildRouter(coreApi) {
 
   // GET /api/alphapulldown/library/card/:upid - everything UniProt says about
   // one proteome before it is taken, and what the library holds of it.
-  router.get('/library/card/:upid', auth, handle('Failed to read the proteome', async (req, res) => {
+  router.get('/library/card/:upid', auth, page(['library', 'target', 'baits', 'alphapulldown']), handle('Failed to read the proteome', async (req, res) => {
     const upid = String(req.params.upid || '').toUpperCase();
     if (!uniprot.UPID.test(upid)) throw httpError(400, 'Not a proteome id (expected UP followed by 9 digits)');
     const held = await db(async conn => {
@@ -320,14 +322,14 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // GET /api/alphapulldown/library/downloads - recent downloads with progress
-  router.get('/library/downloads', auth, handle('Failed to read the downloads', async (req, res) => {
+  router.get('/library/downloads', auth, page(['library', 'target', 'baits', 'alphapulldown']), handle('Failed to read the downloads', async (req, res) => {
     res.json({ downloads: await downloads.list() });
   }));
 
   // POST /api/alphapulldown/library/downloads - staff: { upid, isoforms }. Starts the
   // download in the background; 409 while the same one is already running. The
   // same call restarts one that failed or was interrupted.
-  router.post('/library/downloads', auth, staffOnly('download proteomes'), handle('Failed to start the download', async (req, res) => {
+  router.post('/library/downloads', auth, page(['library', 'target', 'baits']), staffOnly('download proteomes'), handle('Failed to start the download', async (req, res) => {
     await db(conn => requireLibrary(conn));
     const body = req.body || {};
     const upid = String(body.upid || '').toUpperCase();
@@ -340,7 +342,7 @@ module.exports = function buildRouter(coreApi) {
   // a finished entry of the shared store is never removed. A proteome that a project still
   // points at is not removed: those projects' records (and their runs'
   // provenance) must stay true.
-  router.delete('/library/proteomes/:id', auth, staff, withConn('Failed to remove the proteome', async (req, res, conn) => {
+  router.delete('/library/proteomes/:id', auth, page('library'), staff, withConn('Failed to remove the proteome', async (req, res, conn) => {
     const config = await requireLibrary(conn);
     const row = await library.findProteome(conn, req.params.id);
     if (!row) throw httpError(404, 'Proteome not found');

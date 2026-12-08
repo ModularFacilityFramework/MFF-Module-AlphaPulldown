@@ -53,7 +53,7 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/projects/:id/stats - the numbers in the stats strip
-  router.get('/projects/:id/stats', coreApi.authenticateToken, async (req, res) => {
+  router.get('/projects/:id/stats', coreApi.authenticateToken, coreApi.requirePage('alphapulldown'), async (req, res) => {
     const conn = await coreApi.pool.getConnection();
     try {
       const project = await science.openOwnLink(coreApi, conn, req);
@@ -69,7 +69,7 @@ module.exports = function buildRouter(coreApi) {
   // runs of a Science project, whoever started them, as last seen (nothing is
   // refreshed or started here). Under the Project template: the caller's runs
   // that have no project (staff see everyone's).
-  router.get('/projects/:id/runs', coreApi.authenticateToken, async (req, res) => {
+  router.get('/projects/:id/runs', coreApi.authenticateToken, coreApi.requirePage('alphapulldown'), async (req, res) => {
     let conn;
     try {
       const access = await science.requireAccess(coreApi, req.user, req.params.id);

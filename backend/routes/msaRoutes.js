@@ -59,6 +59,8 @@ async function readTextIfExists(root, file, maxBytes = MAX_RUN_FILE_BYTES) {
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const auth = coreApi.authenticateToken;
+  // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
+  const page = keys => coreApi.requirePage(keys);
   const { withConn, requireProject, requireWorkspace } = makeHelpers(coreApi);
 
   // A run's line on its Science project's page. A failure never fails the run.
@@ -172,7 +174,7 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/projects/:id/msa/plan?redo=1 - what a run would be
-  router.get('/projects/:id/msa/plan', auth, withConn('Failed to prepare the MSA plan', async (req, res, conn) => {
+  router.get('/projects/:id/msa/plan', auth, page('alphapulldown'), withConn('Failed to prepare the MSA plan', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const info = await evaluate(req, conn, project, { redo: req.query.redo === '1' });
     const resources = plan.msaResources(info.settings, info.toDo);
@@ -210,7 +212,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // POST /api/alphapulldown/projects/:id/msa/runs - { redo? }
-  router.post('/projects/:id/msa/runs', auth, withConn('Failed to start the MSA run', async (req, res, conn) => {
+  router.post('/projects/:id/msa/runs', auth, page('alphapulldown'), withConn('Failed to start the MSA run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const redo = !!(req.body && req.body.redo);
     const info = await evaluate(req, conn, project, { redo });
@@ -368,7 +370,7 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/projects/:id/msa/runs - newest first, each brought up to date
-  router.get('/projects/:id/msa/runs', auth, withConn('Failed to list MSA runs', async (req, res, conn) => {
+  router.get('/projects/:id/msa/runs', auth, page('alphapulldown'), withConn('Failed to list MSA runs', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const workspace = await coreApi.getUserWorkspacePath(req.user);
     const rows = await conn.query(
@@ -394,7 +396,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // GET /api/alphapulldown/projects/:id/msa/runs/:runId - one run plus the proteins that failed
-  router.get('/projects/:id/msa/runs/:runId', auth, withConn('Failed to read the MSA run', async (req, res, conn) => {
+  router.get('/projects/:id/msa/runs/:runId', auth, page('alphapulldown'), withConn('Failed to read the MSA run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const workspace = await requireWorkspace(req);
     const refreshed = await refreshRun(conn, req, await requireRun(conn, req, project), project);
@@ -413,7 +415,7 @@ module.exports = function buildRouter(coreApi) {
 
   // GET /api/alphapulldown/projects/:id/msa/runs/:runId/log?file=slurm.out|slurm.err|protein&index=N
   // The last 64 KB of one log file, as { text, truncated }.
-  router.get('/projects/:id/msa/runs/:runId/log', auth, withConn('Failed to read the log', async (req, res, conn) => {
+  router.get('/projects/:id/msa/runs/:runId/log', auth, page('alphapulldown'), withConn('Failed to read the log', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const workspace = await requireWorkspace(req);
     const run = await requireRun(conn, req, project);
@@ -449,7 +451,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // POST /api/alphapulldown/projects/:id/msa/runs/:runId/cancel
-  router.post('/projects/:id/msa/runs/:runId/cancel', auth, withConn('Failed to cancel the run', async (req, res, conn) => {
+  router.post('/projects/:id/msa/runs/:runId/cancel', auth, page('alphapulldown'), withConn('Failed to cancel the run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const run = await requireRun(conn, req, project);
     if (plan.isTerminalState(run.state)) throw httpError(409, 'This run has already finished.');
@@ -461,7 +463,7 @@ module.exports = function buildRouter(coreApi) {
 
   // DELETE /api/alphapulldown/projects/:id/msa/runs/:runId - the record and
   // its folder (never the features), only once the run is over or was never submitted.
-  router.delete('/projects/:id/msa/runs/:runId', auth, withConn('Failed to delete the run', async (req, res, conn) => {
+  router.delete('/projects/:id/msa/runs/:runId', auth, page('alphapulldown'), withConn('Failed to delete the run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const run = await requireRun(conn, req, project);
     if (run.slurm_job_id && !plan.isTerminalState(run.state)) throw httpError(409, 'Cancel the run before deleting it.');

@@ -18,10 +18,12 @@ function parse(text) {
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const auth = coreApi.authenticateToken;
+  // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
+  const page = keys => coreApi.requirePage(keys);
   const { withConn, requireProject } = makeHelpers(coreApi);
 
   // GET /api/alphapulldown/projects/:id/provenance
-  router.get('/projects/:id/provenance', auth, withConn('Failed to read the project record', async (req, res, conn) => {
+  router.get('/projects/:id/provenance', auth, page('alphapulldown'), withConn('Failed to read the project record', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const features = await conn.query(
       "SELECT id, state, ended_at, provenance_json FROM alphapulldown_msa_runs WHERE project_id = ? AND owner_id = ? AND state LIKE 'COMPLETED%' AND provenance_json IS NOT NULL ORDER BY id DESC LIMIT 1",

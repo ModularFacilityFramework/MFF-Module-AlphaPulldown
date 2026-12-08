@@ -1,12 +1,13 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.87",
+  "version": "0.1.88",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
   "frontendEntry": "frontend/index.js",
   "actsAsUsers": true,
+  "accessLevels": true,
   "pages": [
     {
       "key": "library",
@@ -14,11 +15,13 @@
     },
     {
       "key": "precompute",
-      "label": "Library: precompute features"
+      "label": "Library: precompute features",
+      "admin": true
     },
     {
       "key": "databases",
-      "label": "Genetic databases"
+      "label": "Genetic databases",
+      "admin": true
     },
     {
       "key": "target",
@@ -43,7 +46,34 @@
     },
     {
       "key": "setup",
-      "label": "Setup"
+      "label": "Setup",
+      "admin": true
+    }
+  ],
+  "readRoutes": [
+    {
+      "method": "POST",
+      "path": "/target/check"
+    },
+    {
+      "method": "POST",
+      "path": "/targets/:tid/candidates/evaluate"
+    },
+    {
+      "method": "POST",
+      "path": "/targets/:tid/candidates/export"
+    },
+    {
+      "method": "POST",
+      "path": "/targets/:tid/candidates/annotation"
+    },
+    {
+      "method": "POST",
+      "path": "/targets/:tid/screens/preview"
+    },
+    {
+      "method": "POST",
+      "path": "/screens/:sid/models/preview"
     }
   ],
   "requires": [

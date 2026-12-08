@@ -86,6 +86,8 @@ function emptyCounts() {
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const auth = coreApi.authenticateToken;
+  // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
+  const page = keys => coreApi.requirePage(keys);
   const { withConn, requireProject } = makeHelpers(coreApi);
   // Runs being advanced right now by this process (two open tabs must not
   // both submit); the claim on each row guards across processes.
@@ -202,7 +204,7 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/projects/:id/cofold/plan?seeds=&gpuCount=&mmseqs2=&templates=1&reuseMsa=1&includeOversize=1&limit=&baits=a,b
-  router.get('/projects/:id/cofold/plan', auth, withConn('Failed to prepare the co-folding plan', async (req, res, conn) => {
+  router.get('/projects/:id/cofold/plan', auth, page('alphapulldown'), withConn('Failed to prepare the co-folding plan', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const options = parseQueryOptions(req.query);
     const info = await evaluate(req, conn, project, options);
@@ -240,7 +242,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // POST /api/alphapulldown/projects/:id/cofold/runs - the options of the plan
-  router.post('/projects/:id/cofold/runs', auth, withConn('Failed to start the co-folding run', async (req, res, conn) => {
+  router.post('/projects/:id/cofold/runs', auth, page('alphapulldown'), withConn('Failed to start the co-folding run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const { errors, options } = cofold.normaliseOptions(req.body);
     if (errors.length > 0) throw httpError(400, errors[0]);
@@ -508,7 +510,7 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/projects/:id/cofold/runs - newest first, each brought up to date
-  router.get('/projects/:id/cofold/runs', auth, withConn('Failed to list co-folding runs', async (req, res, conn) => {
+  router.get('/projects/:id/cofold/runs', auth, page('alphapulldown'), withConn('Failed to list co-folding runs', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const workspace = await coreApi.getUserWorkspacePath(req.user);
     const rows = await conn.query(
@@ -530,7 +532,7 @@ module.exports = function buildRouter(coreApi) {
 
   // GET /api/alphapulldown/projects/:id/cofold/runs/:runId/items?group=&offset=&limit=
   // One page of a run's pairs, optionally one progress group only.
-  router.get('/projects/:id/cofold/runs/:runId/items', auth, withConn('Failed to read the pairs', async (req, res, conn) => {
+  router.get('/projects/:id/cofold/runs/:runId/items', auth, page('alphapulldown'), withConn('Failed to read the pairs', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const run = await requireRun(conn, req, project);
     const group = req.query.group;
@@ -563,7 +565,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // GET /api/alphapulldown/projects/:id/cofold/runs/:runId - one run, brought up to date
-  router.get('/projects/:id/cofold/runs/:runId', auth, withConn('Failed to read the co-folding run', async (req, res, conn) => {
+  router.get('/projects/:id/cofold/runs/:runId', auth, page('alphapulldown'), withConn('Failed to read the co-folding run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const workspace = await coreApi.getUserWorkspacePath(req.user);
     const run = await requireRun(conn, req, project);
@@ -573,7 +575,7 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /api/alphapulldown/projects/:id/cofold/runs/:runId/cancel - queued
   // pairs are dropped; submitted ones are cancelled in Slurm.
-  router.post('/projects/:id/cofold/runs/:runId/cancel', auth, withConn('Failed to cancel the run', async (req, res, conn) => {
+  router.post('/projects/:id/cofold/runs/:runId/cancel', auth, page('alphapulldown'), withConn('Failed to cancel the run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const run = await requireRun(conn, req, project);
     const dropped = await conn.query("UPDATE alphapulldown_cofold_items SET state = 'CANCELLED', ended_at = NOW() WHERE run_id = ? AND state = 'QUEUED'", [run.id]);
@@ -597,7 +599,7 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /api/alphapulldown/projects/:id/cofold/runs/:runId/retry - pairs that
   // failed (or could not be submitted) go back in the queue.
-  router.post('/projects/:id/cofold/runs/:runId/retry', auth, withConn('Failed to retry the pairs', async (req, res, conn) => {
+  router.post('/projects/:id/cofold/runs/:runId/retry', auth, page('alphapulldown'), withConn('Failed to retry the pairs', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const run = await requireRun(conn, req, project);
     if (run.cancelled_at) throw httpError(409, 'This run was cancelled. Start a new run instead.');
@@ -619,7 +621,7 @@ module.exports = function buildRouter(coreApi) {
   // DELETE /api/alphapulldown/projects/:id/cofold/runs/:runId - the record
   // only, once nothing is queued or in flight. The jobs themselves belong to
   // the ABCFold module and stay there.
-  router.delete('/projects/:id/cofold/runs/:runId', auth, withConn('Failed to delete the run', async (req, res, conn) => {
+  router.delete('/projects/:id/cofold/runs/:runId', auth, page('alphapulldown'), withConn('Failed to delete the run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const run = await requireRun(conn, req, project);
     const states = await conn.query('SELECT DISTINCT state FROM alphapulldown_cofold_items WHERE run_id = ?', [run.id]);

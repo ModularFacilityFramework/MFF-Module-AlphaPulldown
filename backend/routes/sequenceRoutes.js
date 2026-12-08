@@ -71,6 +71,8 @@ function normalizeFilter(filter) {
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const auth = coreApi.authenticateToken;
+  // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
+  const page = keys => coreApi.requirePage(keys);
 
   // Wraps a handler that needs a database connection: releases it, and turns
   // thrown httpError()s into their status and anything else into a 500.
@@ -122,7 +124,7 @@ module.exports = function buildRouter(coreApi) {
 
   // ---- UniProt ----------------------------------------------------------
 
-  router.get('/uniprot/search', auth, plain('UniProt search failed', async (req, res) => {
+  router.get('/uniprot/search', auth, page(['alphapulldown', 'target', 'baits']), plain('UniProt search failed', async (req, res) => {
     const q = String(req.query.q || '').trim();
     const organism = String(req.query.organism || '').trim();
     if (!q) throw httpError(400, 'q is required');
@@ -133,7 +135,7 @@ module.exports = function buildRouter(coreApi) {
     res.json({ results });
   }));
 
-  router.get('/uniprot/proteomes', auth, plain('Proteome search failed', async (req, res) => {
+  router.get('/uniprot/proteomes', auth, page(['alphapulldown', 'target', 'baits']), plain('Proteome search failed', async (req, res) => {
     const q = String(req.query.q || '').trim();
     if (!q) throw httpError(400, 'q is required');
     if (q.length > 200) throw httpError(400, 'Search text is too long');
@@ -160,7 +162,7 @@ module.exports = function buildRouter(coreApi) {
     }
   }
 
-  router.get('/library/proteomes/:id/entries', auth, withConn('Failed to read proteome', async (req, res, conn) => {
+  router.get('/library/proteomes/:id/entries', auth, page(['alphapulldown', 'target', 'baits']), withConn('Failed to read proteome', async (req, res, conn) => {
     const { config, row } = await requireProteome(conn, req.params.id);
     const index = await loadProteomeIndex(config, row);
     const filtered = filterEntries(index, normalizeFilter({ q: req.query.q, minLen: req.query.minLen, maxLen: req.query.maxLen }));
@@ -171,7 +173,7 @@ module.exports = function buildRouter(coreApi) {
 
   // ---- A project's sequences --------------------------------------------
 
-  router.get('/projects/:id/sequences', auth, withConn('Failed to list sequences', async (req, res, conn) => {
+  router.get('/projects/:id/sequences', auth, page('alphapulldown'), withConn('Failed to list sequences', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const where = ['project_id = ?'];
     const params = [project.id];
@@ -256,7 +258,7 @@ module.exports = function buildRouter(coreApi) {
   //   { role, source: 'proteome', upid, reviewedOnly, accessions: [...] | filter: { q, minLen, maxLen } }
   // Entries that cannot be added (bad residues, too short, already in the
   // list) are reported back, not treated as a failure of the whole request.
-  router.post('/projects/:id/sequences', auth, withConn('Failed to add sequences', async (req, res, conn) => {
+  router.post('/projects/:id/sequences', auth, page('alphapulldown'), withConn('Failed to add sequences', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const body = req.body || {};
     if (!rolesForMode(project.mode).includes(body.role)) {
@@ -309,7 +311,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // PATCH /api/alphapulldown/projects/:id/sequences/:seqId - { copies }
-  router.patch('/projects/:id/sequences/:seqId', auth, withConn('Failed to update sequence', async (req, res, conn) => {
+  router.patch('/projects/:id/sequences/:seqId', auth, page('alphapulldown'), withConn('Failed to update sequence', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const copies = Number((req.body || {}).copies);
     if (!Number.isInteger(copies) || copies < 1 || copies > MAX_COPIES) throw httpError(400, `copies must be a whole number from 1 to ${MAX_COPIES}`);
@@ -324,7 +326,7 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /api/alphapulldown/projects/:id/sequences/remove - { ids } | { role } | { all: true }
   // POST rather than DELETE-with-a-body, which some proxies drop.
-  router.post('/projects/:id/sequences/remove', auth, withConn('Failed to remove sequences', async (req, res, conn) => {
+  router.post('/projects/:id/sequences/remove', auth, page('alphapulldown'), withConn('Failed to remove sequences', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const body = req.body || {};
     let result;
@@ -369,13 +371,13 @@ module.exports = function buildRouter(coreApi) {
     return { workspace: { active: true }, dir, files, projectUpdatedAt: project.updated_at };
   }
 
-  router.get('/projects/:id/files', auth, withConn('Failed to list project files', async (req, res, conn) => {
+  router.get('/projects/:id/files', auth, page('alphapulldown'), withConn('Failed to list project files', async (req, res, conn) => {
     res.json(await describeFiles(req, await requireProject(conn, req)));
   }));
 
   // POST /api/alphapulldown/projects/:id/files - (re)writes every file for
   // the project's current sequences.
-  router.post('/projects/:id/files', auth, withConn('Failed to write project files', async (req, res, conn) => {
+  router.post('/projects/:id/files', auth, page('alphapulldown'), withConn('Failed to write project files', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const workspace = await requireWorkspace(req);
     const rows = await conn.query(
@@ -400,7 +402,7 @@ module.exports = function buildRouter(coreApi) {
 
   // GET /api/alphapulldown/projects/:id/files/:name - only the fixed file
   // names this module writes can be fetched, never an arbitrary path.
-  router.get('/projects/:id/files/:name', auth, withConn('Failed to download file', async (req, res, conn) => {
+  router.get('/projects/:id/files/:name', auth, page('alphapulldown'), withConn('Failed to download file', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     if (!fileNamesFor(project.mode).includes(req.params.name)) throw httpError(404, 'File not found');
     const workspace = await requireWorkspace(req);

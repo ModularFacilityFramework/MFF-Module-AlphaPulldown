@@ -95,6 +95,8 @@ function recordSource(genome, wanted, chains) {
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const auth = coreApi.authenticateToken;
+  // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
+  const page = keys => coreApi.requirePage(keys);
 
   function handle(failureMessage, fn) {
     return async (req, res) => {
@@ -191,7 +193,7 @@ module.exports = function buildRouter(coreApi) {
   // ---- lookups used while filling in the tab --------------------------------
 
   // GET /api/alphapulldown/uniprot/entry/:accession
-  router.get('/uniprot/entry/:accession', auth, handle('Failed to look up the UniProt entry', async (req, res) => {
+  router.get('/uniprot/entry/:accession', auth, page(['target', 'baits', 'alphapulldown', 'modelling', 'summary']), handle('Failed to look up the UniProt entry', async (req, res) => {
     try {
       res.json(await uniprot.fetchEntry(req.params.accession));
     } catch (err) {
@@ -202,7 +204,7 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/target/genomes?q= - UniProt proteomes matching an
   // organism name, taxon id or proteome id, and which of them the shared
   // library already holds.
-  router.get('/target/genomes', auth, handle('Failed to search proteomes', async (req, res) => {
+  router.get('/target/genomes', auth, page(['target', 'baits', 'alphapulldown', 'modelling', 'summary']), handle('Failed to search proteomes', async (req, res) => {
     const text = String(req.query.q || '').trim().slice(0, 200);
     if (!text) throw httpError(400, 'Type an organism name, a taxon id or a proteome id (UP...).');
     const query = /^\d+$/.test(text) ? `taxonomy_id:${text}` : text;
@@ -223,7 +225,7 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/target/chain-genome?accession= - the proteome a
   // UniProt entry belongs to, to take as the bait's genome (null, with the
   // reason, when the entry lists none).
-  router.get('/target/chain-genome', auth, handle('Failed to find the proteome of the entry', async (req, res) => {
+  router.get('/target/chain-genome', auth, page(['target', 'baits', 'alphapulldown', 'modelling', 'summary']), handle('Failed to find the proteome of the entry', async (req, res) => {
     const accession = String(req.query.accession || '').trim().toUpperCase();
     if (!rules.ACCESSION.test(accession)) throw httpError(400, 'Not a UniProt accession.');
     let entry;
@@ -245,7 +247,7 @@ module.exports = function buildRouter(coreApi) {
   // POST /api/alphapulldown/target/check - { genomeUpid, chains: [{ origin,
   // accession, sequence }] }: what saving would find, before anything is saved.
   // A chain with no sequence yet, or one beyond the size limits, gets null.
-  router.post('/target/check', auth, handle('Failed to check the chains', async (req, res) => {
+  router.post('/target/check', auth, page('target'), handle('Failed to check the chains', async (req, res) => {
     const body = req.body || {};
     const upid = String(body.genomeUpid || '');
     if (!uniprot.UPID.test(upid)) throw httpError(400, 'The genome must be a UniProt proteome id (UP followed by 9 digits).');
@@ -291,7 +293,7 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/projects/:id/targets - the targets of a Science
   // project in short (for the selector and the locks of the later tabs),
   // whoever made them.
-  router.get('/projects/:id/targets', auth, handle('Failed to list the baits', async (req, res) => {
+  router.get('/projects/:id/targets', auth, page(['target', 'baits', 'alphapulldown', 'modelling', 'summary']), handle('Failed to list the baits', async (req, res) => {
     const access = await accessProject(req);
     res.json(await db(async conn => {
       let targets = [];
@@ -313,7 +315,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // GET /api/alphapulldown/targets/:tid
-  router.get('/targets/:tid', auth, handle('Failed to read the bait', async (req, res) => {
+  router.get('/targets/:tid', auth, page(['target', 'baits', 'alphapulldown', 'modelling', 'summary']), handle('Failed to read the bait', async (req, res) => {
     res.json(await db(async conn => {
       const { row, access } = await accessTarget(conn, req);
       return view(conn, req, access, row);
@@ -431,13 +433,13 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // POST /api/alphapulldown/projects/:id/targets - a new target in the project
-  router.post('/projects/:id/targets', auth, handle('Failed to save the bait', async (req, res) => {
+  router.post('/projects/:id/targets', auth, page('target'), handle('Failed to save the bait', async (req, res) => {
     const access = await accessProject(req, { write: true });
     res.status(201).json(await saveTarget(req, access, null));
   }));
 
   // PUT /api/alphapulldown/targets/:tid
-  router.put('/targets/:tid', auth, handle('Failed to save the bait', async (req, res) => {
+  router.put('/targets/:tid', auth, page('target'), handle('Failed to save the bait', async (req, res) => {
     const { row, access } = await db(conn => accessTarget(conn, req, { write: true }));
     res.json(await saveTarget(req, access, row));
   }));
@@ -445,7 +447,7 @@ module.exports = function buildRouter(coreApi) {
   // DELETE /api/alphapulldown/targets/:tid - the target, its history, its
   // line on the project's page and (when they are the caller's) its model
   // files.
-  router.delete('/targets/:tid', auth, handle('Failed to delete the bait', async (req, res) => {
+  router.delete('/targets/:tid', auth, page('target'), handle('Failed to delete the bait', async (req, res) => {
     const { row, access } = await db(conn => accessTarget(conn, req, { write: true }));
     await db(conn => service.deleteTarget(conn, row.id));
     await removeOwnModelFiles(req, access, row, { wholeFolder: true });
@@ -455,7 +457,7 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /api/alphapulldown/targets/:tid/validate - check again, for example
   // after the genome's proteome was added to the library.
-  router.post('/targets/:tid/validate', auth, handle('Failed to check the bait', async (req, res) => {
+  router.post('/targets/:tid/validate', auth, page('target'), handle('Failed to check the bait', async (req, res) => {
     res.json(await db(async conn => {
       const { row, access } = await accessTarget(conn, req, { write: true });
       await service.validateTarget(conn, row, req.user.id);
@@ -466,7 +468,7 @@ module.exports = function buildRouter(coreApi) {
   // POST /api/alphapulldown/targets/:tid/confirm - { acknowledgeChimera }
   // Checks the chains once more, then confirms. A chimeric complex is
   // confirmed only with the user's explicit acknowledgement of the warning.
-  router.post('/targets/:tid/confirm', auth, handle('Failed to confirm the bait', async (req, res) => {
+  router.post('/targets/:tid/confirm', auth, page('target'), handle('Failed to confirm the bait', async (req, res) => {
     const acknowledge = !!(req.body && req.body.acknowledgeChimera);
     let mine = null;
     const payload = await db(async conn => {
@@ -545,7 +547,7 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // POST /api/alphapulldown/targets/:tid/model/fetch - { source: 'pdb' | 'alphafold_db', id }
-  router.post('/targets/:tid/model/fetch', auth, handle('Failed to fetch the model', async (req, res) => {
+  router.post('/targets/:tid/model/fetch', auth, page('target'), handle('Failed to fetch the model', async (req, res) => {
     const body = req.body || {};
     if (!MODEL_STORE_SOURCES.includes(body.source)) throw httpError(400, `source must be one of ${MODEL_STORE_SOURCES.join(', ')}`);
     const { row, access } = await db(conn => accessTarget(conn, req, { write: true }));
@@ -560,7 +562,7 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /api/alphapulldown/targets/:tid/model/upload?filename=&source=upload|abcfold
   // The body is the mmCIF or PDB text itself (Content-Type: text/plain).
-  router.post('/targets/:tid/model/upload', auth, express.text({ type: () => true, limit: '60mb' }), handle('Failed to read the model', async (req, res) => {
+  router.post('/targets/:tid/model/upload', auth, page('target'), express.text({ type: () => true, limit: '60mb' }), handle('Failed to read the model', async (req, res) => {
     const source = UPLOAD_SOURCES.includes(req.query.source) ? req.query.source : 'upload';
     if (typeof req.body !== 'string' || !req.body.trim()) throw httpError(400, 'The model file is empty.');
     const { row, access } = await db(conn => accessTarget(conn, req, { write: true }));
@@ -570,7 +572,7 @@ module.exports = function buildRouter(coreApi) {
   // POST /api/alphapulldown/targets/:tid/model/accept - the user has looked
   // at how the model matches the chains and chooses it. The match is recorded
   // as it stood.
-  router.post('/targets/:tid/model/accept', auth, handle('Failed to accept the model', async (req, res) => {
+  router.post('/targets/:tid/model/accept', auth, page('target'), handle('Failed to accept the model', async (req, res) => {
     res.json(await db(async conn => {
       const { row, access } = await accessTarget(conn, req, { write: true });
       if (!row.model_source) throw httpError(400, 'There is no model to accept.');
@@ -585,7 +587,7 @@ module.exports = function buildRouter(coreApi) {
   }));
 
   // DELETE /api/alphapulldown/targets/:tid/model
-  router.delete('/targets/:tid/model', auth, handle('Failed to remove the model', async (req, res) => {
+  router.delete('/targets/:tid/model', auth, page('target'), handle('Failed to remove the model', async (req, res) => {
     const { row, access } = await db(conn => accessTarget(conn, req, { write: true }));
     if (!row.model_source) throw httpError(400, 'There is no model to remove.');
     const payload = await db(async conn => {

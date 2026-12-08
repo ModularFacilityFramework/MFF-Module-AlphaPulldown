@@ -99,7 +99,7 @@ function buildRouter(coreApi) {
   }
 
   // GET /api/alphapulldown/settings - the caller's own settings
-  router.get('/settings', coreApi.authenticateToken, async (req, res) => {
+  router.get('/settings', coreApi.authenticateToken, coreApi.requirePage(['setup', 'alphapulldown']), async (req, res) => {
     const conn = await coreApi.pool.getConnection();
     try {
       res.json(await buildResponse(req, await loadSettings(conn, req.user.id)));
@@ -111,7 +111,7 @@ function buildRouter(coreApi) {
   });
 
   // PUT /api/alphapulldown/settings - upsert on owner_id
-  router.put('/settings', coreApi.authenticateToken, async (req, res) => {
+  router.put('/settings', coreApi.authenticateToken, coreApi.requirePage('setup'), async (req, res) => {
     const { values, error } = normalizeSettings(req.body);
     if (error) return res.status(400).json({ error });
 
