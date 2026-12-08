@@ -9,13 +9,12 @@ const science = require('../services/scienceProjects');
 const makeScreenInput = require('../services/screenInput');
 const { SOURCE } = require('../services/screenSequences');
 const { makeHelpers } = require('../services/routeHelpers');
-const { pageGate } = require('../services/pageGate');
 
 const INSERT_AT_A_TIME = 400;
 
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
-  const guard = [coreApi.authenticateToken, ...pageGate(coreApi, 'alphapulldown')];
+  const guard = [coreApi.authenticateToken, coreApi.requirePage('alphapulldown')];
   const { withConn } = makeHelpers(coreApi);
   const loadScreenInput = makeScreenInput(coreApi);
 

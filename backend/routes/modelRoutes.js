@@ -11,7 +11,6 @@ const workspaceFiles = require('../services/workspaceFiles');
 const abcfold = require('../services/abcfoldClient');
 const slurm = require('../services/slurmClient');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
-const { pageGate } = require('../services/pageGate');
 const makeScreenAccess = require('../services/screenAccess');
 const shortlist = require('../services/screenShortlist');
 const model = require('../services/modelPlan');
@@ -40,7 +39,8 @@ const wholeList = value => (Array.isArray(value) ? value.filter(Number.isInteger
 
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
-  const guard = [coreApi.authenticateToken, ...pageGate(coreApi, 'alphapulldown')];
+  const guard = [coreApi.authenticateToken, coreApi.requirePage('modelling')];
+  const summaryGuard = [coreApi.authenticateToken, coreApi.requirePage('summary')];
   const { withConn } = makeHelpers(coreApi);
   const { screenOf, screenPath } = makeScreenAccess(coreApi);
   const syncing = new Set();
@@ -399,7 +399,7 @@ module.exports = function buildRouter(coreApi) {
   // GET /screens/:sid/summary - every finished fold with the screen's scores, its place among them,
   // what each modelling engine said and whether they agree. Reads what is stored; it asks nobody
   // (the Modelling tab brings the engines' numbers up to date).
-  router.get('/screens/:sid/summary', ...guard, withConn('Failed to read the summary', async (req, res, conn) => {
+  router.get('/screens/:sid/summary', ...summaryGuard, withConn('Failed to read the summary', async (req, res, conn) => {
     const { screen } = await screenOf(conn, req);
     const folds = await foldRows(conn, screen.id);
     const saved = await savedShortlist(conn, screen);

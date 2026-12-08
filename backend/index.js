@@ -23,7 +23,7 @@ const buildScreenRunRouter = require('./routes/screenRunRoutes');
 const buildModelRouter = require('./routes/modelRoutes');
 const buildProvenanceRouter = require('./routes/provenanceRoutes');
 const buildSpeedRouter = require('./routes/speedRoutes');
-const buildPageAccessRouter = require('./routes/pageAccessRoutes');
+const buildAdminRouter = require('./routes/adminRoutes');
 const buildGeneticDbRouter = require('./routes/geneticDbRoutes');
 
 module.exports = function register(coreApi) {
@@ -50,7 +50,7 @@ module.exports = function register(coreApi) {
   router.use(buildMsaRouter(moduleApi));
   router.use(buildCofoldRouter(moduleApi));
   router.use(buildSpeedRouter(moduleApi));
-  router.use(buildPageAccessRouter(moduleApi));
+  router.use(buildAdminRouter(moduleApi));
   router.use(buildGeneticDbRouter(moduleApi));
   // Old projects of this module are moved into Science in the background.
   scienceMove.start(moduleApi);

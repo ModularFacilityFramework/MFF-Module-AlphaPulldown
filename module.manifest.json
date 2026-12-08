@@ -1,7 +1,7 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.83",
+  "version": "0.1.84",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
@@ -9,9 +9,41 @@
   "actsAsUsers": true,
   "pages": [
     {
+      "key": "library",
+      "label": "Library"
+    },
+    {
+      "key": "precompute",
+      "label": "Library: precompute features"
+    },
+    {
+      "key": "databases",
+      "label": "Genetic databases"
+    },
+    {
+      "key": "target",
+      "label": "Bait"
+    },
+    {
       "key": "baits",
       "label": "Candidates",
       "openByDefault": true
+    },
+    {
+      "key": "alphapulldown",
+      "label": "AlphaPulldown"
+    },
+    {
+      "key": "modelling",
+      "label": "Modelling (ABCFold)"
+    },
+    {
+      "key": "summary",
+      "label": "Summary"
+    },
+    {
+      "key": "setup",
+      "label": "Setup"
     }
   ],
   "requires": [

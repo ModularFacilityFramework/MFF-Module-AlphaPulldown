@@ -12,7 +12,6 @@ const { getRequestContext } = require('../services/requestContext');
 const { loadSettings } = require('../services/settingsStore');
 const slurm = require('../services/slurmClient');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
-const { pageGate } = require('../services/pageGate');
 const science = require('../services/scienceProjects');
 const library = require('../services/libraryService');
 const libraryPaths = require('../services/libraryPaths');
@@ -77,7 +76,7 @@ function compactScores(scoresJson) {
 
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
-  const guard = [coreApi.authenticateToken, ...pageGate(coreApi, 'alphapulldown')];
+  const guard = [coreApi.authenticateToken, coreApi.requirePage('alphapulldown')];
   const { withConn } = makeHelpers(coreApi);
   const loadScreenInput = makeScreenInput(coreApi);
 

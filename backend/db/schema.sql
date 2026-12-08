@@ -401,15 +401,6 @@ CREATE TABLE IF NOT EXISTS alphapulldown_speed_samples (
   KEY idx_stage_class (stage, method, hardware, total_len)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Which roles can see which of this module's tabs (Page Access tab, staff
--- only). A page with no rows here is invisible to non-staff users - staff
--- (canManageUsers) always see every tab regardless of this table's content.
-CREATE TABLE IF NOT EXISTS alphapulldown_page_access (
-  page_key VARCHAR(100) NOT NULL,
-  role VARCHAR(50) NOT NULL,
-  PRIMARY KEY (page_key, role)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 -- Proteome downloads into the shared library: what was asked, how far it got,
 -- how it ended. A download runs in the backend, so it goes on when the person
 -- leaves the page; this table lets the page show it again. A download that was

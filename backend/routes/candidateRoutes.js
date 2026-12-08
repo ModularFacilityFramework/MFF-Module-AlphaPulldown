@@ -14,7 +14,6 @@ const { loadModel, baitAnchors } = require('../services/candidateModel');
 const { LOCATION_CHOICES } = require('../services/uniprotAnnotation');
 const { splitOfRelease } = require('../services/proteinSets');
 const { makeHelpers, httpError } = require('../services/routeHelpers');
-const { pageGate } = require('../services/pageGate');
 
 const MAX_LISTS = 50;
 const NAME_MAX = 100;
@@ -37,7 +36,7 @@ function listSummary(row) {
 
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
-  const guard = [coreApi.authenticateToken, ...pageGate(coreApi, 'baits')];
+  const guard = [coreApi.authenticateToken, coreApi.requirePage('baits')];
   const { db, handle } = makeHelpers(coreApi);
   const accessTarget = makeAccessTarget(coreApi);
 

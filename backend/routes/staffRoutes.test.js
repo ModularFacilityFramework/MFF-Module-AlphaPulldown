@@ -5,13 +5,14 @@ const buildLibrary = require('./libraryRoutes');
 const buildDatabases = require('./geneticDbRoutes');
 const { staffOnly, isStaffUser } = require('../services/staffOnly');
 
-// Core's pieces, faked: the caller's roles come from a header. A person with
-// the role "viewer" has been granted the databases page.
+// Core's pieces, faked: the caller's roles come from a header; core's page
+// check lets everyone through (who may open a page is core's Access page).
 const coreApi = {
+  requirePage: () => (req, res, next) => next(),
   authenticateToken: (req, res, next) => { req.user = { id: 1, roles: [req.headers['x-role']] }; next(); },
   checkRole: roles => (req, res, next) => (roles.some(r => (req.user.roles || []).includes(r)) ? next() : res.status(403).json({ error: 'forbidden' })),
   listUsers: async () => [],
-  pool: { getConnection: async () => ({ query: async () => [{ role: 'viewer' }], release: () => {} }) }
+  pool: { getConnection: async () => ({ query: async () => [], release: () => {} }) }
 };
 
 test('staff are the roles that see every tab', () => {

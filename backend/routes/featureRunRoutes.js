@@ -2,11 +2,11 @@
 // shared library: look before starting, start, stop, resume, follow, and the
 // log. A service of the facility for everyone: the jobs run as its service
 // account, built from the site's own settings, and the run records who started,
-// stopped or resumed it. Only for staff and the roles granted "precompute" on
-// the module's Page Access tab, any of whom may do each of those.
+// stopped or resumed it. Only for whoever core grants the "precompute" page
+// (Setup -> Preferences -> Access), any of whom may do each of those.
 const express = require('express');
 const { makeHelpers, httpError } = require('../services/routeHelpers');
-const { pageGate, SEES_ALL } = require('../services/pageGate');
+const { isStaffUser } = require('../services/staffOnly');
 const serviceSettings = require('../services/serviceSettings');
 const { msaProfile } = require('../services/speedProfiles');
 const { loadSamples } = require('../services/speedRecorder');
@@ -32,8 +32,8 @@ module.exports = function buildRouter(coreApi) {
   const { db, handle } = makeHelpers(coreApi);
   const runs = createFeatureRuns(coreApi, db);
   const databases = createDbJobs(coreApi, db, coreApi.databaseJobOptions);
-  const gate = [coreApi.authenticateToken, ...pageGate(coreApi, 'precompute', { core: false })];
-  const isStaff = user => (user.roles || []).some(r => SEES_ALL.includes(r));
+  const gate = [coreApi.authenticateToken, coreApi.requirePage('precompute')];
+  const isStaff = isStaffUser;
 
   async function libraryConfig() {
     const config = await db(conn => library.loadConfig(conn));

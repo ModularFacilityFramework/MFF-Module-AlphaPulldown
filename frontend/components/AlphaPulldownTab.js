@@ -20,12 +20,10 @@
 // visible but locked until the step before it is confirmed (and until it is
 // built).
 //
-// Tab visibility is gated by GET /alphapulldown/page-access (see
-// backend/routes/pageAccessRoutes.js): staff (canManageUsers) always see
-// every tab and Page Access (read-only unless they may save it); everyone else
-// only sees tabs a role of theirs has been granted. Speed statistics and the
-// administration buttons show only to those the server's routes accept (GET
-// /alphapulldown/can-administer), not to all staff.
+// Which tabs a user sees is core's Access page (the pages declared in
+// module.manifest.json, one per tab key); developers and administrators always
+// see all. Speed statistics and the administration buttons show only to those
+// the server's routes accept (GET /alphapulldown/can-administer).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import TargetBar, { NEW_TARGET } from './TargetBar';
 import TargetTab from './TargetTab';
@@ -37,7 +35,6 @@ import LibraryTab from './LibraryTab';
 import SetupTab from './SetupTab';
 import GeneticDatabasesTab from './GeneticDatabasesTab';
 import SpeedTab from './SpeedTab';
-import PageAccessTab from './PageAccessTab';
 import { PageStateProvider, usePageState } from '../utils/pageState';
 import styles from '../styles/AlphaPulldownTab.module.css';
 import targetStyles from '../styles/TargetTab.module.css';
@@ -90,9 +87,6 @@ const TABS = [
   { key: 'setup', label: 'Setup', component: SetupTab }
 ];
 
-// The tabs core also controls (declared in module.manifest.json "pages").
-const CORE_PAGES = ['baits'];
-
 // Which of those the user may use, by core's page access: undefined while core
 // has not answered, null where there is nothing to hide (or an older core).
 function useCoreAccess(coreApi) {
@@ -112,7 +106,7 @@ function useCorePages(coreApi) {
 
 // Everything under the project tabs. `selection` is core's account of the open
 // project tab.
-function ProjectPage({ coreApi, selection, access, corePages, canManageUsers, canAdminister, userRoles }) {
+function ProjectPage({ coreApi, selection, corePages, canAdminister }) {
   const { api } = coreApi;
   // The open project. While core reloads its list (ready false) the last one
   // stays, so nothing the user is doing is thrown away.
@@ -191,12 +185,9 @@ function ProjectPage({ coreApi, selection, access, corePages, canManageUsers, ca
     });
   }
 
-  const visibleTabs = TABS.filter(
-    tab => (canManageUsers || (access[tab.key] || []).some(role => userRoles.includes(role)))
-      && !(corePages && CORE_PAGES.includes(tab.key) && !corePages.includes(tab.key))
-  );
+  // corePages: the pages core lets this user use (null: core does not say, show all)
+  const visibleTabs = TABS.filter(tab => !corePages || corePages.includes(tab.key));
   if (canAdminister) visibleTabs.push({ key: 'speed', label: 'Speed statistics', component: SpeedTab });
-  if (canManageUsers) visibleTabs.push({ key: 'page-access', label: 'Page Access', component: PageAccessTab });
 
   // The picked project, as the server described it for the caller (null until
   // that has arrived, and when it could not be read).
@@ -276,11 +267,9 @@ function ProjectPage({ coreApi, selection, access, corePages, canManageUsers, ca
   );
 }
 
-function AlphaPulldownPages({ coreApi, userData }) {
-  const { api, useRoles } = coreApi;
+function AlphaPulldownPages({ coreApi }) {
+  const { api } = coreApi;
   const ProjectTabs = coreApi.ui && coreApi.ui.ProjectTabs;
-  const { canManageUsers, roles: userRoles } = useRoles(userData);
-  const [access, setAccess] = useState(null);
   const [canAdminister, setCanAdminister] = useState(null); // null: not answered yet
   const corePages = useCorePages(coreApi);
 
@@ -290,17 +279,11 @@ function AlphaPulldownPages({ coreApi, userData }) {
       .catch(() => setCanAdminister(false));
   }, [api]);
 
-  useEffect(() => {
-    api.get('/alphapulldown/page-access')
-      .then(res => setAccess(res.data.access))
-      .catch(() => setAccess({}));
-  }, [api]);
-
   if (!ProjectTabs) return <p className={styles.error}>This MFF-core is too old for AlphaPulldown: project tabs need core 0.1.227 or later.</p>;
-  if (access === null || canAdminister === null || corePages === undefined) return <div className={styles.loading}>Loading...</div>;
+  if (canAdminister === null || corePages === undefined) return <div className={styles.loading}>Loading...</div>;
   return (
     <ProjectTabs rememberAs="alphapulldown.projects" moduleId="alphapulldown">
-      {selection => <ProjectPage coreApi={coreApi} selection={selection} access={access} corePages={corePages} canManageUsers={canManageUsers} canAdminister={canAdminister} userRoles={userRoles} />}
+      {selection => <ProjectPage coreApi={coreApi} selection={selection} corePages={corePages} canAdminister={canAdminister} />}
     </ProjectTabs>
   );
 }
@@ -310,7 +293,7 @@ function AlphaPulldownTab({ coreApi }) {
   const userId = userData && userData.user ? userData.user.id : null;
   return (
     <PageStateProvider coreApi={coreApi} userId={userId}>
-      <AlphaPulldownPages coreApi={coreApi} userData={userData} />
+      <AlphaPulldownPages coreApi={coreApi} />
     </PageStateProvider>
   );
 }

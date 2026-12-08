@@ -5,7 +5,6 @@
 const express = require('express');
 const fs = require('fs').promises;
 const { makeHelpers, httpError } = require('../services/routeHelpers');
-const { pageGate } = require('../services/pageGate');
 const { isStaffUser, staffOnly } = require('../services/staffOnly');
 const dbs = require('../services/geneticDbs');
 const createDbJobs = require('../services/dbJobs');
@@ -18,8 +17,8 @@ module.exports = function buildRouter(coreApi) {
   const jobs = createDbJobs(coreApi, db, coreApi.databaseJobOptions);
   const counter = dbs.createCounter();
   const remote = dbs.createRemote(coreApi.databaseRemoteOptions);
-  // ABCFold shows the same panel behind its own "databases" page.
-  const gate = [coreApi.authenticateToken, ...pageGate(coreApi, 'databases', { core: false, callers: ['abcfold'] })];
+  // ABCFold shows the same panel behind its own "databases" page: core lets a call it makes for its user pass this check.
+  const gate = [coreApi.authenticateToken, coreApi.requirePage('databases')];
 
   async function names() {
     const users = await coreApi.listUsers();

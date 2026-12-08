@@ -4,6 +4,7 @@ const express = require('express');
 const build = require('./modelRoutes');
 
 const coreApi = {
+  requirePage: () => (req, res, next) => next(),
   authenticateToken: (req, res, next) => { req.user = { id: 1, roles: [req.headers['x-role'] || 'viewer'] }; next(); },
   checkRole: roles => (req, res, next) => (roles.some(r => (req.user.roles || []).includes(r)) ? next() : res.status(403).json({ error: 'forbidden' })),
   listUsers: async () => [],
