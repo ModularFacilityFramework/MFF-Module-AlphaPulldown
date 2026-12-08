@@ -18,6 +18,7 @@ import ProteomeWindow from './ProteomeWindow';
 import DownloadsPanel from './DownloadsPanel';
 import styles from '../styles/SequencesTab.module.css';
 import { HelpIcon, HelpTip } from '../utils/help';
+import { useWriteAccess } from '../utils/access';
 import { isGoing } from '../utils/featureRuns';
 
 const POLL_MS = 2000;
@@ -26,8 +27,9 @@ const isUpidOrNull = v => v === null || /^UP\d{9}$/.test(v);
 const isSearchOrNull = v => v === null || (!!v && typeof v.q === 'string' && Array.isArray(v.results));
 
 // canAdminister: whether the server lets this person remove a release.
-function LibraryTab({ coreApi, canAdminister }) {
+function LibraryTab({ coreApi, canAdminister, canEdit }) {
   const { api } = coreApi;
+  const canWrite = useWriteAccess(coreApi);
   const [library, setLibrary] = useState(null);
   const [suggested, setSuggested] = useState(null);
   const [downloads, setDownloads] = useState(null); // null: not read yet
@@ -99,7 +101,7 @@ function LibraryTab({ coreApi, canAdminister }) {
   }, [watching, loadDownloads]);
 
   // Only staff download; the server says who they are and checks again.
-  const canDownload = !!(library && library.canDownload);
+  const canDownload = !!(library && library.canDownload) && canEdit !== false;
   const forStaff = node => (canDownload ? node : <span className={styles.muted}>Only staff can download proteomes.</span>);
 
   function find(e) {
@@ -231,7 +233,8 @@ function LibraryTab({ coreApi, canAdminister }) {
             key={open}
             api={api}
             upid={open}
-            canManage={!!canAdminister}
+            canManage={!!canAdminister && canEdit !== false}
+            canRun={canWrite('precompute')}
             isoforms={isoforms}
             onIsoforms={setIsoforms}
             buttonFor={buttonFor}

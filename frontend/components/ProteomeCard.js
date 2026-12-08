@@ -83,7 +83,7 @@ function lineageText(c) {
   return (c.lineage || []).filter(t => !t.hidden).map(t => `${t.name}${t.rank && t.rank !== 'no rank' ? ` (${t.rank})` : ''}`).join(' > ');
 }
 
-function LocalState({ h, canRemove, onRemove, removing, api, runs, onRunsChanged }) {
+function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRunsChanged }) {
   const computeFrom = h.files.find(f => f.subset === 'all') || h.files[0];
   const run = (runs || []).find(r => h.files.some(f => f.id === r.proteomeId)) || null;
   const reviewed = h.files.find(f => f.subset === 'reviewed');
@@ -118,7 +118,7 @@ function LocalState({ h, canRemove, onRemove, removing, api, runs, onRunsChanged
         </table>
       </div>
       {!reviewed && !h.legacy && <p className={styles.hint}>This release has no reviewed (Swiss-Prot) entries, so there is no reviewed-only file.</p>}
-      {runs && computeFrom && <FeaturePanel key={computeFrom.id} api={api} proteomeId={computeFrom.id} run={run} onChanged={onRunsChanged} />}
+      {runs && computeFrom && <FeaturePanel key={computeFrom.id} readOnly={canRun === false} api={api} proteomeId={computeFrom.id} run={run} onChanged={onRunsChanged} />}
       <h4 className={styles.sectionTitle}>Feature set status</h4>
       <FeatureSets sets={h.featureSets} />
       {h.citation && (
@@ -166,7 +166,7 @@ function LocalState({ h, canRemove, onRemove, removing, api, runs, onRunsChanged
   );
 }
 
-function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, onDownload, onRemove, forStaff, reloadKey, runs, onRunsChanged }) {
+function ProteomeCard({ api, upid, canManage, canRun, isoforms, onIsoforms, buttonFor, onDownload, onRemove, forStaff, reloadKey, runs, onRunsChanged }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
@@ -279,7 +279,7 @@ function ProteomeCard({ api, upid, canManage, isoforms, onIsoforms, buttonFor, o
       <HelpTip tab="library" tipKey="isoforms" anchor="download" />
       <DownloadButton choice={buttonFor(c.upid)} onClick={() => onDownload(c.upid)} forStaff={forStaff} />
       {held.length > 0 && <p className={styles.hint}>A release the library already holds is kept as it is, never overwritten or downloaded again.</p>}
-      {held.map(h => <LocalState api={api} runs={runs} onRunsChanged={onRunsChanged} key={h.release} h={h} canRemove={canManage} onRemove={onRemove} removing={false} />)}
+      {held.map(h => <LocalState canRun={canRun} api={api} runs={runs} onRunsChanged={onRunsChanged} key={h.release} h={h} canRemove={canManage} onRemove={onRemove} removing={false} />)}
     </div>
   );
 }

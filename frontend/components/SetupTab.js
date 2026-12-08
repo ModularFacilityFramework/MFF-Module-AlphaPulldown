@@ -61,7 +61,7 @@ function renderField(field, form, updateField) {
 }
 
 // canAdminister: whether the server lets this person set the feature set tag.
-function SetupTab({ coreApi, canAdminister }) {
+function SetupTab({ coreApi, canAdminister, canEdit }) {
   const { api } = coreApi;
   const memory = usePageDraft('setup:form');
   const [form, setForm] = useState(null);
@@ -116,8 +116,8 @@ function SetupTab({ coreApi, canAdminister }) {
 
   return (
     <>
-    {canAdminister && <LibrarySettings api={api} />}
-    {canAdminister && <ServiceSettings api={api} />}
+    {canAdminister && <LibrarySettings api={api} locked={canEdit === false} />}
+    {canAdminister && <ServiceSettings api={api} locked={canEdit === false} />}
     <form className={styles.form} onSubmit={handleSubmit}>
       <p className={styles.hint}>
         These are your own settings for the jobs of the AlphaPulldown step, which is not available yet: nothing here
@@ -189,7 +189,7 @@ function SetupTab({ coreApi, canAdminister }) {
       {error && <p className={styles.fieldError}>{error}</p>}
       {saved && <p className={styles.success}>Settings saved.</p>}
 
-      <button type="submit" className={styles.saveButton} disabled={saving}>
+      <button type="submit" className={styles.saveButton} disabled={saving || canEdit === false}>
         {saving ? 'Saving...' : 'Save settings'}
       </button>
     </form>
@@ -199,7 +199,7 @@ function SetupTab({ coreApi, canAdminister }) {
 
 // Developers and administrators only: the feature set tag of the one shared library. Where the library
 // lives is the site's, set in core's .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR).
-function LibrarySettings({ api }) {
+function LibrarySettings({ api, locked }) {
   const memory = usePageDraft('setup:library');
   const [config, setConfig] = useState(null);
   const [tag, setTag] = useState('v1');
@@ -256,7 +256,7 @@ function LibrarySettings({ api }) {
       {config && !config.configured && <p className={styles.fieldError}>{config.problem}</p>}
       {error && <p className={styles.fieldError}>{error}</p>}
       {saved && <p className={styles.success}>Library settings saved.</p>}
-      <button type="submit" className={styles.saveButton} disabled={saving || !tag.trim()}>
+      <button type="submit" className={styles.saveButton} disabled={locked || saving || !tag.trim()}>
         {saving ? 'Saving...' : 'Save library settings'}
       </button>
     </form>
@@ -272,7 +272,7 @@ const SERVICE_FIELDS = [
   { key: 'env_name', label: 'Environment name', type: 'text' }
 ];
 
-function ServiceSettings({ api }) {
+function ServiceSettings({ api, locked }) {
   const memory = usePageDraft('setup:service');
   const [form, setForm] = useState(null);
   const [base, setBase] = useState(null); // what the server holds
@@ -335,7 +335,7 @@ function ServiceSettings({ api }) {
       </div>
       {error && <p className={styles.fieldError}>{error}</p>}
       {saved && <p className={styles.success}>Service settings saved.</p>}
-      <button type="submit" className={styles.saveButton} disabled={saving}>{saving ? 'Saving...' : 'Save service settings'}</button>
+      <button type="submit" className={styles.saveButton} disabled={locked || saving}>{saving ? 'Saving...' : 'Save service settings'}</button>
     </form>
   );
 }

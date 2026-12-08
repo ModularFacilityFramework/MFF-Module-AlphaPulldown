@@ -88,7 +88,7 @@ function BaitGenes({ api, base, info, definition, result, set, open, onToggle })
   );
 }
 
-function Candidates({ coreApi, target, onNavigate }) {
+function Candidates({ coreApi, target, canEdit, onNavigate }) {
   const { api } = coreApi;
   const url = `/alphapulldown/targets/${target.id}`;
   const draft = usePageDraft(`candidates:${target.id}:draft`);
@@ -120,8 +120,8 @@ function Candidates({ coreApi, target, onNavigate }) {
   })), []);
 
   const loadContext = useCallback(() => api.get(`${url}/candidates`)
-    .then(res => setContext(res.data))
-    .catch(err => setProblem(errorText(err))), [api, url]);
+    .then(res => setContext(canEdit === false ? { ...res.data, readOnly: true } : res.data))
+    .catch(err => setProblem(errorText(err))), [api, url, canEdit]);
   useEffect(() => { loadContext(); }, [loadContext]);
 
   const version = context ? context.versions.find(v => v.proteomeId === work.proteomeId) || context.versions[0] || null : null;
@@ -341,7 +341,7 @@ function Candidates({ coreApi, target, onNavigate }) {
   );
 }
 
-function CandidatesTab({ coreApi, target, onNavigate }) {
+function CandidatesTab({ coreApi, target, canEdit, onNavigate }) {
   if (!target || target.status !== 'confirmed') {
     return (
       <div className={styles.locked}>
@@ -350,7 +350,7 @@ function CandidatesTab({ coreApi, target, onNavigate }) {
       </div>
     );
   }
-  return <Candidates key={target.id} coreApi={coreApi} target={target} onNavigate={onNavigate} />;
+  return <Candidates key={target.id} coreApi={coreApi} target={target} canEdit={canEdit} onNavigate={onNavigate} />;
 }
 
 export default CandidatesTab;

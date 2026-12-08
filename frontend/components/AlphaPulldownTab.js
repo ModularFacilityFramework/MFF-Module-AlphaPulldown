@@ -39,6 +39,7 @@ import { PageStateProvider, usePageState } from '../utils/pageState';
 import styles from '../styles/AlphaPulldownTab.module.css';
 import targetStyles from '../styles/TargetTab.module.css';
 import { HelpIcon } from '../utils/help';
+import { useWriteAccess } from '../utils/access';
 
 const NO_TARGETS = { projectId: null, project: null, list: [], readOnly: false, readOnlyReason: '', error: '' };
 
@@ -108,6 +109,7 @@ function useCorePages(coreApi) {
 // project tab.
 function ProjectPage({ coreApi, selection, corePages, canAdminister }) {
   const { api } = coreApi;
+  const canWrite = useWriteAccess(coreApi);
   // The open project. While core reloads its list (ready false) the last one
   // stays, so nothing the user is doing is thrown away.
   const lastProject = useRef(null);
@@ -238,8 +240,8 @@ function ProjectPage({ coreApi, selection, corePages, canAdminister }) {
           <TargetBar
             targets={targets}
             targetId={targetId}
-            readOnly={targetState.readOnly}
-            canCreate={!!selection.canCreate}
+            readOnly={targetState.readOnly || !canWrite(currentTab.key)}
+            canCreate={!!selection.canCreate && canWrite(currentTab.key)}
             onSelect={setTargetId}
             onDelete={handleDeleteTarget}
           />
@@ -259,6 +261,7 @@ function ProjectPage({ coreApi, selection, corePages, canAdminister }) {
             onSaved={handleTargetSaved}
             selection={selection}
             canAdminister={canAdminister}
+            canEdit={canWrite(currentTab.key)}
             onNavigate={setActiveTab}
           />
         )}

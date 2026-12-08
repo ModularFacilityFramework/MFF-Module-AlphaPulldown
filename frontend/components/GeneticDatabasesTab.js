@@ -11,6 +11,7 @@ import { STATUS, actionName, confirmText, fraction, isLive, progressLine } from 
 import { usePageState } from '../utils/pageState';
 import { HelpIcon, HelpTip } from '../utils/help';
 import TemplateRedo from './TemplateRedo';
+import { useWriteAccess } from '../utils/access';
 
 const BUSY_MS = 5000;
 const IDLE_MS = 60000;
@@ -151,8 +152,14 @@ function History({ jobs, nameOf }) {
   );
 }
 
-function GeneticDatabasesTab({ coreApi }) {
+// What the page shows to someone who may look but not change: no action is offered.
+function lockedData(data) {
+  return { ...data, canChange: false, databases: data.databases.map(d => ({ ...d, canUpdate: false, canCheck: false })) };
+}
+
+function GeneticDatabasesTab({ coreApi, canEdit }) {
   const { api } = coreApi;
+  const canWrite = useWriteAccess(coreApi);
   const [data, setData] = useState(null);
   const [jobs, setJobs] = useState([]);
   const [error, setError] = useState('');
@@ -168,7 +175,7 @@ function GeneticDatabasesTab({ coreApi }) {
     return Promise.all([api.get('/alphapulldown/genetic-databases'), api.get('/alphapulldown/genetic-database-jobs')])
       .then(([list, history]) => {
         if (!alive.current) return;
-        setData(list.data);
+        setData(canEdit === false ? lockedData(list.data) : list.data);
         setJobs(history.data.jobs);
         setError('');
         const going = history.data.jobs.some(isLive) || list.data.otherUpdate || list.data.databases.some(d => d.statusNote === 'Counting the files.');
@@ -181,7 +188,7 @@ function GeneticDatabasesTab({ coreApi }) {
         clearTimeout(timer.current);
         timer.current = setTimeout(load, IDLE_MS);
       });
-  }, [api]);
+  }, [api, canEdit]);
 
   useEffect(() => {
     alive.current = true;
@@ -240,7 +247,7 @@ function GeneticDatabasesTab({ coreApi }) {
       </button>
       {showHistory && <History jobs={jobs} nameOf={nameOf} />}
 
-      <TemplateRedo api={api} updating={!!data.otherUpdate || jobs.some(j => j.group === 'pdb' && j.kind === 'update' && isLive(j))} />
+      <TemplateRedo api={api} canRedo={canWrite('precompute')} updating={!!data.otherUpdate || jobs.some(j => j.group === 'pdb' && j.kind === 'update' && isLive(j))} />
     </div>
   );
 }

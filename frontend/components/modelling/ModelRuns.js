@@ -128,7 +128,8 @@ function Results({ coreApi, run }) {
   );
 }
 
-function ModelRuns({ coreApi, screen, shortlistVersion }) {
+function ModelRuns({ coreApi, screen, canEdit, shortlistVersion }) {
+  const locked = canEdit === false;
   const { api } = coreApi;
   const sid = screen.id;
   const [engines, setEngines] = usePageState(`modelling:engines:${sid}`, ['alphafold3'], v => Array.isArray(v));
@@ -199,7 +200,7 @@ function ModelRuns({ coreApi, screen, shortlistVersion }) {
         </p>
       )}
       {error && <p className={styles.errorText} role="alert">{error}</p>}
-      <button type="button" className={styles.btnBlue} disabled={starting || !plan || plan.problems.length > 0} onClick={start}>{starting ? 'Starting…' : 'Model the shortlist'}</button>
+      <button type="button" className={styles.btnBlue} disabled={locked || starting || !plan || plan.problems.length > 0} onClick={start}>{starting ? 'Starting…' : 'Model the shortlist'}</button>
 
       {runs && runs.length > 0 && (
         <div>
@@ -213,9 +214,9 @@ function ModelRuns({ coreApi, screen, shortlistVersion }) {
                   {c.queued + c.running > 0 ? `, ${count(c.running)} running, ${count(c.queued)} waiting` : ''}{c.failed > 0 ? `, ${count(c.failed)} failed` : ''}{r.cancelled ? ' · cancelled' : ''}
                   {r.statusError ? ` · ${r.statusError}` : ''}{' '}
                   <button type="button" className={styles.btnGray} onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}
-                  {c.failed > 0 && !r.cancelled && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}
-                  {r.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`))}>Stop</button>}{' '}
-                  {!r.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this run from the list? The jobs stay in the ABCFold module.')) act(api.delete(`/alphapulldown/models/${r.id}`)); }}>Delete</button>}
+                  {!locked && c.failed > 0 && !r.cancelled && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}
+                  {!locked && r.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`))}>Stop</button>}{' '}
+                  {!locked && !r.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this run from the list? The jobs stay in the ABCFold module.')) act(api.delete(`/alphapulldown/models/${r.id}`)); }}>Delete</button>}
                 </li>
               );
             })}

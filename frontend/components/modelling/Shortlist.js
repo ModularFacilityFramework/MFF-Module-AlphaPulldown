@@ -21,7 +21,8 @@ const FIELDS = [
 const toText = v => (v === null || v === undefined ? '' : String(v));
 const toValue = text => (text.trim() === '' ? null : Number(text));
 
-function Shortlist({ coreApi, screen, onChanged }) {
+function Shortlist({ coreApi, screen, canEdit, onChanged }) {
+  const locked = canEdit === false;
   const { api } = coreApi;
   const [data, setData] = useState(null);
   const [fields, setFields] = useState({});
@@ -114,11 +115,11 @@ function Shortlist({ coreApi, screen, onChanged }) {
       <div className={styles.controls}>
         {FIELDS.map(f => (
           <label key={f.key}><HelpTip tab="modelling" tipKey={f.tipKey}>{f.label}</HelpTip>{' '}
-            <input className={styles.input} style={{ width: '5em' }} inputMode="decimal" value={fields[f.key] === undefined ? '' : fields[f.key]} onChange={e => change(f.key, e.target.value)} aria-label={f.label} />
+            <input className={styles.input} style={{ width: '5em' }} inputMode="decimal" value={fields[f.key] === undefined ? '' : fields[f.key]} disabled={locked} onChange={e => change(f.key, e.target.value)} aria-label={f.label} />
           </label>
         ))}
         <label className={styles.checkboxField}>
-          <input type="checkbox" checked={data.rule.onePerCandidate} onChange={e => save(ruleOf(fields, e.target.checked), data.added, data.removed)} />
+          <input type="checkbox" checked={data.rule.onePerCandidate} disabled={locked} onChange={e => save(ruleOf(fields, e.target.checked), data.added, data.removed)} />
           <HelpTip tab="modelling" tipKey="one_per_candidate"><span>One fold per candidate</span></HelpTip>
         </label>
         {saving && <span className={styles.muted}>Saving…</span>}
@@ -147,7 +148,7 @@ function Shortlist({ coreApi, screen, onChanged }) {
             <tbody>
               {table.rows.map(r => (
                 <tr key={r.ord}>
-                  <td><input type="checkbox" checked={r.member} onChange={() => toggleMember(r.ord)} aria-label={`Fold of ${r.candidate} on the shortlist`} /></td>
+                  <td><input type="checkbox" checked={r.member} disabled={locked} onChange={() => toggleMember(r.ord)} aria-label={`Fold of ${r.candidate} on the shortlist`} /></td>
                   <td className={styles.numeric}>{r.rank === null ? '' : r.rank}</td>
                   <td className={styles.mono}>{r.candidate}</td>
                   <td>{r.fold.candidateDescription}</td>

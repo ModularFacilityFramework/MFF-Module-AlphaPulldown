@@ -11,7 +11,7 @@ import { formatDateTime } from '../utils/dates';
 
 const message = err => err.response?.data?.error || err.message;
 
-function ModellingTab({ coreApi, target, onNavigate }) {
+function ModellingTab({ coreApi, target, canEdit, onNavigate }) {
   const { api } = coreApi;
   const targetId = target ? target.id : null;
   const [screens, setScreens] = useState(null);
@@ -51,8 +51,8 @@ function ModellingTab({ coreApi, target, onNavigate }) {
           {usable.map(s => <option key={s.id} value={s.id}>{`${s.name} · ${formatDateTime(s.createdAt)}`}</option>)}
         </select>
       </label>
-      <Shortlist key={`s${chosen.id}`} coreApi={coreApi} screen={chosen} onChanged={() => setVersion(v => v + 1)} />
-      <ModelRuns key={`m${chosen.id}`} coreApi={coreApi} screen={chosen} shortlistVersion={version} />
+      <Shortlist key={`s${chosen.id}`} coreApi={coreApi} screen={chosen} canEdit={canEdit} onChanged={() => setVersion(v => v + 1)} />
+      <ModelRuns key={`m${chosen.id}`} coreApi={coreApi} screen={chosen} canEdit={canEdit} shortlistVersion={version} />
     </div>
   );
 }

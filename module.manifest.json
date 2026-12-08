@@ -1,7 +1,7 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.88",
+  "version": "0.1.89",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
@@ -11,7 +11,8 @@
   "pages": [
     {
       "key": "library",
-      "label": "Library"
+      "label": "Library",
+      "openByDefault": true
     },
     {
       "key": "precompute",
@@ -25,7 +26,8 @@
     },
     {
       "key": "target",
-      "label": "Bait"
+      "label": "Bait",
+      "openByDefault": true
     },
     {
       "key": "baits",
@@ -34,20 +36,23 @@
     },
     {
       "key": "alphapulldown",
-      "label": "AlphaPulldown"
+      "label": "AlphaPulldown",
+      "openByDefault": true
     },
     {
       "key": "modelling",
-      "label": "Modelling (ABCFold)"
+      "label": "Modelling (ABCFold)",
+      "openByDefault": true
     },
     {
       "key": "summary",
-      "label": "Summary"
+      "label": "Summary",
+      "openByDefault": true
     },
     {
       "key": "setup",
       "label": "Setup",
-      "admin": true
+      "openByDefault": true
     }
   ],
   "readRoutes": [

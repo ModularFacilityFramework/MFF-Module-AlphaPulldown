@@ -14,7 +14,7 @@ const BUSY_MS = 15000;
 const message = err => err.response?.data?.error || err.message;
 const going = set => set.state === 'running' || set.state === 'stopping';
 
-function Sets({ sets, updating, busy, onRedo, onStop }) {
+function Sets({ sets, updating, busy, locked, onRedo, onStop }) {
   const table = useSortedRows(sets, {
     organism: s => s.organism,
     featureSet: s => s.featureSet,
@@ -57,9 +57,9 @@ function Sets({ sets, updating, busy, onRedo, onStop }) {
               <td>
                 {going(s) ? (
                   // a precompute is stopped where it is run, on the Library tab
-                  s.mode === 'templates' && <button type="button" className={styles.btnRed} disabled={busy || s.state === 'stopping'} onClick={() => onStop(s)}>Stop</button>
+                  s.mode === 'templates' && <button type="button" className={styles.btnRed} disabled={locked || busy || s.state === 'stopping'} onClick={() => onStop(s)}>Stop</button>
                 ) : (
-                  <button type="button" className={s.older && !updating ? styles.btnBlue : styles.btnGray} disabled={busy || updating || !s.older} onClick={() => onRedo(s)}>
+                  <button type="button" className={s.older && !updating ? styles.btnBlue : styles.btnGray} disabled={locked || busy || updating || !s.older} onClick={() => onRedo(s)}>
                     Redo templates
                   </button>
                 )}
@@ -73,7 +73,7 @@ function Sets({ sets, updating, busy, onRedo, onStop }) {
 }
 
 // updating: the PDB files are being updated now.
-function TemplateRedo({ api, updating }) {
+function TemplateRedo({ api, updating, canRedo }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -125,7 +125,7 @@ function TemplateRedo({ api, updating }) {
       {updating && <p className={styles.muted}>Wait for the PDB update to end.</p>}
       {error && <div className={styles.errorBanner} role="alert">{error}</div>}
       {data && (data.sets.length === 0 ? <p className={styles.muted}>No feature set has been precomputed yet.</p>
-        : <Sets sets={data.sets} updating={updating} busy={busy} onRedo={redo} onStop={s => act(api.post(`/alphapulldown/feature-runs/${s.runId}/stop`))} />)}
+        : <Sets sets={data.sets} updating={updating} busy={busy} locked={canRedo === false} onRedo={redo} onStop={s => act(api.post(`/alphapulldown/feature-runs/${s.runId}/stop`))} />)}
     </div>
   );
 }

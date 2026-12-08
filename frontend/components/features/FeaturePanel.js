@@ -18,7 +18,7 @@ const errorText = err => err.response?.data?.error || err.message;
 
 // proteomeId: the release's proteome file; run: its run's summary or null.
 // onChanged: the list of runs should be read again.
-function FeaturePanel({ api, proteomeId, run, onChanged }) {
+function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
   const [scope, setScope] = usePageState('features:scope', 'all', v => v === 'all' || v === 'reviewed');
   // The template date the user chose for this proteome; none = the default.
   const [dates, setDates] = usePageState('features:templates', {}, v => !!v && typeof v === 'object');
@@ -68,7 +68,7 @@ function FeaturePanel({ api, proteomeId, run, onChanged }) {
 
   const e = preview && preview.estimate;
   const wrongDate = chosen !== '' && !asked;
-  const blocked = busy || going || wrongDate || !preview || preview.problems.length > 0;
+  const blocked = readOnly || busy || going || wrongDate || !preview || preview.problems.length > 0;
 
   return (
     <div className={own.cardPanel} data-features>
@@ -105,8 +105,8 @@ function FeaturePanel({ api, proteomeId, run, onChanged }) {
           {going ? 'Running…' : preview ? `Precompute ${count(preview.toDo)} proteins` : 'Precompute'}
         </button>{' '}
         <button type="button" className={shared.btnGray} disabled={blocked} onClick={() => start(20)}>Timing test (20 proteins)</button>{' '}
-        {detail && going && <button type="button" className={shared.btnRed} disabled={busy || state === 'stopping' || !detail.canStop} onClick={() => act(() => api.post(`${URL}/${runId}/stop`))}>Stop</button>}
-        {detail && !going && state !== 'finished' && <button type="button" className={shared.btnGray} disabled={busy} onClick={() => act(() => api.post(`${URL}/${runId}/resume`))}>Resume (missing and failed only)</button>}
+        {detail && going && <button type="button" className={shared.btnRed} disabled={readOnly || busy || state === 'stopping' || !detail.canStop} onClick={() => act(() => api.post(`${URL}/${runId}/stop`))}>Stop</button>}
+        {detail && !going && state !== 'finished' && <button type="button" className={shared.btnGray} disabled={readOnly || busy} onClick={() => act(() => api.post(`${URL}/${runId}/resume`))}>Resume (missing and failed only)</button>}
       </p>
       {detail && (
         <>

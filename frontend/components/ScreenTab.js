@@ -12,10 +12,11 @@ import styles from '../styles/SequencesTab.module.css';
 import { usePageState } from '../utils/pageState';
 import { HelpIcon } from '../utils/help';
 import { count } from '../utils/libraryFormat';
+import { READ_ONLY_REASON } from '../utils/access';
 
 const message = err => err.response?.data?.error || err.message;
 
-function ScreenTab({ coreApi, project, target, onNavigate }) {
+function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
   const { api } = coreApi;
   const [lists, setLists] = useState(null);
   const [error, setError] = useState('');
@@ -40,14 +41,14 @@ function ScreenTab({ coreApi, project, target, onNavigate }) {
   const chosen = lists && lists.find(l => l.id === listId) ? listId : (lists && lists.length > 0 ? lists[0].id : null);
 
   const prepare = useCallback(() => {
-    if (!targetId || chosen === null) return Promise.resolve();
+    if (!targetId || chosen === null || canEdit === false) return Promise.resolve();
     setPreparing(true);
     setError('');
     return api.post(`/alphapulldown/targets/${targetId}/screen/sequences`, { listId: chosen })
       .then(res => setPrepared({ listId: chosen, ...res.data }))
       .catch(err => { setPrepared(null); setError(message(err)); })
       .finally(() => setPreparing(false));
-  }, [api, targetId, chosen]);
+  }, [api, targetId, chosen, canEdit]);
 
   // Choosing a list (or opening the page) makes its proteins the run's proteins.
   useEffect(() => { prepare(); }, [prepare]);
@@ -93,7 +94,8 @@ function ScreenTab({ coreApi, project, target, onNavigate }) {
       )}
       {prepared && !preparing && project && <MsaTab key={`${project.id}:${prepared.listId}`} coreApi={coreApi} project={project} onChanged={prepare} />}
       {prepared && !preparing && <ScreenPlanner key={`${target.id}:${prepared.listId}`} coreApi={coreApi} target={target} listId={prepared.listId} onStarted={setNewestId} />}
-      <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} />
+      {canEdit === false && <p className={styles.hint}>{READ_ONLY_REASON}</p>}
+      <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
     </div>
   );
 }

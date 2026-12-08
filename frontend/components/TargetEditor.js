@@ -16,6 +16,7 @@ import { formatDateTime } from '../utils/dates';
 import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 import { HelpIcon, HelpTip } from '../utils/help';
+import { READ_ONLY_REASON } from '../utils/access';
 
 const EVENT_WORDS = {
   saved: 'Bait saved',
@@ -94,7 +95,7 @@ function draftFrom(payload) {
 }
 
 // targetId null = a new target that has not been saved yet.
-function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
+function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSaved }) {
   const { api } = coreApi;
   const [payload, setPayload] = useState(null);
   const [draft, setDraft] = useState(null);
@@ -140,6 +141,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
         data: { project: res.data.project, readOnly: res.data.readOnly, readOnlyReason: res.data.readOnlyReason, ownerName: '', target: null, chimeraWarning: res.data.chimeraWarning }
       }));
     request
+      .then(res => (canEdit === false ? { data: { ...res.data, readOnly: true, readOnlyReason: READ_ONLY_REASON } } : res))
       .then(res => {
         const next = draftFrom(res.data);
         const baseline = snapshotOf(next);
@@ -160,7 +162,7 @@ function TargetEditor({ coreApi, projectId, targetId, onChanged, onSaved }) {
         setSaved(baseline);
       })
       .catch(err => setError(err.response?.data?.error || err.message));
-  }, [api, projectId, targetId, memory]);
+  }, [api, projectId, targetId, memory, canEdit]);
 
   // Remember unsaved edits as they are made; forget them once saved or reverted.
   useEffect(() => {

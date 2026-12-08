@@ -11,7 +11,7 @@ import shared from '../styles/SequencesTab.module.css';
 // 'new' for a target that has not been saved yet. selection: what core's
 // ProjectTabs says about the open tab. onSaved(id) is called when a new
 // target has just been saved; onChanged() after any other change.
-function TargetTab({ coreApi, project, targetId, selection, onChanged, onSaved }) {
+function TargetTab({ coreApi, project, targetId, selection, canEdit, onChanged, onSaved }) {
   if (!project) return <div className={shared.empty}>Open a project tab above to see its baits and runs.</div>;
 
   const isNew = typeof targetId !== 'number';
@@ -21,6 +21,7 @@ function TargetTab({ coreApi, project, targetId, selection, onChanged, onSaved }
       key={`${project.id}-${targetId}`}
       coreApi={coreApi}
       projectId={project.id}
+      canEdit={canEdit}
       targetId={isNew ? null : targetId}
       onChanged={onChanged}
       onSaved={onSaved}
