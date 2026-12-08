@@ -14,6 +14,7 @@ export const EMPTY_DEFINITION = {
   function: { on: false, text: '', fields: FUNCTION_FIELDS.map(([key]) => key), terms: [] },
   location: { on: false, categories: [], minTm: 1 },
   text: { on: false, query: '' },
+  chromosome: { on: false, ids: [] },
   reviewedOnly: false,
   ids: { text: '', mode: 'add' },
   added: [],

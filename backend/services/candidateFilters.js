@@ -20,6 +20,7 @@ const MAX_IDS = 5000;
 const MAX_PICKS = 5000;
 const MAX_TERMS = 100;
 const MAX_PHRASES = 50;
+const MAX_REPLICONS = 500;
 
 function whole(value, fallback, min, max) {
   const n = Math.round(Number(value));
@@ -49,6 +50,7 @@ function normalizeDefinition(raw) {
   const l = part('location');
   const t = part('text');
   const i = part('ids');
+  const c = part('chromosome');
   const fields = FUNCTION_FIELDS.filter(x => Array.isArray(f.fields) && f.fields.includes(x));
   return {
     includeBait: !!d.includeBait,
@@ -75,6 +77,8 @@ function normalizeDefinition(raw) {
       minTm: whole(l.minTm, 1, 1, 100)
     },
     text: { on: !!t.on, query: words(t.query, 1000) },
+    // replicon ids (chromosomes, plasmids...); the key "unplaced" is the proteins with no gene on the genome
+    chromosome: { on: !!c.on, ids: [...new Set((Array.isArray(c.ids) ? c.ids : []).slice(0, MAX_REPLICONS).map(x => String(x).slice(0, 200)).filter(Boolean))] },
     reviewedOnly: !!d.reviewedOnly,
     ids: { text: words(i.text, MAX_ID_TEXT), mode: i.mode === 'keep' ? 'keep' : 'add' },
     added: accessionList(d.added),
@@ -485,6 +489,40 @@ function evaluate(model, definition, baitAccessions = []) {
   }
   if (def.reviewedOnly) narrow('reviewed', 'Reviewed entries only', entry => (entry.reviewed ? true : null));
 
+  // The chromosomes (replicons) of the genome with how many of the proteins the
+  // other filters leave are on each; the chromosome filter itself comes last, so
+  // the counts say what ticking a chromosome would give.
+  const repliconIds = accession => [...new Set(genesFor(model, accession).map(g => g.replicon))];
+  const chromosomes = hasGenome ? model.genome.replicons.map(r => ({ id: r.id, length: r.length, circular: !!r.circular, genes: r.genes.length, candidates: 0 })) : [];
+  let unplaced = 0;
+  if (hasGenome) {
+    const at = new Map(chromosomes.map(c => [c.id, c]));
+    for (const accession of current) {
+      const ids = repliconIds(accession);
+      if (!ids.length) unplaced += 1;
+      ids.forEach(id => { if (at.has(id)) at.get(id).candidates += 1; });
+    }
+  }
+  if (def.chromosome.on) {
+    if (!hasGenome) cannot('Chromosome', noGenome);
+    else {
+      // a remembered chromosome this genome does not have is ignored
+      const known = new Set([...chromosomes.map(c => c.id), 'unplaced']);
+      const picked = def.chromosome.ids.filter(id => known.has(id));
+      if (!picked.length) {
+        cannot('Chromosome', 'no chromosome is ticked.');
+      } else {
+      const wanted = new Set(picked);
+      narrow('chromosome', `On ${picked.length === 1 ? picked[0] : `${picked.length} chromosomes or plasmids`}`, entry => {
+        const ids = repliconIds(entry.accession);
+        const found = ids.find(id => wanted.has(id));
+        if (found) return `chromosome: ${found}`;
+        return !ids.length && wanted.has('unplaced') ? 'not placed on the genome' : null;
+      });
+      }
+    }
+  }
+
   const filtered = narrowing > 0 ? current : new Set();
   const source = new Map([...filtered].map(a => [a, 'filter']));
   if (narrowing > 0) steps.push({ key: 'filtered', label: 'From the filters', ...counts(filtered, byAccession) });
@@ -550,6 +588,7 @@ function evaluate(model, definition, baitAccessions = []) {
     steps,
     rows,
     removed: removed.map(a => ({ accession: a, gene: byAccession.get(a).gene })),
+    chromosomes: { list: chromosomes, unplaced },
     ids: { total: ids.total, matched: ids.total - ids.unmatched.length, unmatched: ids.unmatched },
     warnings,
     anchors

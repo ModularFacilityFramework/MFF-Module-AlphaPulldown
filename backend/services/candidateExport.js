@@ -98,6 +98,7 @@ function methodsText(result, baitName) {
   say('location', `subcellular location in ${d.location.categories.join(', ')}${d.location.categories.includes('tm') ? ` (at least ${d.location.minTm} transmembrane helices)` : ''}`);
   say('text', `name or gene containing "${d.text.query.trim()}"`);
   say('ids', 'only the identifiers listed by the user');
+  say('chromosome', `on the chromosome${d.chromosome.ids.length === 1 ? '' : 's'} or plasmid${d.chromosome.ids.length === 1 ? '' : 's'} ${d.chromosome.ids.join(', ')}`);
   say('reviewed', 'reviewed (Swiss-Prot) entries only');
   if (used.length) out.push(`The following filters were applied one after another: ${used.map((u, i) => `(${i + 1}) ${u}`).join('; ')}.`);
   else out.push('No genome-wide filter was used.');

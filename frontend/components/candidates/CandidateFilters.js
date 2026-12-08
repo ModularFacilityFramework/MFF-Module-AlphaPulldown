@@ -121,6 +121,38 @@ function CandidateFilters({ api, base, definition: d, change, set, info, result,
         </div>
       </Section>
 
+      {(info.replicons || []).length > 1 && (
+        <Section {...section('chromosome')} title="Chromosome or plasmid" anchor="chromosome"
+          on={d.chromosome.on} onSwitch={on => change('chromosome', { on })} summary={summary('chromosome', d.chromosome.on)}>
+          <p className={shared.muted}>
+            <HelpTip tab="baits" tipKey="chromosome" anchor="chromosome">Tick one or more</HelpTip>
+            {': only proteins encoded on them stay. The number is how many proteins the other filters leave on each.'}
+          </p>
+          {info.replicons.map(r => {
+            const live = result && result.chromosomes ? result.chromosomes.list.find(c => c.id === r.id) : null;
+            return (
+              <div key={r.id} className={styles.row}>
+                <label>
+                  <input type="checkbox" checked={d.chromosome.ids.includes(r.id)}
+                    onChange={e => change('chromosome', { ids: toggle(d.chromosome.ids, r.id, e.target.checked), on: true })} />
+                  {` ${r.id}`}
+                </label>
+                <span className={shared.muted}>{`${count(r.length)} bp${r.circular ? ', circular' : ''} · ${count(r.genes)} genes${live ? ` · ${count(live.candidates)} of the proteins now` : ''}`}</span>
+              </div>
+            );
+          })}
+          {result && result.chromosomes && result.chromosomes.unplaced > 0 && (
+            <div className={styles.row}>
+              <label>
+                <input type="checkbox" checked={d.chromosome.ids.includes('unplaced')} onChange={e => change('chromosome', { ids: toggle(d.chromosome.ids, 'unplaced', e.target.checked), on: true })} />
+                {' Not placed on the genome'}
+              </label>
+              <span className={shared.muted}>{`${count(result.chromosomes.unplaced)} of the proteins now`}</span>
+            </div>
+          )}
+        </Section>
+      )}
+
       <Section {...section('ids')} title="Pasted or uploaded ids" anchor="ids" on={!!d.ids.text.trim()}
         summary={result && result.ids.total ? `${count(result.ids.matched)} of ${count(result.ids.total)} ids matched` : ''}>
         <textarea className={styles.idsBox} aria-label="Ids" placeholder="UniProt accessions, gene names or locus tags" value={d.ids.text} onChange={e => change('ids', { text: e.target.value.slice(0, 200000) })} />

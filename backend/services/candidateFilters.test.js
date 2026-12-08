@@ -140,3 +140,45 @@ test('proteins are found for picking by hand, an exact gene name first', () => {
   assert.deepStrictEqual(filters.searchProteins(model(), 't2').map(p => p.accession), ['P2']);
   assert.deepStrictEqual(filters.searchProteins(model(), 'x'), []);
 });
+
+// two replicons: chr (P1..P3), plasmid (P4, P5); P6 has no gene on the genome
+function twoReplicons() {
+  const lines = ['##sequence-region chr 1 5000', '##sequence-region plas 1 3000'];
+  [['chr', 100, 400], ['chr', 600, 900], ['chr', 1200, 1500], ['plas', 100, 400], ['plas', 600, 900]].forEach(([seq, s, e], i) => {
+    lines.push(`${seq}\tx\tgene\t${s}\t${e}\t.\t+\t.\tID=g${i + 1};locus_tag=T${i + 1};gene=gen${i + 1}`);
+  });
+  const genome = parseGff(lines.join('\n'));
+  const entries = Array.from({ length: 6 }, (_, i) => ({ accession: `P${i + 1}`, entry: `P${i + 1}_X`, gene: `gen${i + 1}`, description: `Protein ${i + 1}`, reviewed: i < 4, length: 100 }));
+  const genesOf = new Map(entries.slice(0, 5).map((e, i) => [e.accession, [i]]));
+  return { entries, annotation: new Map(), genome, genesOf };
+}
+
+test('the chromosome filter keeps proteins of the ticked replicons and counts each', () => {
+  const none = filters.evaluate(twoReplicons(), {}, []);
+  assert.deepStrictEqual(none.chromosomes.list.map(c => [c.id, c.genes, c.candidates]), [['chr', 3, 3], ['plas', 2, 2]]);
+  assert.strictEqual(none.chromosomes.unplaced, 1);
+  assert.deepStrictEqual(picked(none), []);
+
+  const plasmid = filters.evaluate(twoReplicons(), { chromosome: { on: true, ids: ['plas'] } }, []);
+  assert.deepStrictEqual(picked(plasmid), ['P4', 'P5']);
+  assert.match(plasmid.rows[0].why[0], /^chromosome: plas$/);
+
+  const both = filters.evaluate(twoReplicons(), { chromosome: { on: true, ids: ['plas', 'unplaced'] } }, []);
+  assert.deepStrictEqual(picked(both).sort(), ['P4', 'P5', 'P6']);
+
+  // combined with another filter, and the counts say what the other filters leave
+  const reviewed = filters.evaluate(twoReplicons(), { reviewedOnly: true, chromosome: { on: true, ids: ['chr'] } }, []);
+  assert.deepStrictEqual(picked(reviewed), ['P1', 'P2', 'P3']);
+  assert.deepStrictEqual(reviewed.chromosomes.list.map(c => c.candidates), [3, 1]);
+  assert.strictEqual(reviewed.chromosomes.unplaced, 0);
+});
+
+test('a chromosome filter with nothing ticked, or no genome, is not applied and says so', () => {
+  const empty = filters.evaluate(twoReplicons(), { chromosome: { on: true, ids: [] } }, []);
+  assert.deepStrictEqual(picked(empty), []);
+  assert.match(empty.warnings[0], /^Chromosome was not applied/);
+  const noGenome = { ...twoReplicons(), genome: null, genesOf: new Map() };
+  const result = filters.evaluate(noGenome, { chromosome: { on: true, ids: ['chr'] } }, []);
+  assert.match(result.warnings[0], /genome annotation is not available/);
+  assert.deepStrictEqual(result.chromosomes.list, []);
+});
