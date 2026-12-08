@@ -99,11 +99,34 @@ function proteomeSearchQuery(text) {
   return q;
 }
 
-async function searchProteomes({ query, size = 25 }) {
-  const params = new URLSearchParams({ query: proteomeSearchQuery(query), format: 'json', size: String(size) });
+// Words of an organism name must all be there (UniProt otherwise finds any of
+// them: "pseudomonas aeruginosa" matches 16,000 proteomes, shown in no useful order).
+function proteomeWordsQuery(q) {
+  const words = q.split(/\s+/).map(w => w.replace(/[^\p{L}\p{N}_-]/gu, '')).filter(w => w.length > 1);
+  return words.length > 1 ? words.join(' AND ') : (words[0] || q);
+}
+
+async function proteomePage(query, size) {
+  const params = new URLSearchParams({ query, format: 'json', size: String(size) });
   const res = await request(`${BASE}/proteomes/search?${params}`);
   const body = await res.json();
   return (body.results || []).map(describeProteomeRecord);
+}
+
+// The reference proteomes come first (there are few, and they are the ones
+// worth taking), then the others, the excluded ones last. A search for an id
+// or taxon is one question; one for words is asked for the references alone
+// and for the rest, so a reference is never lost among thousands of strains.
+async function searchProteomes({ query, size = 25 }) {
+  const q = proteomeSearchQuery(query);
+  if (/^(upid|taxonomy_id):/.test(q)) return proteomePage(q, size);
+  const base = `(${proteomeWordsQuery(q)})`;
+  const [references, others] = await Promise.all([
+    proteomePage(`${base} AND proteome_type:REFERENCE`, size),
+    proteomePage(`${base} AND NOT proteome_type:REFERENCE`, size)
+  ]);
+  const rest = others.filter(p => !references.some(r => r.upid === p.upid));
+  return [...references, ...rest.filter(p => !p.excluded), ...rest.filter(p => p.excluded)].slice(0, size * 2);
 }
 
 // Returns the FASTA text for the given accessions (UniProt silently omits

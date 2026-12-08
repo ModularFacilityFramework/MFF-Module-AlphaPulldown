@@ -62,3 +62,25 @@ test('the search box takes a proteome id, a taxon id or words of a name', () => 
   assert.strictEqual(u.proteomeSearchQuery(' 83333 '), 'taxonomy_id:83333');
   assert.strictEqual(u.proteomeSearchQuery('escherichia "coli"'), 'escherichia coli');
 });
+
+test('a search for organism words asks for the reference proteomes first and needs every word', async () => {
+  const asked = [];
+  const realFetch = global.fetch;
+  const record = (id, type) => ({ id, taxonomy: { scientificName: 'Pseudomonas aeruginosa' }, proteomeType: type });
+  global.fetch = async url => {
+    const query = new URL(url).searchParams.get('query');
+    asked.push(query);
+    const results = /AND NOT proteome_type:REFERENCE/.test(query)
+      ? [record('UP001000001', 'Excluded'), record('UP000000002', 'Non Reference proteome')]
+      : [record('UP000002438', 'Reference proteome')];
+    return { ok: true, status: 200, headers: new Map(), json: async () => ({ results }), text: async () => '' };
+  };
+  try {
+    const found = await u.searchProteomes({ query: 'Pseudomonas aeruginosa' });
+    assert.deepStrictEqual(found.map(p => p.upid), ['UP000002438', 'UP000000002', 'UP001000001']);
+    assert.ok(asked.includes('(Pseudomonas AND aeruginosa) AND proteome_type:REFERENCE'));
+    assert.ok(asked.includes('(Pseudomonas AND aeruginosa) AND NOT proteome_type:REFERENCE'));
+  } finally {
+    global.fetch = realFetch;
+  }
+});
