@@ -36,13 +36,3 @@ export function progressLine(job, now = Date.now()) {
 }
 
 export const actionName = job => (job.kind === 'check' ? 'Check' : 'Update');
-
-// What Update asks before it starts.
-export function confirmText(db) {
-  if (db.group === 'pdb' || db.id === 'pdb_mmcif' || db.id === 'pdb_seqres') {
-    return 'Update the PDB structures and sequences now? Only new and changed entries are downloaded, then pdb_seqres is replaced. It can take hours.';
-  }
-  const size = db.bytes ? ` (about ${formatBytes(db.bytes)} once unpacked)` : '';
-  const again = db.status === 'up_to_date' ? ' It is up to date: this downloads the same release again.' : '';
-  return `Download ${db.name} again${size}? The old file stays in use until the new one is whole.${again}`;
-}

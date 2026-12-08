@@ -113,7 +113,6 @@ function TemplateRedo({ api, updating, canRedo }) {
   }
 
   function redo(set) {
-    if (!window.confirm(`Redo the templates of ${count(set.older)} proteins of ${set.organism || set.upid}? Their sequence searches are kept. This submits jobs to the cluster.`)) return;
     act(api.post(`/alphapulldown/feature-runs/${set.runId}/redo-templates`));
   }
 

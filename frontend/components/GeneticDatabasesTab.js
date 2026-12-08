@@ -7,7 +7,7 @@ import own from '../styles/LibraryTab.module.css';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { count, formatBytes } from '../utils/libraryFormat';
 import { formatDate, formatDateTime } from '../utils/dates';
-import { STATUS, actionName, confirmText, fraction, isLive, progressLine } from '../utils/databases';
+import { STATUS, actionName, fraction, isLive, progressLine } from '../utils/databases';
 import { usePageState } from '../utils/pageState';
 import { HelpIcon, HelpTip } from '../utils/help';
 import TemplateRedo from './TemplateRedo';
@@ -209,7 +209,6 @@ function GeneticDatabasesTab({ coreApi, canEdit }) {
   }
 
   function start(database, kind) {
-    if (kind === 'update' && !window.confirm(confirmText(database))) return;
     act(api.post(`/alphapulldown/genetic-databases/${database.id}/${kind}`));
   }
 

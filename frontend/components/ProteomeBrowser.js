@@ -19,7 +19,6 @@ function ProteomeBrowser({ api, onAdd, adding, targetLabel }) {
   const [data, setData] = useState({ total: 0, items: [] });
   const [loadingEntries, setLoadingEntries] = useState(false);
   const [picked, setPicked] = useState(new Set());
-  const [confirmingAll, setConfirmingAll] = useState(false);
 
   const loadLibrary = useCallback(() => api.get('/alphapulldown/library')
     .then(res => setLibrary({
@@ -55,13 +54,11 @@ function ProteomeBrowser({ api, onAdd, adding, targetLabel }) {
     setFilter({ q: '', minLen: '', maxLen: '' });
     setPage(1);
     setPicked(new Set());
-    setConfirmingAll(false);
   }
 
   function updateFilter(field, value) {
     setFilter(f => ({ ...f, [field]: value }));
     setPage(1);
-    setConfirmingAll(false);
   }
 
   function togglePicked(accession) {
@@ -88,7 +85,6 @@ function ProteomeBrowser({ api, onAdd, adding, targetLabel }) {
   }
 
   function addAllMatching() {
-    setConfirmingAll(false);
     onAdd({ source: 'proteome', proteomeId: browsing.id, filter });
   }
 
@@ -160,18 +156,9 @@ function ProteomeBrowser({ api, onAdd, adding, targetLabel }) {
             <button type="button" className={styles.btnGreen} onClick={addPicked} disabled={adding || picked.size === 0}>
               {`Add ${picked.size.toLocaleString()} selected ${targetLabel}`}
             </button>
-            {confirmingAll ? (
-              <>
-                <button type="button" className={styles.btnRed} onClick={addAllMatching} disabled={adding}>
-                  {`Really add all ${data.total.toLocaleString()} ${targetLabel}?`}
-                </button>
-                <button type="button" className={styles.btnGray} onClick={() => setConfirmingAll(false)}>Cancel</button>
-              </>
-            ) : (
-              <button type="button" className={styles.btnBlue} onClick={() => setConfirmingAll(true)} disabled={adding || data.total === 0}>
-                {`Add all ${data.total.toLocaleString()} matching`}
-              </button>
-            )}
+            <button type="button" className={styles.btnBlue} onClick={addAllMatching} disabled={adding || data.total === 0}>
+              {`Add all ${data.total.toLocaleString()} matching`}
+            </button>
           </div>
           <div className={styles.tableWrapper}>
             <table className={styles.table}>
