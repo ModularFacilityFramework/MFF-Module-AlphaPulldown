@@ -25,6 +25,7 @@ const { buildFolds } = require('../services/screenFolds');
 const { readFoldResult } = require('../services/screenResults');
 const { firstReason } = require('../services/screenReason');
 const screenSpeed = require('../services/screenSpeed');
+const screenFiles = require('../services/screenFiles');
 const { loadSamples, recordSamples } = require('../services/speedRecorder');
 const manifest = require('../../module.manifest.json');
 
@@ -179,17 +180,12 @@ module.exports = function buildRouter(coreApi) {
     for (let b = 0; b < batches.length; b += 1) {
       const seq = firstSeq + b;
       const batchDir = path.join(dir, `batch-${seq}`);
-      await workspaceFiles.mkdir(rootPath, path.join(batchDir, 'logs'));
-      await workspaceFiles.mkdir(rootPath, path.join(batchDir, 'folds'));
-      await workspaceFiles.mkdir(rootPath, path.join(batchDir, 'work'));
       const files = screenPlan.buildBatchFiles({
         slug: `ap-scr-${screenId}-${seq}`,
         settings: { ...settings, ...mamba },
         site, email, options, predictor, featureDirs, folds: batches[b].folds, klass: batches[b].klass
       });
-      for (const [fileName, content] of Object.entries(files)) {
-        await workspaceFiles.writeFile(rootPath, path.join(batchDir, fileName), content, { mode: fileName.endsWith('.sh') ? 0o755 : 0o644 });
-      }
+      await screenFiles.writeBatchFiles(rootPath, batchDir, files);
       const made = await conn.query('INSERT INTO alphapulldown_screen_batches (screen_id, seq, folds) VALUES (?, ?, ?)', [screenId, seq, batches[b].folds.length]);
       const batchId = Number(made.insertId);
       await conn.query(
@@ -255,7 +251,7 @@ module.exports = function buildRouter(coreApi) {
         environment: info.settings.env_name, createdAt: new Date().toISOString()
       };
       await conn.query('UPDATE alphapulldown_screens SET provenance_json = ?, run_dir = ? WHERE id = ?', [JSON.stringify(record), path.join(SCREEN_DIRNAME, `screen-${screenId}`), screenId]);
-      await workspaceFiles.writeFile(rootPath, path.join(dir, 'provenance.json'), `${JSON.stringify(record, null, 2)}\n`);
+      await screenFiles.writeProvenance(rootPath, dir, record);
       submittedAny = await launch(conn, req, {
         screenId, dir, rootPath, batches, firstSeq: 1, settings: info.settings, site: info.site, email, options: info.options, predictor: info.predictor, featureDirs: info.featureDirs, refuseFirst: true
       });
