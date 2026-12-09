@@ -140,7 +140,7 @@ function FeatureDetail({ run, onDownload }) {
       {run.failed.length > 0 && (
         <Section id="failed" title={`Failed proteins (${count(run.failed.length)})`}>
           <ul className={own.warnList}>
-            {run.failed.slice(0, 200).map(f => <li key={f.name} className={own.warnItem}><span className={shared.mono}>{f.name}</span>{` (${count(f.length)} residues): ${f.error ? f.error.slice(-300) : f.status === 'oom' ? 'out of memory' : `exit code ${f.exit}`}`}</li>)}
+            {run.failed.slice(0, 200).map(f => <li key={f.name} className={own.warnItem}><span className={shared.mono}>{f.name}</span>{` (${count(f.length)} residues): ${f.error ? f.error.slice(-300) : f.status === 'oom' ? 'out of memory' : `exit code ${f.exit}`}`}{f.gaveUp ? ` Failed ${f.attempts} times; it is not tried again by itself.` : ''}</li>)}
           </ul>
         </Section>
       )}

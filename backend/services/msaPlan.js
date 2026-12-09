@@ -554,6 +554,14 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
     'if [ "$code" -ne 0 ]; then echo "Stopped before searching: environment check failed (exit $code)." >&2; exit "$code"; fi',
     `echo "Searching ${count} proteins, ${resources.parallel} at a time"`,
     `seq 1 ${count} | xargs -P ${resources.parallel} -n 1 bash ./run_one.sh`,
+    ...(service ? [
+      '# xargs ends with 123 when some protein failed. Every one is recorded in',
+      '# timings.tsv with its reason, and the others were searched all the same:',
+      '# the batch itself has done its work and ends well.',
+      'code=$?',
+      '[ "$code" -ne 123 ] || code=0',
+      'exit "$code"'
+    ] : []),
     ''
   );
   return lines.join('\n');

@@ -86,11 +86,27 @@ function neverStarted(run, jobs, results, submitting) {
     && jobs.every(j => !j.slurm_job_id && (j.state === 'REFUSED' || j.state === 'NOT_SENT'));
 }
 
+// A protein is searched again by itself this many times; after that it is
+// listed with its reason and left to somebody to look at (Resume still tries).
+const MAX_PROTEIN_ATTEMPTS = 3;
+// Automatic restarts in a row that brought not one more feature before they stop.
+const MAX_IDLE_RESTARTS = 3;
+
+// How often each protein's search failed (it ended with an error or ran out of memory).
+function failedAttempts(results) {
+  const out = new Map();
+  results.forEach(r => {
+    if (r.status === 'failed' || r.status === 'oom') out.set(r.name, (out.get(r.name) || 0) + 1);
+  });
+  return out;
+}
+
 // results: rows { name, status, ... } oldest first. done: Set of names with a
 // feature file. Each protein of `names` counts once.
 function counts(names, done, results, liveJobIds) {
   const latest = new Map();
   results.forEach(r => latest.set(r.name, r));
+  const tries = failedAttempts(results);
   const out = { total: names.length, done: 0, running: 0, failed: 0, left: 0 };
   const failed = [];
   names.forEach(name => {
@@ -99,10 +115,32 @@ function counts(names, done, results, liveJobIds) {
     else if (r && r.status === 'running' && liveJobIds.has(Number(r.job_id))) out.running += 1;
     else if (r && (r.status === 'failed' || r.status === 'oom')) {
       out.failed += 1;
-      failed.push({ name, length: r.length, status: r.status, exit: r.exit_code, error: r.error });
+      failed.push({ name, length: r.length, status: r.status, exit: r.exit_code, error: r.error, attempts: tries.get(name) || 1, gaveUp: (tries.get(name) || 1) >= MAX_PROTEIN_ATTEMPTS });
     } else out.left += 1;
   });
   return { counts: out, failed };
+}
+
+// Whether a run that has stopped on its own (every job over, proteins left)
+// is started again by itself, and with which proteins: the ones without
+// features that have not failed MAX_PROTEIN_ATTEMPTS times. It stops trying
+// when MAX_IDLE_RESTARTS restarts in a row (the run's log, newest first, as
+// rows { action, detail } with \"done N\" in the detail) produced no new feature. A run
+// somebody stopped is never started.
+function autoResume({ runStatus, state, proteins, done, results, events }) {
+  if (runStatus === 'stopped' || state !== 'interrupted') return { resume: false, names: [], reason: '' };
+  const tries = failedAttempts(results);
+  const names = proteins.filter(p => !done.has(p.name) && (tries.get(p.name) || 0) < MAX_PROTEIN_ATTEMPTS);
+  if (names.length === 0) return { resume: false, names: [], reason: 'Only proteins that failed repeatedly are left.' };
+  let idle = 0;
+  for (const e of events) {
+    if (e.action !== 'auto-resumed') break;
+    const was = /done (\d+)/.exec(e.detail || '');
+    if (!was || Number(was[1]) !== done.size) break;
+    idle += 1;
+  }
+  if (idle >= MAX_IDLE_RESTARTS) return { resume: false, names: [], reason: `Restarted by itself ${MAX_IDLE_RESTARTS} times without a new feature; waiting for somebody to look.` };
+  return { resume: true, names, reason: '' };
 }
 
 function median(sorted) {
@@ -242,6 +280,6 @@ function logCsv({ events, results, jobs, who, showNodes }) {
 }
 
 module.exports = {
-  MAX_JOBS, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
-  chooseProteins, batches, batchResources, isLive, jobCounts, runState, neverStarted, counts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, timeLeft, jobsAtOnce, estimate, logCsv
+  MAX_JOBS, MAX_PROTEIN_ATTEMPTS, MAX_IDLE_RESTARTS, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
+  chooseProteins, batches, batchResources, isLive, jobCounts, runState, neverStarted, counts, autoResume, failedAttempts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, timeLeft, jobsAtOnce, estimate, logCsv
 };
