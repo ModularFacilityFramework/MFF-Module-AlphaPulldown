@@ -11,6 +11,7 @@ import CandidateTable from './candidates/CandidateTable';
 import SavedLists from './candidates/SavedLists';
 import ProteinPicker from './candidates/ProteinPicker';
 import OutsideProteins from './candidates/OutsideProteins';
+import CollapsibleList, { candidatesText } from './CollapsibleList';
 import Section, { stepText } from './candidates/Section';
 import { usePageDraft, usePageState } from '../utils/pageState';
 import { completeDefinition, saveFile, strandWord } from '../utils/candidates';
@@ -314,7 +315,9 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
           ) : (
             <>
               {result.total > result.rows.length && <div className={shared.warningBanner}>{`${count(result.total)} proteins: only the first ${count(result.rows.length)} are shown. Narrow the list before saving it.`}</div>}
-              <CandidateTable rows={result.rows} readOnly={context.readOnly} onRemove={remove} />
+              <CollapsibleList stateKey={`candidates:${target.id}`} summary={candidatesText(result.total)}>
+                <CandidateTable rows={result.rows} readOnly={context.readOnly} onRemove={remove} />
+              </CollapsibleList>
               <div className={shared.controls}>
                 <button type="button" className={shared.btnGray} onClick={() => exportCurrent('csv')}>Export CSV</button>
                 <button type="button" className={shared.btnGray} onClick={() => exportCurrent('fasta')}>Export FASTA</button>

@@ -7,6 +7,7 @@ import { HelpIcon } from '../../utils/help';
 import { formatDateTime } from '../../utils/dates';
 import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import CollapsibleList, { candidatesText } from '../CollapsibleList';
 import { STATE_TEXT, estimateText, foldsToCsv, formatScore, judgeValue } from '../../utils/screenPatterns';
 
 const message = err => err.response?.data?.error || err.message;
@@ -64,7 +65,9 @@ function Results({ coreApi, screen }) {
 
   if (error && !data) return <p className={styles.errorText}>{error}</p>;
   if (!data) return <p className={styles.muted}>Reading the results…</p>;
+  const candidateCount = new Set(data.folds.filter(f => f.candidate && !f.control).map(f => f.candidate)).size;
   return (
+    <CollapsibleList stateKey={`screen-results:${screen.targetId}`} summary={candidatesText(candidateCount, `, ${count(data.folds.length)} folds`)}>
     <div>
       <div className={styles.controls}>
         <label>State <select className={styles.select} value={stateFilter} onChange={e => setStateFilter(e.target.value)}>
@@ -120,6 +123,7 @@ function Results({ coreApi, screen }) {
         </table>
       </div>
     </div>
+    </CollapsibleList>
   );
 }
 

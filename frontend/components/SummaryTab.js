@@ -8,6 +8,7 @@ import { HelpIcon, HelpTip } from '../utils/help';
 import { formatDateTime } from '../utils/dates';
 import { count } from '../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
+import CollapsibleList, { candidatesText } from './CollapsibleList';
 import { formatScore } from '../utils/screenPatterns';
 import { FLAG_TEXT, engineLabel } from '../utils/modelling';
 
@@ -159,6 +160,7 @@ function Summary({ coreApi, screen }) {
           {data.agreement.map(a => (a.rho === null ? `${engineLabel(a.engine)}: too few folds to compare` : `${engineLabel(a.engine)} follows the screen's interface ipTM with rank correlation ${a.rho.toFixed(2)} over ${count(a.n)} folds`)).join('. ')}.
         </p>
       )}
+      <CollapsibleList stateKey={`summary:${sid}`} summary={candidatesText(new Set(data.rows.filter(r => r.candidate).map(r => r.candidate)).size, `, ${count(data.rows.length)} folds`)}>
       <div className={styles.controls}>
         <label>Search <input className={styles.input} type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
         {field('Least interface ipTM', 'min_interface_iptm', minIface, setMinIface)}
@@ -217,6 +219,7 @@ function Summary({ coreApi, screen }) {
           </tbody>
         </table>
       </div>
+      </CollapsibleList>
       {open && <Detail data={data} row={open} />}
     </div>
   );
