@@ -48,3 +48,22 @@ test('an empty folder gives nothing, not an error', async () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('an AlphaFold-Multimer fold is read from its ranking file and AlphaJudge row', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'screenres-'));
+  try {
+    const fold = path.join(root, 'folds', '2');
+    fs.mkdirSync(path.join(fold, 'out', 'A_and_B'), { recursive: true });
+    fs.writeFileSync(path.join(fold, 'out', 'A_and_B', 'ranking_debug.json'), JSON.stringify({ 'iptm+ptm': { m1: 0.41, m2: 0.77, m3: 0.6 }, order: ['m2', 'm3', 'm1'] }));
+    fs.writeFileSync(path.join(fold, 'out', 'A_and_B', 'ranked_0.pdb'), 'ATOM\n');
+    fs.writeFileSync(path.join(fold, 'scores_summary.csv'), 'jobs,iptm,ipsae\nA_and_B,0.8,0.5\n');
+    const result = await readFoldResult(root, fold, []);
+    assert.strictEqual(result.scores.rankingScore, 0.77);
+    assert.strictEqual(result.scores.iptm, 0.8);
+    assert.strictEqual(result.scores.predictor, 'multimer');
+    assert.strictEqual(result.judge.ipsae, 0.5);
+    assert.match(result.model, /ranked_0\.pdb$/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

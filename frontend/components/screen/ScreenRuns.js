@@ -157,7 +157,7 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
           const finished = c.done + c.failed + c.oom + c.stopped;
           return (
             <li key={s.id}>
-              <strong>{s.name}</strong>{` · ${formatDateTime(s.createdAt)} · ${count(c.done)} of ${count(s.total - c.too_big)} folds done`}
+              <strong>{s.name}</strong>{` · ${formatDateTime(s.createdAt)}${s.predictor === 'multimer' ? ' · AlphaFold-Multimer' : ''} · ${count(c.done)} of ${count(s.total - c.too_big)} folds done`}
               {c.running > 0 ? `, ${count(c.running)} running` : ''}{c.failed + c.oom > 0 ? `, ${count(c.failed + c.oom)} failed` : ''}{c.stopped > 0 ? `, ${count(c.stopped)} stopped` : ''}
               {s.active ? (s.remaining && s.remaining.available ? ` · ${estimateText(s.remaining, true)}` : '') : finished > 0 ? ' · finished' : ''}
               {s.statusError ? ` · ${s.statusError}` : ''}{' '}

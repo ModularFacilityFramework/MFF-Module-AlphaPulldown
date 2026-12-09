@@ -75,6 +75,17 @@ function parseCsv(text) {
   });
 }
 
+// AlphaFold-Multimer's ranking_debug.json ({ "iptm+ptm": { model: score }, order }) ->
+// the best model's ranking score (0.8 ipTM + 0.2 pTM); null when it has none.
+function multimerRanking(text) {
+  try {
+    const scores = Object.values((JSON.parse(text) || {})['iptm+ptm'] || {}).filter(v => typeof v === 'number' && Number.isFinite(v));
+    return scores.length ? Math.max(...scores) : null;
+  } catch (err) {
+    return null;
+  }
+}
+
 // Fold's files -> { scores, judge, model } where scores is scoreFold's answer
 // (or null when the fold has no summary file) and judge is the first row of
 // AlphaJudge's CSV as read (all its columns), or null.
@@ -104,6 +115,25 @@ async function readFoldResult(root, foldDir, foldChains) {
   } catch (err) {
     judge = null;
   }
+  if (!summary) {
+    // AlphaFold-Multimer: no summary file; the ranking and AlphaJudge's row are what there is
+    const rankingFile = await findFile(root, foldDir, 'ranking_debug.json');
+    if (rankingFile) {
+      let ranking = null;
+      try {
+        ranking = multimerRanking(await workspaceFiles.readFile(root, rankingFile, 'utf8', { maxBytes: MAX_SUMMARY_BYTES }));
+      } catch (err) {
+        ranking = null;
+      }
+      const pdb = await findFile(root, foldDir, 'ranked_0.pdb');
+      const own = judge && typeof judge.iptm === 'number' ? judge.iptm : null;
+      return {
+        scores: { ...scoreFold({ summary: { ranking_score: ranking, iptm: own }, observed: [], foldChains }), predictor: 'multimer' },
+        judge,
+        model: pdb ? path.relative(foldDir, pdb) : null
+      };
+    }
+  }
   return {
     scores: summary ? scoreFold({ summary, observed, foldChains }) : null,
     judge,
@@ -111,4 +141,4 @@ async function readFoldResult(root, foldDir, foldChains) {
   };
 }
 
-module.exports = { parseCsv, findFile, readFoldResult };
+module.exports = { parseCsv, findFile, readFoldResult, multimerRanking };

@@ -109,11 +109,12 @@ module.exports = function buildRouter(coreApi) {
     const site = siteConfig.screenSettings();
     const workspace = await coreApi.getUserWorkspacePath(req.user);
     const options = screenPlan.cleanOptions((body || {}).options);
+    const predictor = screenPlan.cleanPredictor((body || {}).predictor);
     const maxResidues = maxResiduesOf(body);
     const bait = input.rows.filter(r => r.role === 'bait').map(r => ({ name: r.name, length: r.length, copies: r.copies, sequence: r.sequence }));
     const candidates = input.rows.filter(r => r.role === 'candidate').map(r => ({ name: r.name, length: r.length, description: r.description, sequence: r.sequence, outside: !!r.outside }));
     const built = buildFolds({ bait, candidates, patterns: (body || {}).patterns, maxResidues });
-    const problems = [...built.problems, ...screenPlan.screenProblems({ site, settings })];
+    const problems = [...built.problems, ...screenPlan.screenProblems({ site, settings, predictor })];
     if (!workspace.active) problems.push('Workspace storage is not available for your account, so there is nowhere to write the run.');
 
     // Where the features of each protein are, and which are missing.
@@ -136,7 +137,7 @@ module.exports = function buildRouter(coreApi) {
       }
     }
     if (built.folds.length > 0 && built.summary.toRun === 0) problems.push('Every fold is above the size limit, so nothing would be run.');
-    return { input, settings, site, workspace, options, maxResidues, built, problems, missing, featureDirs, candidates };
+    return { input, settings, site, workspace, options, predictor, maxResidues, built, problems, missing, featureDirs, candidates };
   }
 
   function describePlan(info, samples) {
@@ -146,6 +147,7 @@ module.exports = function buildRouter(coreApi) {
       problems: info.problems,
       summary: info.built.summary,
       options: info.options,
+      predictor: info.predictor,
       maxResidues: info.maxResidues,
       candidates: info.candidates.length,
       missingFeatures: { count: info.missing.length, names: info.missing.slice(0, 10) },
@@ -155,7 +157,7 @@ module.exports = function buildRouter(coreApi) {
       // large folds ask for the big cards only when the site says which and where the cut is
       sizeClasses: smallMax > 0 ? { smallMax, large: batches.filter(b => b.klass === 'large').reduce((n, b) => n + b.folds.length, 0), gresLarge: info.site.gresLarge } : null,
       // from the timed folds of earlier screens; { available: false } until there are enough
-      estimate: screenSpeed.estimateFolds({ samples, folds: info.built.folds.filter(f => !f.tooBig), options: info.options, site: info.site }),
+      estimate: screenSpeed.estimateFolds({ samples, folds: info.built.folds.filter(f => !f.tooBig), options: info.options, predictor: info.predictor, site: info.site }),
       sample: info.built.folds.slice(0, 8).map(f => ({ spec: f.spec, residues: f.residues, pattern: f.pattern, control: f.control, tooBig: f.tooBig }))
     };
   }
@@ -171,7 +173,7 @@ module.exports = function buildRouter(coreApi) {
   // refuseFirst: a definite refusal of the first job (before anything was
   // sent) is an error; any other refusal leaves that batch NOT_SUBMITTED.
   // Returns whether any job was (or may have been) queued.
-  async function launch(conn, req, { screenId, dir, rootPath, batches, firstSeq, settings, site, email, options, featureDirs, refuseFirst }) {
+  async function launch(conn, req, { screenId, dir, rootPath, batches, firstSeq, settings, site, email, options, predictor, featureDirs, refuseFirst }) {
     const mamba = siteConfig.mambaSettings();
     let submittedAny = false;
     for (let b = 0; b < batches.length; b += 1) {
@@ -183,7 +185,7 @@ module.exports = function buildRouter(coreApi) {
       const files = screenPlan.buildBatchFiles({
         slug: `ap-scr-${screenId}-${seq}`,
         settings: { ...settings, ...mamba },
-        site, email, options, featureDirs, folds: batches[b].folds, klass: batches[b].klass
+        site, email, options, predictor, featureDirs, folds: batches[b].folds, klass: batches[b].klass
       });
       for (const [fileName, content] of Object.entries(files)) {
         await workspaceFiles.writeFile(rootPath, path.join(batchDir, fileName), content, { mode: fileName.endsWith('.sh') ? 0o755 : 0o644 });
@@ -218,9 +220,9 @@ module.exports = function buildRouter(coreApi) {
     const { email } = await getRequestContext(coreApi, req);
     const name = String((req.body || {}).name || '').trim().slice(0, 100) || `${info.input.list.name} (${new Date().toISOString().slice(0, 10)})`;
     const created = await conn.query(
-      `INSERT INTO alphapulldown_screens (project_id, owner_id, target_id, list_id, name, patterns_json, options_json, max_residues)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [link.id, req.user.id, info.input.row.id, info.input.list.id, name, JSON.stringify(req.body.patterns), JSON.stringify(info.options), info.maxResidues]
+      `INSERT INTO alphapulldown_screens (project_id, owner_id, target_id, list_id, name, predictor, patterns_json, options_json, max_residues)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [link.id, req.user.id, info.input.row.id, info.input.list.id, name, info.predictor, JSON.stringify(req.body.patterns), JSON.stringify(info.options), info.maxResidues]
     );
     const screenId = Number(created.insertId);
     const screen = { id: screenId };
@@ -246,7 +248,7 @@ module.exports = function buildRouter(coreApi) {
       }
       const record = {
         module: { id: manifest.id, version: manifest.version },
-        predictor: 'alphafold3', options: info.options, patterns: req.body.patterns, maxResidues: info.maxResidues,
+        predictor: info.predictor, options: info.options, patterns: req.body.patterns, maxResidues: info.maxResidues,
         list: { id: info.input.list.id, name: info.input.list.name },
         proteome: { upid: info.input.proteome.upid, release: info.input.proteome.release_name, subset: info.input.proteome.subset, sha256: info.input.proteome.sha256 },
         featureDirs: info.featureDirs.map(d => path.basename(d)),
@@ -255,7 +257,7 @@ module.exports = function buildRouter(coreApi) {
       await conn.query('UPDATE alphapulldown_screens SET provenance_json = ?, run_dir = ? WHERE id = ?', [JSON.stringify(record), path.join(SCREEN_DIRNAME, `screen-${screenId}`), screenId]);
       await workspaceFiles.writeFile(rootPath, path.join(dir, 'provenance.json'), `${JSON.stringify(record, null, 2)}\n`);
       submittedAny = await launch(conn, req, {
-        screenId, dir, rootPath, batches, firstSeq: 1, settings: info.settings, site: info.site, email, options: info.options, featureDirs: info.featureDirs, refuseFirst: true
+        screenId, dir, rootPath, batches, firstSeq: 1, settings: info.settings, site: info.site, email, options: info.options, predictor: info.predictor, featureDirs: info.featureDirs, refuseFirst: true
       });
     } catch (err) {
       if (!submittedAny) {
@@ -342,7 +344,7 @@ module.exports = function buildRouter(coreApi) {
       const samples = [];
       for (const batch of batches) {
         const timings = msaPlan.parseTimings(await readTextIfExists(root, path.join(dir, `batch-${batch.seq}`, 'timings.tsv')));
-        samples.push(...screenSpeed.samplesFromTimings(timings, { options, site }));
+        samples.push(...screenSpeed.samplesFromTimings(timings, { options, predictor: screen.predictor, site }));
       }
       return await recordSamples(conn, samples);
     } catch (err) {
@@ -391,7 +393,7 @@ module.exports = function buildRouter(coreApi) {
     if (!samples) return null;
     const left = parts.folds.filter(f => f.state === 'pending' || f.state === 'running');
     return screenSpeed.estimateFolds({
-      samples, folds: left.map(f => ({ residues: Number(f.residues) })), options: screenPlan.cleanOptions(parseJson(screen.options_json, {})), site: siteConfig.screenSettings()
+      samples, folds: left.map(f => ({ residues: Number(f.residues) })), options: screenPlan.cleanOptions(parseJson(screen.options_json, {})), predictor: screen.predictor, site: siteConfig.screenSettings()
     });
   }
 
@@ -517,7 +519,7 @@ module.exports = function buildRouter(coreApi) {
     if (left.length === 0) throw httpError(409, 'Nothing is left to resume: every fold is done or failed.');
     const settings = await loadSettings(conn, req.user.id);
     const site = siteConfig.screenSettings();
-    const problems = screenPlan.screenProblems({ site, settings });
+    const problems = screenPlan.screenProblems({ site, settings, predictor: screenPlan.cleanPredictor(screen.predictor) });
     if (problems.length > 0) throw httpError(400, problems[0]);
     const dir = screenPath(workspace, link, screen);
     const featureDirs = (await readTextIfExists(workspace.path, path.join(dir, 'batch-1', 'feature_dirs.txt'))).split('\n').filter(Boolean);
@@ -529,7 +531,7 @@ module.exports = function buildRouter(coreApi) {
     const { email } = await getRequestContext(coreApi, req);
     await launch(conn, req, {
       screenId: screen.id, dir, rootPath: workspace.path, batches, firstSeq, settings, site, email,
-      options: screenPlan.cleanOptions(parseJson(screen.options_json, {})), featureDirs, refuseFirst: false
+      options: screenPlan.cleanOptions(parseJson(screen.options_json, {})), predictor: screenPlan.cleanPredictor(screen.predictor), featureDirs, refuseFirst: false
     });
     res.json({ success: true, folds: rows.length, batches: batches.length });
   }));

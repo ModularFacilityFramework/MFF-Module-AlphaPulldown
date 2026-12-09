@@ -194,3 +194,30 @@ test('large folds go to batches of their own that ask for the big cards', () => 
   const none = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: ['/x'], folds: [mixed[1]], klass: 'large' });
   assert.match(none['submit.sh'], /#SBATCH --gres=gpu:1/);
 });
+
+test('a multimer batch converts the features inside its own folder and never reads a pickle from a shared one', () => {
+  const settings = { env_manager: 'micromamba', env_name: 'e' };
+  const site = { partition: 'gpu', gres: 'gpu:1', gresLarge: '', weightsDir: '/w', af2WeightsDir: '/af2', judgeEnv: 'alphajudge' };
+  const files = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: { seeds: 2, recycles: 3 }, featureDirs: ['/lib/set', '/own/features'], folds: [{ ord: 1, spec: 'A,1;B,2', residues: 10 }], predictor: 'multimer' });
+  assert.match(files['af3_to_af2_features.py'], /def feature_dict_for/);
+  const script = files['run_fold.sh'];
+  assert.match(script, /af3_to_af2_features\.py --out af2feat/);
+  assert.match(script, /--monomer_objects_dir="\$PWD\/af2feat"/);
+  assert.doesNotMatch(script, /--monomer_objects_dir="\$dirs"/);
+  assert.match(script, /--fold_backend=alphafold2/);
+  assert.match(script, /--data_dir='?\/af2'?/);
+  assert.match(script, /--num_predictions_per_model=2 /);
+  assert.match(script, /ranking_debug\.json/);
+  const af3 = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: ['/x'], folds: [{ ord: 1, spec: 'A,1;B,1', residues: 10 }] });
+  assert.strictEqual(af3['af3_to_af2_features.py'], undefined);
+  assert.match(af3['run_fold.sh'], /--fold_backend=alphafold3/);
+});
+
+test('a multimer screen needs the AlphaFold 2 weights, an AlphaFold 3 one does not', () => {
+  const settings = { env_name: 'e' };
+  const site = { weightsProblem: '', af2WeightsProblem: 'The AlphaFold 2 model parameters folder is not set' };
+  assert.match(plan.screenProblems({ site, settings, predictor: 'multimer' }).join(' '), /AlphaFold 2 model parameters/);
+  assert.deepStrictEqual(plan.screenProblems({ site, settings }), []);
+  assert.strictEqual(plan.cleanPredictor('multimer'), 'multimer');
+  assert.strictEqual(plan.cleanPredictor('x'), 'alphafold3');
+});

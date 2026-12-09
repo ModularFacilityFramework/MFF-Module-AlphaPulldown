@@ -8,8 +8,9 @@ const { describeLengths } = require('./cofoldPlan');
 const { splitBatches } = require('./screenPlan');
 
 // What was run: seeds, samples per seed and recycles change the time.
-function screenMethod(options) {
+function screenMethod(options, predictor) {
   const o = options || {};
+  if (predictor === 'multimer') return `af2m-s${Number(o.seeds) || 1}-r${Number(o.recycles) || 1}`;
   return `af3-s${Number(o.seeds) || 1}-d${Number(o.diffusionSamples) || 1}-r${Number(o.recycles) || 1}`;
 }
 
@@ -27,8 +28,8 @@ function foldHardware(residues, site) {
 // parsed rows of timings.tsv -> samples. A fold that was skipped (it already
 // had its result) took no time; a "failed" row of 0 seconds is the job's own
 // set-up check failing, which says nothing about the fold.
-function samplesFromTimings(timings, { options, site }) {
-  const method = screenMethod(options);
+function samplesFromTimings(timings, { options, predictor, site }) {
+  const method = screenMethod(options, predictor);
   return timings
     .filter(t => t.status === 'ok' || t.status === 'oom' || (t.status === 'failed' && t.seconds > 0))
     .map(t => ({
@@ -45,7 +46,7 @@ function samplesFromTimings(timings, { options, site }) {
 // working on each size class with its own cards and its own jobs: the folds of
 // a job run one after the other, jobs run side by side. null when there is
 // nothing to run, { available: false } when there are too few samples.
-function estimateFolds({ samples, folds, options, site }) {
+function estimateFolds({ samples, folds, options, predictor, site }) {
   const todo = folds.filter(f => f.residues > 0);
   if (todo.length === 0) return null;
   const smallMax = site.gresLarge ? site.smallMaxResidues : 0;
@@ -58,7 +59,7 @@ function estimateFolds({ samples, folds, options, site }) {
     entry.jobs += 1;
     classes.set(hardware, entry);
   }
-  const method = screenMethod(options);
+  const method = screenMethod(options, predictor);
   const parts = [...classes.values()].map(c => estimateRun({
     samples, profile: { method, hardware: c.hardware }, complexes: describeLengths(c.lengths), slots: c.jobs, unitsPerJob: 1
   }));

@@ -45,3 +45,10 @@ test('no estimate without enough samples, then an estimate by size class', () =>
   // other settings have no samples at all
   assert.strictEqual(estimateFolds({ samples, folds, options: { ...options, seeds: 5 }, site }).available, false);
 });
+
+test('multimer samples carry their own method label', () => {
+  assert.strictEqual(screenMethod(options, 'multimer'), 'af2m-s1-r10');
+  const [sample] = samplesFromTimings([{ index: 1, length: 800, seconds: 120, exit: 0, status: 'ok' }], { options, predictor: 'multimer', site });
+  assert.strictEqual(sample.method, 'af2m-s1-r10');
+  assert.ok(sanitiseSample(sample, '2026-12-09'));
+});

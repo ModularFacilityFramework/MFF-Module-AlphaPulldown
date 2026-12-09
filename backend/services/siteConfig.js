@@ -79,9 +79,12 @@ function screenSettings(cfg = getConfig()) {
     return raw !== undefined && WORD.test(String(raw).trim()) ? String(raw).trim() : fallback;
   };
   const weights = resolveDir(cfg, 'AF3_WEIGHTS_DIR', 'The AlphaFold 3 model parameters folder');
+  const af2 = resolveDir(cfg, 'AF2_WEIGHTS_DIR', 'The AlphaFold 2 model parameters folder (the one that holds params/)');
   return {
     weightsDir: weights.dir,
     weightsProblem: weights.problem,
+    af2WeightsDir: af2.dir,
+    af2WeightsProblem: af2.problem,
     partition: word('SCREEN_PARTITION', SCREEN_DEFAULTS.partition),
     gres: word('SCREEN_GRES', SCREEN_DEFAULTS.gres),
     // folds above smallMaxResidues ask for gresLarge (the big cards); both must be set

@@ -13,6 +13,8 @@
 // failing does not stop the batch. Each fold appends one line to timings.tsv in
 // the same layout as feature runs (index, residues, seconds, exit, status,
 // start, end, node, job).
+const fs = require('fs');
+const path = require('path');
 const { shellQuote, activationLines, parseSlurmTime, formatSlurmTime } = require('./msaPlan');
 
 const DEFAULT_OPTIONS = { seeds: 1, diffusionSamples: 5, recycles: 10 };
@@ -32,6 +34,16 @@ function cleanOptions(raw = {}) {
     diffusionSamples: whole(raw.diffusionSamples, 1, 20, DEFAULT_OPTIONS.diffusionSamples),
     recycles: whole(raw.recycles, 1, 20, DEFAULT_OPTIONS.recycles)
   };
+}
+
+const PREDICTORS = ['alphafold3', 'multimer'];
+const PREDICTOR_NAMES = { alphafold3: 'AlphaFold 3', multimer: 'AlphaFold-Multimer' };
+// The converter that builds AlphaFold 2 features from the stored AlphaFold 3 ones;
+// each multimer batch gets its own copy in its folder.
+const CONVERTER_FILE = 'af3_to_af2_features.py';
+
+function cleanPredictor(value) {
+  return PREDICTORS.includes(value) ? value : 'alphafold3';
 }
 
 // How many folds go into each of at most MAX_BATCHES jobs.
@@ -60,9 +72,11 @@ function batchResources(count) {
 }
 
 // The part of a run's problems that does not depend on the folds.
-function screenProblems({ site, settings }) {
+function screenProblems({ site, settings, predictor = 'alphafold3' }) {
   const problems = [];
-  if (site.weightsProblem) problems.push(site.weightsProblem);
+  if (predictor === 'multimer') {
+    if (site.af2WeightsProblem) problems.push(site.af2WeightsProblem);
+  } else if (site.weightsProblem) problems.push(site.weightsProblem);
   if (!settings.env_name) problems.push('The software environment is not set in Setup.');
   return problems;
 }
@@ -74,8 +88,9 @@ function judgeCommand(settings, judgeEnv) {
 }
 
 // The script xargs calls once per fold ($1 = its position in the batch).
-function buildRunFoldScript({ settings, site, options, featureDirs }) {
+function buildRunFoldScript({ settings, site, options, featureDirs, predictor = 'alphafold3' }) {
   const o = cleanOptions(options);
+  const multimer = cleanPredictor(predictor) === 'multimer';
   const lines = [
     '#!/bin/bash',
     '# Folds one fold of this batch: $1 is its 1-based position in folds.txt.',
@@ -103,14 +118,20 @@ function buildRunFoldScript({ settings, site, options, featureDirs }) {
     'dirs=$(paste -sd, feature_dirs.txt)',
     'start=$(date +%s)',
     'note 0 0 running "$start" 0',
+    ...(multimer ? multimerConvertLines() : []),
     // never the user's own files for the weights: the site's folder
-    `timeout "$limit" run_multimer_jobs.py --mode=custom --protein_lists="$dest/fold.txt" --monomer_objects_dir="$dirs" --output_path="$dest/out" --data_dir=${shellQuote(site.weightsDir)} --fold_backend=alphafold3 --num_cycle=${o.recycles} --num_diffusion_samples=${o.diffusionSamples} --num_seeds=${o.seeds} > "logs/$i.log" 2>&1`,
+    multimer
+      // the AlphaFold 2 features are the ones this job just built in its own folder (af2feat), never a shared folder
+      ? `timeout "$limit" run_multimer_jobs.py --mode=custom --protein_lists="$dest/fold.txt" --monomer_objects_dir="$PWD/af2feat" --output_path="$dest/out" --data_dir=${shellQuote(site.af2WeightsDir)} --fold_backend=alphafold2 --model_preset=multimer --skip_templates=True --convert_to_modelcif=False --num_cycle=${o.recycles} --num_predictions_per_model=${o.seeds} >> "logs/$i.log" 2>&1`
+      : `timeout "$limit" run_multimer_jobs.py --mode=custom --protein_lists="$dest/fold.txt" --monomer_objects_dir="$dirs" --output_path="$dest/out" --data_dir=${shellQuote(site.weightsDir)} --fold_backend=alphafold3 --num_cycle=${o.recycles} --num_diffusion_samples=${o.diffusionSamples} --num_seeds=${o.seeds} > "logs/$i.log" 2>&1`,
     'code=$?',
     // stopped from outside (put back in the queue, or cancelled): neither done nor failed
     '[ "$code" -ne 143 ] || exit 143',
     'end=$(date +%s)',
     '# A timeout is reported as out of time, a kill as out of memory.',
-    'if [ "$code" -eq 0 ] && ! find "$dest/out" -name \'*summary_confidences*.json\' -print -quit | grep -q .; then',
+    multimer
+      ? 'if [ "$code" -eq 0 ] && ! find "$dest/out" -name \'ranking_debug.json\' -print -quit | grep -q .; then'
+      : 'if [ "$code" -eq 0 ] && ! find "$dest/out" -name \'*summary_confidences*.json\' -print -quit | grep -q .; then',
     '  echo "The prediction ended but left no confidence file." >> "logs/$i.log"; code=1',
     'fi',
     'if [ "$code" -eq 0 ]; then',
@@ -124,10 +145,31 @@ function buildRunFoldScript({ settings, site, options, featureDirs }) {
     'if [ "$code" -eq 137 ]; then status=oom; elif [ "$code" -ne 0 ]; then status=failed; fi',
     'note "$((end - start))" "$code" "$status" "$start" "$end"',
     '[ "$code" -eq 0 ]',
-    `# options: ${o.seeds} seed(s), ${o.diffusionSamples} diffusion sample(s), ${o.recycles} recycle(s); features from ${featureDirs.length} folder(s)`,
+    multimer
+      ? `# AlphaFold-Multimer: ${o.seeds} prediction(s) per model, ${o.recycles} recycle(s); features converted from the stored AlphaFold 3 ones (${featureDirs.length} folder(s))`
+      : `# options: ${o.seeds} seed(s), ${o.diffusionSamples} diffusion sample(s), ${o.recycles} recycle(s); features from ${featureDirs.length} folder(s)`,
     ''
   ];
   return lines.join('\n');
+}
+
+// AlphaFold-Multimer reads AlphaFold 2 monomer features, which are made here
+// from the stored AlphaFold 3 ones, inside this batch's own folder (a pickle
+// runs code when it is read, so none is ever taken from a folder others write in).
+function multimerConvertLines() {
+  return [
+    'names=$(printf \'%s\' "$spec" | tr \';\' \'\\n\' | cut -d, -f1 | sort -u)',
+    'items=""',
+    'for n in $names; do',
+    '  src=""',
+    '  while IFS= read -r d; do',
+    '    for f in "$d/${n}_af3_input.json.xz" "$d/${n}_af3_input.json"; do [ -f "$f" ] && { src="$f"; break 2; }; done',
+    '  done < feature_dirs.txt',
+    '  [ -n "$src" ] || fail "No AlphaFold 3 features for $n in this screen\'s feature folders."',
+    '  items="$items $n=$src"',
+    'done',
+    'mkdir -p af2feat && python3 ./af3_to_af2_features.py --out af2feat $items >> "logs/$i.log" 2>&1 || fail "The features of this fold could not be converted to AlphaFold 2 form; see logs/$i.log."'
+  ];
 }
 
 function buildSubmitScript({ slug, settings, site, email, resources, count, gres }) {
@@ -169,12 +211,14 @@ function buildSubmitScript({ slug, settings, site, email, resources, count, gres
 
 // Everything written into one batch's folder, as { name: content }.
 // featureDirs: the folders AlphaPulldown looks the features up in.
-function buildBatchFiles({ slug, settings, site, email, options, featureDirs, folds, klass = 'all' }) {
+function buildBatchFiles({ slug, settings, site, email, options, featureDirs, folds, klass = 'all', predictor = 'alphafold3' }) {
   const resources = batchResources(folds.length);
   const gres = klass === 'large' && site.gresLarge ? site.gresLarge : site.gres;
+  const multimer = cleanPredictor(predictor) === 'multimer';
   return {
+    ...(multimer ? { [CONVERTER_FILE]: fs.readFileSync(path.join(__dirname, '..', 'python', CONVERTER_FILE), 'utf8') } : {}),
     'submit.sh': buildSubmitScript({ slug, settings, site, email, resources, count: folds.length, gres }),
-    'run_fold.sh': buildRunFoldScript({ settings, site, options, featureDirs }),
+    'run_fold.sh': buildRunFoldScript({ settings, site, options, featureDirs, predictor }),
     'folds.txt': folds.map(f => `${f.spec}\n`).join(''),
     'fold_ords.txt': folds.map(f => `${f.ord}\n`).join(''),
     'fold_residues.txt': folds.map(f => `${f.residues}\n`).join(''),
@@ -183,7 +227,7 @@ function buildBatchFiles({ slug, settings, site, email, options, featureDirs, fo
 }
 
 module.exports = {
-  DEFAULT_OPTIONS, FOLD_SECONDS_LIMIT, FOLDS_PER_BATCH, MAX_BATCHES,
+  DEFAULT_OPTIONS, PREDICTORS, PREDICTOR_NAMES, cleanPredictor, FOLD_SECONDS_LIMIT, FOLDS_PER_BATCH, MAX_BATCHES,
   cleanOptions, batchSize, splitBatches, batchResources, screenProblems,
   buildRunFoldScript, buildSubmitScript, buildBatchFiles, parseSlurmTime
 };

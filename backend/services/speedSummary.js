@@ -122,6 +122,11 @@ function describeLabels(stage, method, hardware) {
     const gpus = /^gpu(\d+)$/.exec(hardware);
     if (gpus) hardwareText = `${gpus[1]} GPU${gpus[1] === '1' ? '' : 's'}`;
     const screen = /^af3-s(\d+)-d(\d+)-r(\d+)$/.exec(method);
+    const multimer = /^af2m-s(\d+)-r(\d+)$/.exec(method);
+    if (stage === 'screen' && multimer) {
+      methodText = `AlphaFold-Multimer: ${multimer[1]} prediction${multimer[1] === '1' ? '' : 's'} per model, ${multimer[2]} recycles`;
+      if (hardware) hardwareText = `GPU ${hardware.replace(/^gpu-/, '').replace(/-/g, ' ')}`;
+    }
     if (stage === 'screen' && screen) {
       methodText = `AlphaFold 3: ${screen[1]} seed${screen[1] === '1' ? '' : 's'}, ${screen[2]} sample${screen[2] === '1' ? '' : 's'} per seed, ${screen[3]} recycles`;
       if (hardware) hardwareText = `GPU ${hardware.replace(/^gpu-/, '').replace(/-/g, ' ')}`;

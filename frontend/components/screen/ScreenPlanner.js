@@ -18,6 +18,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
   const targetId = target.id;
   const [choices, setChoices] = usePageState(`screen:choices:${targetId}`, DEFAULT_CHOICES, validChoices);
   const [options, setOptions] = usePageState(`screen:options:${targetId}`, DEFAULT_OPTIONS, v => !!v && Number.isInteger(v.seeds));
+  const [predictor, setPredictor] = usePageState(`screen:predictor:${targetId}`, 'alphafold3', v => v === 'alphafold3' || v === 'multimer');
   const [maxResidues, setMaxResidues] = usePageState(`screen:max-residues:${targetId}`, DEFAULT_MAX_RESIDUES, v => Number.isInteger(v));
   const [moreOpen, setMoreOpen] = usePageState(`screen:options-open:${targetId}`, false, v => typeof v === 'boolean');
   const [plan, setPlan] = useState(null);
@@ -25,7 +26,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
   const [starting, setStarting] = useState(false);
 
   const patterns = patternsOf(choices);
-  const request = JSON.stringify({ listId, patterns, options, maxResidues });
+  const request = JSON.stringify({ listId, patterns, options, predictor, maxResidues });
 
   useEffect(() => {
     let alive = true;
@@ -55,7 +56,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
     <div>
       <h4 className={styles.sectionTitle}>What to fold <HelpIcon page="alphapulldown" anchor="screen" label="Help on the screen" /></h4>
       <p className={styles.hint}>
-        Each candidate is folded with the bait by AlphaFold 3, using the features above. Choose how many copies of each to fold together.
+        {`Each candidate is folded with the bait by ${predictor === 'multimer' ? 'AlphaFold-Multimer' : 'AlphaFold 3'}, using the features above.`} Choose how many copies of each to fold together.
         Folds of different sizes are compared on their interface scores, not on the whole-complex score.
       </p>
       <label className={styles.checkboxField}>
@@ -106,13 +107,27 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
       </p>
       {moreOpen && (
         <div className={styles.controls}>
+          <label>
+            Predictor{' '}
+            <select className={styles.select} aria-label="Predictor" value={predictor} onChange={e => setPredictor(e.target.value)}>
+              <option value="alphafold3">AlphaFold 3</option>
+              <option value="multimer">AlphaFold-Multimer (experimental)</option>
+            </select>
+          </label>
+          <HelpIcon page="alphapulldown" anchor="predictor" label="Help on the predictor" />
           <label>Largest fold (residues in all) <input className={styles.inputNarrow} type="number" min="500" max="8000" value={maxResidues} onChange={e => setMaxResidues(asNumber(e.target.value))} /></label>
-          <label>Seeds <input className={styles.inputNarrow} type="number" min="1" max="20" value={options.seeds} onChange={e => setOptions({ ...options, seeds: asNumber(e.target.value) })} /></label>
-          <label>Samples per seed <input className={styles.inputNarrow} type="number" min="1" max="20" value={options.diffusionSamples} onChange={e => setOptions({ ...options, diffusionSamples: asNumber(e.target.value) })} /></label>
+          <label>{predictor === 'multimer' ? 'Predictions per model' : 'Seeds'} <input className={styles.inputNarrow} type="number" min="1" max="20" value={options.seeds} onChange={e => setOptions({ ...options, seeds: asNumber(e.target.value) })} /></label>
+          {predictor === 'alphafold3' && <label>Samples per seed <input className={styles.inputNarrow} type="number" min="1" max="20" value={options.diffusionSamples} onChange={e => setOptions({ ...options, diffusionSamples: asNumber(e.target.value) })} /></label>}
           <label>Recycles <input className={styles.inputNarrow} type="number" min="1" max="20" value={options.recycles} onChange={e => setOptions({ ...options, recycles: asNumber(e.target.value) })} /></label>
         </div>
       )}
 
+      {predictor === 'multimer' && (
+        <p className={styles.hint} data-multimer-note>
+          Experimental: AlphaFold-Multimer reads AlphaFold 2 features, which are made here from the AlphaFold 3 searches you already have (no new search, no templates).
+          It has not yet been compared with AlphaFold 2 run on its own searches, and it runs all five models for each fold.
+        </p>
+      )}
       {error && <p className={styles.errorText} role="alert">{error}</p>}
       {!plan && !error && <p className={styles.muted}>Working out the folds…</p>}
       {plan && (
