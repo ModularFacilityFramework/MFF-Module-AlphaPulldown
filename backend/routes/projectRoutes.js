@@ -12,6 +12,7 @@ const { collectItems } = require('../services/scienceMove');
 const { ITEM_TYPES } = require('../services/projectItems');
 const { nameLookup } = require('../services/people');
 const { loadSettings } = require('../services/settingsStore');
+const { seesAll } = require('../services/staffView');
 
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
@@ -57,7 +58,16 @@ module.exports = function buildRouter(coreApi) {
     const conn = await coreApi.pool.getConnection();
     try {
       const project = await science.openOwnLink(coreApi, conn, req);
-      res.json(await statsFor(conn, project, req.user.id));
+      const own = await statsFor(conn, project, req.user.id);
+      if (!seesAll(req.user)) return res.json(own);
+      // administrators and developers also get the figures of every other user's work in the project
+      const name = await nameLookup(coreApi);
+      const others = [];
+      for (const link of await science.linksFor(conn, project.science.id)) {
+        if (Number(link.owner_id) === Number(req.user.id)) continue;
+        others.push({ ownerId: Number(link.owner_id), ownerName: name(link.owner_id), stats: await statsFor(conn, link, link.owner_id) });
+      }
+      return res.json({ ...own, others });
     } catch (err) {
       sendFailure(res, 'Failed to compute project stats', err);
     } finally {

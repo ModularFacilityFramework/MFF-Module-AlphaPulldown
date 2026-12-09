@@ -9,7 +9,9 @@ const path = require('path');
 const { rolesForMode } = require('../services/sequenceStats');
 const { projectDir } = require('../services/projectPaths');
 const workspaceFiles = require('../services/workspaceFiles');
-const { openOwnLink } = require('../services/scienceProjects');
+const { openOwnLink, linksFor } = require('../services/scienceProjects');
+const { seesAll, workspaceFor } = require('../services/staffView');
+const { nameLookup } = require('../services/people');
 const fasta = require('../services/fastaTools');
 const uniprot = require('../services/uniprotClient');
 const libraryStore = require('../services/libraryStore');
@@ -173,31 +175,43 @@ module.exports = function buildRouter(coreApi) {
 
   // ---- A project's sequences --------------------------------------------
 
+  // The caller's sequences in the project; administrators and developers see
+  // every user's (each with its owner's name), read-only.
   router.get('/projects/:id/sequences', auth, page('alphapulldown'), withConn('Failed to list sequences', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const where = ['project_id = ?'];
-    const params = [project.id];
+    const everyone = seesAll(req.user);
+    const links = everyone ? await linksFor(conn, project.science.id) : [];
+    const ids = everyone && links.length ? links.map(l => l.id) : [project.id];
+    const where = [`s.project_id IN (${ids.map(() => '?').join(', ')})`];
+    const params = [...ids];
     if (req.query.role) {
       if (!rolesForMode(project.mode).includes(req.query.role)) throw httpError(400, 'Unknown role for this project');
-      where.push('role = ?');
+      where.push('s.role = ?');
       params.push(req.query.role);
     }
     const q = String(req.query.q || '').trim().slice(0, 100);
     if (q) {
       const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-      where.push('(name LIKE ? OR description LIKE ?)');
+      where.push('(s.name LIKE ? OR s.description LIKE ?)');
       params.push(like, like);
     }
     const page = intParam(req.query.page, 1, 1, 1000000);
     const limit = intParam(req.query.limit, 50, 1, 200);
-    const [{ total }] = await conn.query(`SELECT COUNT(*) AS total FROM alphapulldown_project_sequences WHERE ${where.join(' AND ')}`, params);
-    const items = await conn.query(
-      `SELECT id, role, name, source, description, length, copies FROM alphapulldown_project_sequences
-       WHERE ${where.join(' AND ')} ORDER BY id LIMIT ? OFFSET ?`,
+    const [{ total }] = await conn.query(`SELECT COUNT(*) AS total FROM alphapulldown_project_sequences s WHERE ${where.join(' AND ')}`, params);
+    const rows = await conn.query(
+      `SELECT s.id, s.role, s.name, s.source, s.description, s.length, s.copies, s.project_id FROM alphapulldown_project_sequences s
+       WHERE ${where.join(' AND ')} ORDER BY s.id LIMIT ? OFFSET ?`,
       [...params, limit, (page - 1) * limit]
     );
+    const owners = new Map(links.map(l => [Number(l.id), Number(l.owner_id)]));
+    const name = everyone ? await nameLookup(coreApi) : null;
+    const items = rows.map(({ project_id: link, ...item }) => {
+      const owner = owners.get(Number(link));
+      return everyone && owner && owner !== Number(req.user.id) ? { ...item, mine: false, ownerName: name(owner) } : item;
+    });
     res.json({ total, page, limit, items });
   }));
+
 
   // Turns a request body into candidate entries ({ name, description,
   // sequence, length, errors[] }) plus problems found on the way.
@@ -351,9 +365,10 @@ module.exports = function buildRouter(coreApi) {
 
   // ---- The files AlphaPulldown reads ------------------------------------
 
-  async function describeFiles(req, project) {
+  // workspace: whose files they are (the caller's own when left out).
+  async function describeFiles(req, project, workspaceOf) {
     const names = fileNamesFor(project.mode);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const workspace = workspaceOf || await coreApi.getUserWorkspacePath(req.user);
     if (!workspace.active) {
       return { workspace: { active: false, reason: workspace.reason }, dir: null, files: names.map(name => ({ name, exists: false })), projectUpdatedAt: project.updated_at };
     }
@@ -372,7 +387,17 @@ module.exports = function buildRouter(coreApi) {
   }
 
   router.get('/projects/:id/files', auth, page('alphapulldown'), withConn('Failed to list project files', async (req, res, conn) => {
-    res.json(await describeFiles(req, await requireProject(conn, req)));
+    const project = await requireProject(conn, req);
+    const own = await describeFiles(req, project);
+    if (!seesAll(req.user)) return res.json(own);
+    // administrators and developers also get every other user's folder of the project, to read
+    const name = await nameLookup(coreApi);
+    const others = [];
+    for (const link of await linksFor(conn, project.science.id)) {
+      if (Number(link.owner_id) === Number(req.user.id)) continue;
+      others.push({ ownerId: Number(link.owner_id), ownerName: name(link.owner_id), ...(await describeFiles(req, link, await workspaceFor(coreApi, req, link.owner_id))) });
+    }
+    return res.json({ ...own, others });
   }));
 
   // POST /api/alphapulldown/projects/:id/files - (re)writes every file for
@@ -402,10 +427,21 @@ module.exports = function buildRouter(coreApi) {
 
   // GET /api/alphapulldown/projects/:id/files/:name - only the fixed file
   // names this module writes can be fetched, never an arbitrary path.
+  // ?owner=<user id> (administrators and developers): that user's file of the project
   router.get('/projects/:id/files/:name', auth, page('alphapulldown'), withConn('Failed to download file', async (req, res, conn) => {
-    const project = await requireProject(conn, req);
+    let project = await requireProject(conn, req);
+    let workspace;
+    const owner = Number(req.query.owner);
+    if (req.query.owner !== undefined && owner !== Number(req.user.id)) {
+      if (!seesAll(req.user)) throw httpError(404, 'File not found');
+      const link = (await linksFor(conn, project.science.id)).find(l => Number(l.owner_id) === owner);
+      if (!link) throw httpError(404, 'File not found');
+      project = link;
+      workspace = await workspaceFor(coreApi, req, owner);
+      if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    }
     if (!fileNamesFor(project.mode).includes(req.params.name)) throw httpError(404, 'File not found');
-    const workspace = await requireWorkspace(req);
+    if (!workspace) workspace = await requireWorkspace(req);
     let content;
     try {
       content = await workspaceFiles.readFile(workspace.path, path.join(projectDir(workspace.path, project.project_number), req.params.name));
