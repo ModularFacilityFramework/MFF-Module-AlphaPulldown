@@ -441,7 +441,7 @@ module.exports = function buildRouter(coreApi) {
   // (administrators and developers: everybody's, each with its owner's name)
   router.get('/targets/:tid/screens', ...guard, withConn('Failed to list the screens', async (req, res, conn) => {
     const own = seesAll(req.user) ? { sql: '', params: [] } : { sql: ' AND owner_id = ?', params: [req.user.id] };
-    const rows = await conn.query(`SELECT * FROM alphapulldown_screens WHERE target_id = ?${own.sql} ORDER BY id DESC LIMIT ?`, [Number(req.params.tid), ...own.params, MAX_LISTED_SCREENS]);
+    const rows = await conn.query(`SELECT * FROM alphapulldown_screens WHERE target_id = ?${own.sql} ORDER BY created_at DESC, id DESC LIMIT ?`, [Number(req.params.tid), ...own.params, MAX_LISTED_SCREENS]);
     const workspaces = new Map();
     const screens = [];
     for (const row of rows) {

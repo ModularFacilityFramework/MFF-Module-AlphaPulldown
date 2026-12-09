@@ -74,7 +74,7 @@ async function recordSamples(conn, samples, day = currentDay()) {
 async function loadSamples(conn, stage) {
   const rows = await conn.query(
     `SELECT method, hardware, total_len, run_seconds, queue_seconds, outcome FROM alphapulldown_speed_samples
-     WHERE stage = ? ORDER BY id DESC LIMIT ?`,
+     WHERE stage = ? ORDER BY sampled_on DESC, id DESC LIMIT ?`,
     [stage, LOAD_LIMIT]
   );
   return rows.map(r => ({

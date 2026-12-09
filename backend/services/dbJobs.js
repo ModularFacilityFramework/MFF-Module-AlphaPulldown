@@ -184,7 +184,7 @@ module.exports = function createDbJobs(coreApi, db, options = {}) {
     };
   }
 
-  const history = async (limit = 100) => db(conn => conn.query('SELECT * FROM alphapulldown_database_jobs ORDER BY id DESC LIMIT ?', [limit]));
+  const history = async (limit = 100) => db(conn => conn.query('SELECT * FROM alphapulldown_database_jobs ORDER BY created_at DESC, id DESC LIMIT ?', [limit]));
 
   async function stop(row) {
     const root = database();

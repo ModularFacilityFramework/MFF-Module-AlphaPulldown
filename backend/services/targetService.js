@@ -119,7 +119,7 @@ async function findById(conn, id) {
 async function loadFull(conn, row) {
   const [chainRows, eventRows] = await Promise.all([
     conn.query('SELECT * FROM alphapulldown_target_chains WHERE target_id = ? ORDER BY position', [row.id]),
-    conn.query('SELECT * FROM alphapulldown_target_events WHERE target_id = ? ORDER BY id DESC LIMIT 50', [row.id])
+    conn.query('SELECT * FROM alphapulldown_target_events WHERE target_id = ? ORDER BY created_at DESC, id DESC LIMIT 50', [row.id])
   ]);
   return describeTarget(row, chainRows, eventRows);
 }

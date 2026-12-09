@@ -13,6 +13,7 @@ const { ITEM_TYPES } = require('../services/projectItems');
 const { nameLookup } = require('../services/people');
 const { loadSettings } = require('../services/settingsStore');
 const { seesAll } = require('../services/staffView');
+const { newestFirst } = require('../services/newestFirst');
 
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
@@ -27,7 +28,7 @@ module.exports = function buildRouter(coreApi) {
     const [rows, settings, lastRun] = await Promise.all([
       conn.query('SELECT role, name, length, copies FROM alphapulldown_project_sequences WHERE project_id = ?', [project.id]),
       loadSettings(conn, ownerId),
-      conn.query('SELECT method, hardware, gpu_count FROM alphapulldown_cofold_runs WHERE project_id = ? ORDER BY id DESC LIMIT 1', [project.id])
+      conn.query('SELECT method, hardware, gpu_count FROM alphapulldown_cofold_runs WHERE project_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', [project.id])
     ]);
     const foldProfile = lastRun.length > 0 && lastRun[0].method ? { method: lastRun[0].method, hardware: lastRun[0].hardware } : {};
     const stats = computeStats(rows, { mode: project.mode, limitAA: settings.warn_max_complex_aa });
@@ -94,7 +95,7 @@ module.exports = function buildRouter(coreApi) {
       }
       const name = await nameLookup(coreApi);
       res.json({
-        runs: found.filter(item => item.type !== ITEM_TYPES.target)
+        runs: newestFirst(found.filter(item => item.type !== ITEM_TYPES.target))
           .map(item => ({ kind: item.type, id: item.id, title: item.title, state: item.status, ownerName: name(item.ownerId), createdAt: item.createdAt }))
       });
     } catch (err) {

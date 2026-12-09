@@ -151,7 +151,7 @@ module.exports = function buildRouter(coreApi) {
     if (state !== 'running' && state !== 'stopping') return null;
     const [since] = await db(conn => conn.query(
       `SELECT created_at, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS seconds FROM alphapulldown_feature_events
-       WHERE run_id = ? AND action IN ('started', 'resumed') ORDER BY id DESC LIMIT 1`,
+       WHERE run_id = ? AND action IN ('started', 'resumed') ORDER BY created_at DESC, id DESC LIMIT 1`,
       [found.run.id]
     ));
     const out = { startedAt: since ? since.created_at : null, elapsedSeconds: since ? Math.max(0, Number(since.seconds)) : null, estimate: null };
@@ -233,7 +233,7 @@ module.exports = function buildRouter(coreApi) {
     const config = await libraryConfig();
     const found = await standing(config, row, { detail: true, now: true });
     if (!found || found.run.mode === 'templates') return false;
-    const events = await db(conn => conn.query('SELECT action, detail FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY id DESC LIMIT 20', [row.id]));
+    const events = await db(conn => conn.query('SELECT action, detail FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 20', [row.id]));
     const again = runPlan.autoResume({ runStatus: found.run.status, state: found.summary.state, proteins: found.proteins, done: found.done, results: found.results, events });
     if (!again.resume) return false;
     // as whoever the run's jobs belong to
@@ -517,7 +517,7 @@ module.exports = function buildRouter(coreApi) {
       stats: found.stats,
       timing: await timing(req, found),
       failed: found.failed,
-      events: (await db(conn => conn.query('SELECT * FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY id DESC LIMIT 200', [found.run.id])))
+      events: (await db(conn => conn.query('SELECT * FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 200', [found.run.id])))
         .map(e => ({ id: Number(e.id), at: e.created_at, by: who(e.user_id), action: e.action, detail: e.detail })),
       // newest first; the whole of it is in the download
       proteins: found.results.slice(-500).reverse().map(r => ({
@@ -534,7 +534,7 @@ module.exports = function buildRouter(coreApi) {
   router.get('/feature-runs/:id/log', ...gate, handle('Failed to make the log', async (req, res) => {
     const run = await findRun(req.params.id);
     await runs.refresh(run.id);
-    const events = await db(conn => conn.query('SELECT * FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY id', [run.id]));
+    const events = await db(conn => conn.query('SELECT * FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY created_at, id', [run.id]));
     const staff = isStaff(req.user);
     const content = runPlan.logCsv({
       events,

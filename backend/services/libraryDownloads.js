@@ -320,7 +320,7 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
   // The recent downloads: the running ones (always all of them, so a page can
   // tell what is busy), then newest first; a running one with live progress.
   async function list(limit = 30) {
-    const rows = await withConn(conn => conn.query("SELECT * FROM alphapulldown_library_downloads ORDER BY (state = 'downloading') DESC, id DESC LIMIT ?", [limit]));
+    const rows = await withConn(conn => conn.query("SELECT * FROM alphapulldown_library_downloads ORDER BY (state = 'downloading') DESC, started_at DESC, id DESC LIMIT ?", [limit]));
     return rows.map(row => {
       const d = describeRow(row);
       const s = live.get(`${row.upid}:${row.variant}`);

@@ -31,11 +31,11 @@ module.exports = function buildRouter(coreApi) {
     const own = ownerClause(req);
     const marks = ids.map(() => '?').join(', ');
     const features = await conn.query(
-      `SELECT id, state, ended_at, provenance_json FROM alphapulldown_msa_runs WHERE project_id IN (${marks})${own.sql} AND state LIKE 'COMPLETED%' AND provenance_json IS NOT NULL ORDER BY id DESC LIMIT 1`,
+      `SELECT id, state, ended_at, provenance_json FROM alphapulldown_msa_runs WHERE project_id IN (${marks})${own.sql} AND state LIKE 'COMPLETED%' AND provenance_json IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1`,
       [...ids, ...own.params]
     );
     const folds = await conn.query(
-      `SELECT id, created_at, provenance_json FROM alphapulldown_cofold_runs WHERE project_id IN (${marks})${own.sql} AND provenance_json IS NOT NULL ORDER BY id DESC LIMIT 1`,
+      `SELECT id, created_at, provenance_json FROM alphapulldown_cofold_runs WHERE project_id IN (${marks})${own.sql} AND provenance_json IS NOT NULL ORDER BY created_at DESC, id DESC LIMIT 1`,
       [...ids, ...own.params]
     );
     const feature = features[0] ? parse(features[0].provenance_json) : null;

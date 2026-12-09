@@ -334,7 +334,7 @@ module.exports = function buildRouter(coreApi) {
     const workspace = await workspaceFor(coreApi, req, screen.owner_id);
     if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
     const own = seesAll(req.user) ? { sql: '', params: [] } : { sql: ' AND owner_id = ?', params: [req.user.id] };
-    const runs = await conn.query(`SELECT * FROM alphapulldown_model_runs WHERE screen_id = ?${own.sql} ORDER BY id DESC LIMIT 30`, [screen.id, ...own.params]);
+    const runs = await conn.query(`SELECT * FROM alphapulldown_model_runs WHERE screen_id = ?${own.sql} ORDER BY created_at DESC, id DESC LIMIT 30`, [screen.id, ...own.params]);
     const out = [];
     for (const run of runs) {
       // somebody else's run is shown as last stored: only its owner's request sends or follows its jobs

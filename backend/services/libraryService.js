@@ -90,7 +90,7 @@ function setKeyOf(config, proteome, settings) {
 // no set yet (the caller takes today). With several, the one with most
 // features, then the newest. countFeatures(key): how many features a set holds.
 async function existingSetDate(conn, config, proteome, settings, countFeatures) {
-  const rows = await conn.query('SELECT * FROM alphapulldown_library_feature_sets WHERE proteome_id = ? ORDER BY id DESC', [proteome.id]);
+  const rows = await conn.query('SELECT * FROM alphapulldown_library_feature_sets WHERE proteome_id = ? ORDER BY created_at DESC, id DESC', [proteome.id]);
   const matching = rows.filter(row => row.max_template_date && setKeyOf(config, proteome, { ...settings, max_template_date: row.max_template_date }) === row.set_key);
   if (matching.length === 0) return null;
   const counted = [];

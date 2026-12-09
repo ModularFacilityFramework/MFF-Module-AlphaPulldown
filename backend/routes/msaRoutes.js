@@ -176,7 +176,7 @@ module.exports = function buildRouter(coreApi) {
   }
 
   async function activeRunOf(conn, projectId) {
-    const rows = await conn.query('SELECT id, state FROM alphapulldown_msa_runs WHERE project_id = ? ORDER BY id DESC', [projectId]);
+    const rows = await conn.query('SELECT id, state FROM alphapulldown_msa_runs WHERE project_id = ? ORDER BY created_at DESC, id DESC', [projectId]);
     return rows.find(r => !plan.isTerminalState(r.state)) || null;
   }
 
@@ -382,7 +382,7 @@ module.exports = function buildRouter(coreApi) {
     const ids = await linkIdsFor(conn, req, project);
     const own = ownerClause(req);
     const rows = await conn.query(
-      `SELECT * FROM alphapulldown_msa_runs WHERE project_id IN (${ids.map(() => '?').join(', ')})${own.sql} ORDER BY id DESC LIMIT ?`,
+      `SELECT * FROM alphapulldown_msa_runs WHERE project_id IN (${ids.map(() => '?').join(', ')})${own.sql} ORDER BY created_at DESC, id DESC LIMIT ?`,
       [...ids, ...own.params, MAX_LISTED_RUNS]
     );
     const name = await nameLookup(coreApi);
