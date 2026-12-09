@@ -306,7 +306,7 @@ function WeightsSettings({ api, locked }) {
   if (!site) return error ? <p className={styles.fieldError}>{error}</p> : null;
   return (
     <form className={styles.form} onSubmit={save}>
-      <h4 className={styles.sectionTitle}>AlphaFold 2 parameters (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the AlphaFold 2 parameters" /></h4>
+      <h4 className={styles.sectionTitle}>AlphaFold 2 parameters (administrators) <HelpIcon page="setup" anchor="af2-weights" label="Help on the AlphaFold 2 parameters" /></h4>
       <p className={styles.hint}>
         The AlphaFold-Multimer predictor of the screen needs the AlphaFold 2 model parameters. Give the folder that
         holds <code>params/</code>; it must contain the five
@@ -317,7 +317,7 @@ function WeightsSettings({ api, locked }) {
       )}
       <div className={styles.grid}>
         <label className={styles.field}>
-          <span><HelpTip tab="setup" tipKey="af2_weights_dir">AlphaFold 2 parameters folder</HelpTip></span>
+          <span><HelpTip tab="setup" tipKey="af2_weights_dir" anchor="af2-weights">AlphaFold 2 parameters folder</HelpTip></span>
           <input type="text" value={dir} placeholder="/path/to/the/folder/that/holds/params" onChange={e => { setDir(e.target.value); setSaved(false); }} />
         </label>
       </div>
