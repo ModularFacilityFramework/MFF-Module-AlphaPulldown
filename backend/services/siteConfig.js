@@ -15,6 +15,13 @@ const ENV_PREFIX = 'MODULE_ALPHAPULLDOWN_';
 const MAMBA_KEYS = { mamba_exe: 'MAMBA_EXE', mamba_root: 'MAMBA_ROOT_PREFIX' };
 
 let getConfig = () => ({});
+// Site settings saved in Setup (alphapulldown_site_settings), kept here so the
+// synchronous readers below see them; see siteSettings.js.
+let stored = {};
+
+function setStored(values) {
+  stored = { ...values };
+}
 
 // Called once from register(coreApi).
 function init(coreApi) {
@@ -79,12 +86,17 @@ function screenSettings(cfg = getConfig()) {
     return raw !== undefined && WORD.test(String(raw).trim()) ? String(raw).trim() : fallback;
   };
   const weights = resolveDir(cfg, 'AF3_WEIGHTS_DIR', 'The AlphaFold 3 model parameters folder');
-  const af2 = resolveDir(cfg, 'AF2_WEIGHTS_DIR', 'The AlphaFold 2 model parameters folder (the one that holds params/)');
+  // core's .env overrides the folder saved in Setup
+  const fromEnv = cfg.AF2_WEIGHTS_DIR !== undefined && String(cfg.AF2_WEIGHTS_DIR).trim() !== '';
+  const af2 = fromEnv || stored.af2WeightsDir
+    ? resolveDir(fromEnv ? cfg : { AF2_WEIGHTS_DIR: stored.af2WeightsDir }, 'AF2_WEIGHTS_DIR', 'The AlphaFold 2 model parameters folder')
+    : { dir: '', problem: 'The AlphaFold 2 model parameters folder is not set: an administrator sets it in Setup.' };
   return {
     weightsDir: weights.dir,
     weightsProblem: weights.problem,
     af2WeightsDir: af2.dir,
     af2WeightsProblem: af2.problem,
+    af2WeightsFromEnv: fromEnv,
     partition: word('SCREEN_PARTITION', SCREEN_DEFAULTS.partition),
     gres: word('SCREEN_GRES', SCREEN_DEFAULTS.gres),
     // folds above smallMaxResidues ask for gresLarge (the big cards); both must be set
@@ -94,4 +106,4 @@ function screenSettings(cfg = getConfig()) {
   };
 }
 
-module.exports = { KEYS, MAMBA_KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath, mambaSettings, screenSettings, SCREEN_DEFAULTS };
+module.exports = { setStored, KEYS, MAMBA_KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath, mambaSettings, screenSettings, SCREEN_DEFAULTS };

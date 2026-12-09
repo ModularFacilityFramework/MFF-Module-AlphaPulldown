@@ -26,6 +26,7 @@ const { readFoldResult } = require('../services/screenResults');
 const { firstReason } = require('../services/screenReason');
 const screenSpeed = require('../services/screenSpeed');
 const screenFiles = require('../services/screenFiles');
+const siteSettings = require('../services/siteSettings');
 const { loadSamples, recordSamples } = require('../services/speedRecorder');
 const manifest = require('../../module.manifest.json');
 
@@ -107,6 +108,7 @@ module.exports = function buildRouter(coreApi) {
   async function evaluate(conn, req, body, { write }) {
     const input = await loadScreenInput(conn, req, (body || {}).listId, { write });
     const settings = await loadSettings(conn, req.user.id);
+    await siteSettings.ensure(conn);
     const site = siteConfig.screenSettings();
     const workspace = await coreApi.getUserWorkspacePath(req.user);
     const options = screenPlan.cleanOptions((body || {}).options);
@@ -116,6 +118,10 @@ module.exports = function buildRouter(coreApi) {
     const candidates = input.rows.filter(r => r.role === 'candidate').map(r => ({ name: r.name, length: r.length, description: r.description, sequence: r.sequence, outside: !!r.outside }));
     const built = buildFolds({ bait, candidates, patterns: (body || {}).patterns, maxResidues });
     const problems = [...built.problems, ...screenPlan.screenProblems({ site, settings, predictor })];
+    if (predictor === 'multimer' && !site.af2WeightsProblem) {
+      const weights = await siteSettings.checkAf2Weights(site.af2WeightsDir);
+      if (!weights.ok) problems.push(weights.problem);
+    }
     if (!workspace.active) problems.push('Workspace storage is not available for your account, so there is nowhere to write the run.');
 
     // Where the features of each protein are, and which are missing.
@@ -514,8 +520,14 @@ module.exports = function buildRouter(coreApi) {
     const left = parts.folds.filter(f => f.state === 'stopped' || (f.state === 'pending' && notSent.has(Number(f.batch_id))));
     if (left.length === 0) throw httpError(409, 'Nothing is left to resume: every fold is done or failed.');
     const settings = await loadSettings(conn, req.user.id);
+    await siteSettings.ensure(conn);
     const site = siteConfig.screenSettings();
-    const problems = screenPlan.screenProblems({ site, settings, predictor: screenPlan.cleanPredictor(screen.predictor) });
+    const resumePredictor = screenPlan.cleanPredictor(screen.predictor);
+    const problems = screenPlan.screenProblems({ site, settings, predictor: resumePredictor });
+    if (resumePredictor === 'multimer' && problems.length === 0) {
+      const weights = await siteSettings.checkAf2Weights(site.af2WeightsDir);
+      if (!weights.ok) problems.push(weights.problem);
+    }
     if (problems.length > 0) throw httpError(400, problems[0]);
     const dir = screenPath(workspace, link, screen);
     const featureDirs = (await readTextIfExists(workspace.path, path.join(dir, 'batch-1', 'feature_dirs.txt'))).split('\n').filter(Boolean);

@@ -6,6 +6,8 @@ const { sendFailure } = require('../services/httpError');
 const { getRequestContext } = require('../services/requestContext');
 const siteConfig = require('../services/siteConfig');
 const { today } = require('../services/dates');
+const siteSettings = require('../services/siteSettings');
+const { staffOnly } = require('../services/staffOnly');
 
 // Used whenever a user has no alphapulldown_settings row yet, so GET always
 // returns something PUT can upsert without the frontend special-casing "no
@@ -105,6 +107,32 @@ function buildRouter(coreApi) {
       res.json(await buildResponse(req, await loadSettings(conn, req.user.id)));
     } catch (err) {
       sendFailure(res, 'Failed to fetch settings', err);
+    } finally {
+      conn.release();
+    }
+  });
+
+  // The settings of the site (staff): where the AlphaFold 2 parameters are.
+  const staff = staffOnly('change the site settings');
+  router.get('/settings/site', coreApi.authenticateToken, coreApi.requirePage('setup'), staff, async (req, res) => {
+    const conn = await coreApi.pool.getConnection();
+    try {
+      res.json(await siteSettings.describe(conn));
+    } catch (err) {
+      sendFailure(res, 'Failed to read the site settings', err);
+    } finally {
+      conn.release();
+    }
+  });
+
+  router.put('/settings/site', coreApi.authenticateToken, coreApi.requirePage('setup'), staff, async (req, res) => {
+    const conn = await coreApi.pool.getConnection();
+    try {
+      const { error } = await siteSettings.saveAf2WeightsDir(conn, (req.body || {}).af2WeightsDir, req.user.id);
+      if (error) return res.status(400).json({ error });
+      return res.json(await siteSettings.describe(conn));
+    } catch (err) {
+      return sendFailure(res, 'Failed to save the site settings', err);
     } finally {
       conn.release();
     }

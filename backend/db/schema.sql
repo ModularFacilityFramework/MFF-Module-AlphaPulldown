@@ -85,6 +85,16 @@ CREATE TABLE IF NOT EXISTS alphapulldown_library_config (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Settings that belong to the site, one row per setting, saved by staff in Setup
+-- (a value in core's .env, when there is one, overrides it). name 'af2_weights_dir':
+-- the folder that holds params/ with the AlphaFold 2 multimer v3 parameters.
+CREATE TABLE IF NOT EXISTS alphapulldown_site_settings (
+  name VARCHAR(40) NOT NULL PRIMARY KEY,
+  value VARCHAR(500) NOT NULL DEFAULT '',
+  updated_by BIGINT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- One row per proteome VERSION in the library: a UniProt proteome id at one
 -- UniProt release (release_name 2026_04, or 2026_04i for the same release with
 -- isoforms), either all entries or reviewed (Swiss-Prot) only - the two files

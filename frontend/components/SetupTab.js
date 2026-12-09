@@ -118,6 +118,7 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
     <>
     {canAdminister && <LibrarySettings api={api} locked={canEdit === false} />}
     {canAdminister && <ServiceSettings api={api} locked={canEdit === false} />}
+    {canAdminister && <WeightsSettings api={api} locked={canEdit === false} />}
     <form className={styles.form} onSubmit={handleSubmit}>
       <p className={styles.hint}>
         These are your own settings for the jobs of the AlphaPulldown step, which is not available yet: nothing here
@@ -259,6 +260,72 @@ function LibrarySettings({ api, locked }) {
       <button type="submit" className={styles.saveButton} disabled={locked || saving || !tag.trim()}>
         {saving ? 'Saving...' : 'Save library settings'}
       </button>
+    </form>
+  );
+}
+
+// Developers and administrators only: where the AlphaFold 2 parameters are, for
+// the AlphaFold-Multimer predictor of the screen. The folder is checked for the
+// five multimer v3 files when it is saved and again before a run.
+function WeightsSettings({ api, locked }) {
+  const memory = usePageDraft('setup:af2-weights');
+  const [site, setSite] = useState(null);
+  const [dir, setDir] = useState('');
+  const [base, setBase] = useState(null);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => api.get('/alphapulldown/settings/site')
+    .then(res => {
+      const own = { dir: res.data.af2WeightsDir || '' };
+      const kept = memory.restore(own) || own;
+      setSite(res.data);
+      setBase(own);
+      setDir(kept.dir);
+    })
+    .catch(err => setError(err.response?.data?.error || err.message)), [api, memory]);
+
+  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (base) memory.remember(base, { dir });
+  }, [base, dir, memory]);
+
+  function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    setSaved(false);
+    api.put('/alphapulldown/settings/site', { af2WeightsDir: dir })
+      .then(() => { setSaved(true); return load(); })
+      .catch(err => setError(err.response?.data?.error || err.message))
+      .finally(() => setSaving(false));
+  }
+
+  if (!site) return error ? <p className={styles.fieldError}>{error}</p> : null;
+  return (
+    <form className={styles.form} onSubmit={save}>
+      <h4 className={styles.sectionTitle}>AlphaFold 2 parameters (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the AlphaFold 2 parameters" /></h4>
+      <p className={styles.hint}>
+        The AlphaFold-Multimer predictor of the screen needs the AlphaFold 2 model parameters. Give the folder that
+        holds <code>params/</code>; it must contain the five
+        <code> params_model_N_multimer_v3.npz</code> files, which is checked when you save and before each run.
+      </p>
+      {site.fromEnv && (
+        <p className={styles.hint}>{`Core's .env sets this folder (${site.inForce}), and that value is used whatever is saved here.`}</p>
+      )}
+      <div className={styles.grid}>
+        <label className={styles.field}>
+          <span><HelpTip tab="setup" tipKey="af2_weights_dir">AlphaFold 2 parameters folder</HelpTip></span>
+          <input type="text" value={dir} placeholder="/path/to/the/folder/that/holds/params" onChange={e => { setDir(e.target.value); setSaved(false); }} />
+        </label>
+      </div>
+      {!site.ok && !error && <p className={styles.fieldError}>{site.problem}</p>}
+      {site.ok && <p className={styles.success}>{`In use: ${site.inForce}; the five multimer v3 files are there.`}</p>}
+      {error && <p className={styles.fieldError}>{error}</p>}
+      {saved && <p className={styles.success}>Saved.</p>}
+      <button type="submit" className={styles.saveButton} disabled={locked || saving}>{saving ? 'Saving...' : 'Save the AlphaFold 2 folder'}</button>
     </form>
   );
 }
