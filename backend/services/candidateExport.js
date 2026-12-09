@@ -2,6 +2,7 @@
 // Pure functions over a saved or just evaluated result:
 //   { proteome, annotation, anchors, steps, rows, ids, warnings, definition }
 const { formatDate } = require('./dates');
+const { normalizeDefinition } = require('./candidateFilters');
 
 const CSV_COLUMNS = [
   ['Accession', r => r.accession],
@@ -61,10 +62,16 @@ const proteins = n => `${n.toLocaleString('en-GB')} protein${n === 1 ? '' : 's'}
 // fact that was not recorded is left out.
 function methodsText(result, baitName) {
   if (!result || !result.proteome) return '';
-  const { proteome: p, annotation: note, definition: d, steps, anchors, ids } = result;
+  // A list saved by an older version lacks the filters added since (and maybe
+  // the steps or the identifier counts): every missing part reads as "not used".
+  const { proteome: p, annotation: note, anchors } = result;
+  const d = normalizeDefinition(result.definition);
+  const steps = Array.isArray(result.steps) ? result.steps : [];
+  const ids = result.ids || { total: 0, matched: 0, unmatched: [] };
   const step = key => steps.find(s => s.key === key);
   const start = step('start');
   const final = step('final');
+  if (!start || !final) return '';
   const out = [];
   const set = `${p.subset === 'reviewed' ? 'reviewed entries only' : 'all entries'}, ${p.isoforms ? 'with isoforms' : 'one sequence per gene'}`;
   const released = p.releaseDate ? `, ${formatDate(p.releaseDate)}` : '';
@@ -103,11 +110,33 @@ function methodsText(result, baitName) {
   if (used.length) out.push(`The following filters were applied one after another: ${used.map((u, i) => `(${i + 1}) ${u}`).join('; ')}.`);
   else out.push('No genome-wide filter was used.');
   if (step('idsAdded')) out.push(`A list of ${ids.total} identifier${ids.total === 1 ? '' : 's'} was added; ${ids.matched} matched the proteome${ids.unmatched.length ? ` and ${ids.unmatched.length} did not (${ids.unmatched.slice(0, 20).join(', ')}${ids.unmatched.length > 20 ? ', …' : ''})` : ''}.`);
-  const byHand = result.rows.filter(r => r.why.includes('added by hand')).length;
+  const byHand = (result.rows || []).filter(r => r.why.includes('added by hand')).length;
   if (byHand) out.push(`${proteins(byHand)} ${byHand === 1 ? 'was' : 'were'} added by hand.`);
   if (result.removed && result.removed.length) out.push(`${proteins(result.removed.length)} ${result.removed.length === 1 ? 'was' : 'were'} removed by hand (${result.removed.slice(0, 20).map(r => r.gene || r.accession).join(', ')}${result.removed.length > 20 ? ', …' : ''}).`);
   out.push(`The final list holds ${proteins(final.count)} (${split(final)}).`);
   return out.join(' ');
 }
 
-module.exports = { CSV_COLUMNS, toCsv, toFasta, fileName, methodsText };
+function parsed(text, fallback) {
+  try {
+    const value = text ? JSON.parse(text) : fallback;
+    return value && typeof value === 'object' ? value : fallback;
+  } catch (err) {
+    return fallback;
+  }
+}
+
+// A saved list as stored (row: result_json, definition_json), with what an older
+// version did not write filled in: every filter added later reads as not used,
+// missing rows or steps as empty.
+function storedResult(row) {
+  const kept = parsed(row.result_json, {});
+  return {
+    ...kept,
+    rows: Array.isArray(kept.rows) ? kept.rows : [],
+    steps: Array.isArray(kept.steps) ? kept.steps : [],
+    definition: normalizeDefinition(parsed(row.definition_json, {}))
+  };
+}
+
+module.exports = { storedResult, CSV_COLUMNS, toCsv, toFasta, fileName, methodsText };

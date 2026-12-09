@@ -317,7 +317,7 @@ module.exports = function buildRouter(coreApi) {
   router.get('/targets/:tid/candidate-lists/:lid', ...guard, handle('Failed to read the list', async (req, res) => {
     const bait = await confirmedBait(req);
     const row = await db(conn => findList(conn, bait.row.id, req.params.lid));
-    const result = { ...service.parseJson(row.result_json, {}), definition: service.parseJson(row.definition_json, {}) };
+    const result = exporter.storedResult(row);
     res.json({
       ...listSummary(row),
       baitChanged: row.bait_signature !== bait.signature,
@@ -329,11 +329,11 @@ module.exports = function buildRouter(coreApi) {
   router.get('/targets/:tid/candidate-lists/:lid/export', ...guard, handle('Failed to export the list', async (req, res) => {
     const bait = await confirmedBait(req);
     const row = await db(conn => findList(conn, bait.row.id, req.params.lid));
-    const result = { ...service.parseJson(row.result_json, {}), definition: service.parseJson(row.definition_json, {}) };
+    const result = exporter.storedResult(row);
     let sequences = new Map();
     if (req.query.format === 'fasta') {
       const { config, proteome } = await db(async conn => ({ config: await configured(conn), proteome: await library.findProteome(conn, row.proteome_id) }));
-      if (!proteome || proteome.sha256 !== result.proteome.sha256) {
+      if (!proteome || !result.proteome || proteome.sha256 !== result.proteome.sha256) {
         throw httpError(409, 'The proteome copy this list was made from is no longer in the library, so its sequences cannot be exported. The CSV still can.');
       }
       const entries = await libraryStore.loadIndex(config.libraryDir, library.versionOf(proteome));

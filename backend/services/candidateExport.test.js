@@ -49,3 +49,40 @@ test('the methods text records each filter, its settings and its counts', () => 
   }
   assert.doesNotMatch(text, /\d{4}-\d{2}-\d{2}/);
 });
+
+// A list saved before the chromosome filter (0.1.85) and the hand-added proteins:
+// its stored definition has neither key. Reading and exporting such a list
+// returned 500 in production ("Cannot read properties of undefined (reading 'ids')").
+test('a list saved by an older version still gives its methods text, and a damaged one does not crash', () => {
+  const oldDefinition = {
+    includeBait: false, anchors: null,
+    neighbourhood: { on: true, mode: 'genes', genes: 10, sameStrandOnly: false },
+    operon: { on: false, maxGap: 100 },
+    function: { on: false, text: '', fields: ['name'], terms: [] },
+    location: { on: false, categories: [], minTm: 1 },
+    text: { on: false, query: '' },
+    reviewedOnly: false, ids: { text: '', mode: 'add' }, added: [], removed: []
+  };
+  const result = {
+    proteome: { upid: 'UP000000625', organism: 'Escherichia coli', release: '2026_04', subset: 'all', isoforms: false },
+    steps: [
+      { key: 'start', count: 4400, reviewed: 700, unreviewed: 3700 },
+      { key: 'neighbourhood', count: 20, reviewed: 10, unreviewed: 10 },
+      { key: 'final', count: 20, reviewed: 10, unreviewed: 10 }
+    ],
+    rows: [row()]
+  };
+  const stored = exporter.storedResult({ result_json: JSON.stringify(result), definition_json: JSON.stringify(oldDefinition) });
+  assert.deepStrictEqual(stored.definition.chromosome, { on: false, ids: [] });
+  assert.deepStrictEqual(stored.definition.outside, []);
+  const text = exporter.methodsText(stored, 'Bait');
+  assert.match(text, /genes within 10 genes/);
+  assert.doesNotMatch(text, /chromosome/);
+  // raw, without storedResult, the exporter itself also copes
+  assert.doesNotThrow(() => exporter.methodsText({ ...result, definition: oldDefinition }, 'Bait'));
+  // nothing usable stored: empty text and empty rows, not an error
+  const empty = exporter.storedResult({ result_json: 'not json', definition_json: null });
+  assert.deepStrictEqual([empty.rows, empty.steps], [[], []]);
+  assert.strictEqual(exporter.methodsText(empty, 'Bait'), '');
+  assert.strictEqual(exporter.methodsText({ ...result, steps: [] }, 'Bait'), '');
+});
