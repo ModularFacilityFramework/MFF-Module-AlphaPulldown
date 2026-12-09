@@ -6,6 +6,7 @@ import React, { useState } from 'react';
 import shared from '../../styles/SequencesTab.module.css';
 import { usePageState } from '../../utils/pageState';
 import { count } from '../../utils/libraryFormat';
+import { HelpTip } from '../../utils/help';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 
 const ACCESSION = /^[A-Z][0-9][A-Z0-9]{3}[0-9]([A-Z][A-Z0-9]{2}[0-9])?(-\d+)?$/i;
@@ -84,6 +85,7 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
           <div className={shared.controls}>
             <input className={shared.input} aria-label="UniProt accession" placeholder="UniProt accession, e.g. P00646" value={accession} onChange={e => setAccession(e.target.value)} />
             <button type="button" className={shared.btnGray} disabled={busy || !accession.trim() || full} onClick={lookUp}>{busy ? 'Looking...' : 'Look up'}</button>
+            <HelpTip tab="baits" tipKey="outside_lookup" anchor="outside" />
           </div>
           {found && (
             <div className={shared.controls}>
@@ -97,12 +99,14 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
           <textarea className={shared.textarea} aria-label="Pasted sequence" placeholder="Paste a sequence (plain or FASTA)" rows={3} value={pasted} onChange={e => setPasted(e.target.value)} />
           <div className={shared.controls}>
             <button type="button" className={shared.btnGray} disabled={!pasted.trim() || full} onClick={addPasted}>Add the pasted sequence</button>
+            <HelpTip tab="baits" tipKey="outside_paste" anchor="outside" />
           </div>
         </>
       )}
       {full && <p className={shared.hint}>{`A list holds at most ${MAX_OUTSIDE} proteins from outside the genome.`}</p>}
       {list.length > 0 && (
         <div className={shared.tableWrapper}>
+          <HelpTip tab="baits" tipKey="outside_table" anchor="outside" />
           <table className={shared.table}>
             <thead>
               <tr>
