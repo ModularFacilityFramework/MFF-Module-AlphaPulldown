@@ -42,6 +42,18 @@ const PREDICTOR_NAMES = { alphafold3: 'AlphaFold 3', multimer: 'AlphaFold-Multim
 // each multimer batch gets its own copy in its folder.
 const CONVERTER_FILE = 'af3_to_af2_features.py';
 
+// The line AlphaPulldown reads for AlphaFold 3: the stored features are JSON
+// files (<name>_af3_input.json.xz), and the parser finds those only when the
+// chain is given by that file name; a plain name is looked up as a pickle and
+// is never found. 'A,1;B,2' -> 'A_af3_input.json,1;B_af3_input.json,2'.
+function inputSpecOf(spec) {
+  return String(spec).split(';').map(chain => {
+    const at = chain.indexOf(',');
+    const name = at < 0 ? chain : chain.slice(0, at);
+    return `${name}_af3_input.json${at < 0 ? '' : chain.slice(at)}`;
+  }).join(';');
+}
+
 function cleanPredictor(value) {
   return PREDICTORS.includes(value) ? value : 'alphafold3';
 }
@@ -97,6 +109,7 @@ function buildRunFoldScript({ settings, site, options, featureDirs, predictor = 
     'i="$1"',
     'ord=$(sed -n -e "$i p" fold_ords.txt)',
     'spec=$(sed -n -e "$i p" folds.txt)',
+    'input=$(sed -n -e "$i p" fold_inputs.txt)',
     'len=$(sed -n -e "$i p" fold_residues.txt)',
     // Everything stays inside this batch's own folder: it is the one folder the job's
     // account is given access to, never the screen's folder above it.
@@ -114,16 +127,19 @@ function buildRunFoldScript({ settings, site, options, featureDirs, predictor = 
     'if [ -f "$final/.done" ]; then now=$(date +%s); note 0 0 skipped "$now" "$now"; exit 0; fi',
     '[ -n "$ord" ] && [ -n "$spec" ] || fail "Fold $i is not in this batch\'s lists (folds.txt, fold_ords.txt)."',
     'mkdir -p folds work && rm -rf -- "$dest" && mkdir -p "$dest/out" || fail "Could not make the folder of this fold: $(id -un) cannot write in $(pwd)/work."',
-    'printf \'%s\\n\' "$spec" > "$dest/fold.txt" || fail "Could not write the fold\'s input file in $dest."',
+    multimer
+      ? 'printf \'%s\\n\' "$spec" > "$dest/fold.txt" || fail "Could not write the fold\'s input file in $dest."'
+      : 'printf \'%s\\n\' "$input" > "$dest/fold.txt" || fail "Could not write the fold\'s input file in $dest."',
     'dirs=$(paste -sd, feature_dirs.txt)',
     'start=$(date +%s)',
     'note 0 0 running "$start" 0',
     ...(multimer ? multimerConvertLines() : []),
     // never the user's own files for the weights: the site's folder
+    // AlphaFold 3 refuses --num_seeds=1 ("must be greater than 1"): one seed is what it does when the flag is left out
     multimer
       // the AlphaFold 2 features are the ones this job just built in its own folder (af2feat), never a shared folder
       ? `timeout "$limit" run_multimer_jobs.py --mode=custom --protein_lists="$dest/fold.txt" --monomer_objects_dir="$PWD/af2feat" --output_path="$dest/out" --data_dir=${shellQuote(site.af2WeightsDir)} --fold_backend=alphafold2 --model_preset=multimer --skip_templates=True --convert_to_modelcif=False --num_cycle=${o.recycles} --num_predictions_per_model=${o.seeds} >> "logs/$i.log" 2>&1`
-      : `timeout "$limit" run_multimer_jobs.py --mode=custom --protein_lists="$dest/fold.txt" --monomer_objects_dir="$dirs" --output_path="$dest/out" --data_dir=${shellQuote(site.weightsDir)} --fold_backend=alphafold3 --num_cycle=${o.recycles} --num_diffusion_samples=${o.diffusionSamples} --num_seeds=${o.seeds} > "logs/$i.log" 2>&1`,
+      : `timeout "$limit" run_multimer_jobs.py --mode=custom --protein_lists="$dest/fold.txt" --monomer_objects_dir="$dirs" --output_path="$dest/out" --data_dir=${shellQuote(site.weightsDir)} --fold_backend=alphafold3 --num_cycle=${o.recycles} --num_diffusion_samples=${o.diffusionSamples}${o.seeds > 1 ? ` --num_seeds=${o.seeds}` : ''} > "logs/$i.log" 2>&1`,
     'code=$?',
     // stopped from outside (put back in the queue, or cancelled): neither done nor failed
     '[ "$code" -ne 143 ] || exit 143',
@@ -221,13 +237,14 @@ function buildBatchFiles({ slug, settings, site, email, options, featureDirs, fo
     'run_fold.sh': buildRunFoldScript({ settings, site, options, featureDirs, predictor }),
     'folds.txt': folds.map(f => `${f.spec}\n`).join(''),
     'fold_ords.txt': folds.map(f => `${f.ord}\n`).join(''),
+    'fold_inputs.txt': folds.map(f => `${inputSpecOf(f.spec)}\n`).join(''),
     'fold_residues.txt': folds.map(f => `${f.residues}\n`).join(''),
     'feature_dirs.txt': featureDirs.map(d => `${d}\n`).join('')
   };
 }
 
 module.exports = {
-  DEFAULT_OPTIONS, PREDICTORS, PREDICTOR_NAMES, cleanPredictor, FOLD_SECONDS_LIMIT, FOLDS_PER_BATCH, MAX_BATCHES,
+  DEFAULT_OPTIONS, PREDICTORS, PREDICTOR_NAMES, cleanPredictor, inputSpecOf, FOLD_SECONDS_LIMIT, FOLDS_PER_BATCH, MAX_BATCHES,
   cleanOptions, batchSize, splitBatches, batchResources, screenProblems,
   buildRunFoldScript, buildSubmitScript, buildBatchFiles, parseSlurmTime
 };

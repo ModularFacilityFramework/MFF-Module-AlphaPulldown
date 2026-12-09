@@ -221,3 +221,42 @@ test('a multimer screen needs the AlphaFold 2 weights, an AlphaFold 3 one does n
   assert.strictEqual(plan.cleanPredictor('multimer'), 'multimer');
   assert.strictEqual(plan.cleanPredictor('x'), 'alphafold3');
 });
+
+test('an AlphaFold 3 fold is written with the feature file names, which is what the parser resolves', () => {
+  assert.strictEqual(plan.inputSpecOf('A,1;B,2'), 'A_af3_input.json,1;B_af3_input.json,2');
+  assert.strictEqual(plan.inputSpecOf('YP_01.1,3'), 'YP_01.1_af3_input.json,3');
+  const files = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: ['/x'], folds: [{ ord: 4, spec: 'A,1;B,2', residues: 10 }] });
+  assert.strictEqual(files['fold_inputs.txt'], 'A_af3_input.json,1;B_af3_input.json,2\n');
+  assert.strictEqual(files['folds.txt'], 'A,1;B,2\n');
+  assert.match(files['run_fold.sh'], /input=\$\(sed -n -e "\$i p" fold_inputs\.txt\)/);
+  assert.match(files['run_fold.sh'], /printf '%s\\n' "\$input" > "\$dest\/fold\.txt"/);
+  const multimer = plan.buildBatchFiles({ slug: 's', settings, site: { ...site, af2WeightsDir: '/af2' }, email: '', options: {}, featureDirs: ['/x'], folds: [{ ord: 4, spec: 'A,1;B,2', residues: 10 }], predictor: 'multimer' });
+  assert.match(multimer['run_fold.sh'], /printf '%s\\n' "\$spec" > "\$dest\/fold\.txt"/);
+});
+
+// With the real AlphaPulldown parser (skipped where its environment is not installed):
+// 0.1.96 to 0.1.105 wrote plain names, which it looks up only as pickles, so every fold failed.
+const PYTHON = '/home/linuxhomes/software/micromamba/envs/alphafold3_alphapulldown/bin/python';
+test('the real parser finds the folds as written', { skip: !fs.existsSync(PYTHON) }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'parser-'));
+  try {
+    for (const name of ['P1', 'P2.1']) fs.writeFileSync(path.join(dir, `${name}_af3_input.json.xz`), 'x');
+    const files = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: [dir], folds: [{ ord: 1, spec: 'P1,1;P2.1,2', residues: 10 }] });
+    const code = 'import sys\nfrom alphapulldown_input_parser import parse_fold\nspec = open(sys.argv[2]).read().strip().replace(",", ":").replace(";", "+")\nprint(len(parse_fold([spec], [sys.argv[1]], "+")[0]))\n';
+    const run = file => execFileSync(PYTHON, ['-I', '-c', code, dir, file]).toString().trim();
+    const written = path.join(dir, 'fold_inputs.txt');
+    fs.writeFileSync(written, files['fold_inputs.txt']);
+    assert.strictEqual(run(written), '3');
+    const plain = path.join(dir, 'folds.txt');
+    fs.writeFileSync(plain, files['folds.txt']);
+    assert.throws(() => run(plain), /./);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('one seed leaves --num_seeds out, because AlphaFold 3 refuses a value of 1', () => {
+  const one = plan.buildRunFoldScript({ settings, site, options: { seeds: 1 }, featureDirs: ['/x'] });
+  assert.doesNotMatch(one, /--num_seeds/);
+  assert.match(plan.buildRunFoldScript({ settings, site, options: { seeds: 3 }, featureDirs: ['/x'] }), /--num_seeds=3 /);
+});
