@@ -77,8 +77,8 @@ test('a fold is skipped when it is already whole (run for real with a fake predi
   try {
     const batch = path.join(dir, 'batch-1');
     fs.mkdirSync(path.join(batch, 'logs'), { recursive: true });
-    fs.mkdirSync(path.join(dir, 'folds', '7'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'folds', '7', '.done'), '');
+    fs.mkdirSync(path.join(batch, 'folds', '7'), { recursive: true });
+    fs.writeFileSync(path.join(batch, 'folds', '7', '.done'), '');
     const files = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: ['/lib/set'], folds: [{ ord: 7, spec: 'A,1;B,1', residues: 10 }] });
     for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(batch, name), content);
     execFileSync('bash', ['./run_fold.sh', '1'], { cwd: batch });
@@ -127,9 +127,9 @@ test('a finished fold is renamed into place with its score file, and a second st
     const bin = standIns(dir);
     const first = runOne(dir, bin, [{ ord: 3, spec: 'A,1;B,1', residues: 10 }]);
     assert.strictEqual(first.code, 0);
-    assert.ok(fs.existsSync(path.join(dir, 'folds', '3', '.done')));
-    assert.ok(fs.existsSync(path.join(dir, 'folds', '3', 'scores_summary.csv')));
-    assert.strictEqual(fs.readdirSync(path.join(dir, 'work')).length, 0);
+    assert.ok(fs.existsSync(path.join(first.batch, 'folds', '3', '.done')));
+    assert.ok(fs.existsSync(path.join(first.batch, 'folds', '3', 'scores_summary.csv')));
+    assert.strictEqual(fs.readdirSync(path.join(first.batch, 'work')).length, 0);
     assert.strictEqual(first.timings[first.timings.length - 1][4], 'ok');
     const second = runOne(dir, bin, [{ ord: 3, spec: 'A,1;B,1', residues: 10 }]);
     assert.strictEqual(second.timings[second.timings.length - 1][4], 'skipped');
@@ -144,12 +144,41 @@ test('a failed fold leaves nothing that looks whole and is recorded as failed', 
     const bin = standIns(dir, { fail: true });
     const result = runOne(dir, bin, [{ ord: 4, spec: 'A,1;B,1', residues: 10 }]);
     assert.notStrictEqual(result.code, 0);
-    assert.ok(!fs.existsSync(path.join(dir, 'folds', '4')));
-    assert.strictEqual(fs.readdirSync(path.join(dir, 'work')).length, 0);
+    assert.ok(!fs.existsSync(path.join(result.batch, 'folds', '4')));
+    assert.strictEqual(fs.readdirSync(path.join(result.batch, 'work')).length, 0);
     assert.strictEqual(result.timings[result.timings.length - 1][4], 'failed');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a fold that cannot make its folders says so in its log and is recorded as failed', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'screenrun-'));
+  try {
+    const bin = standIns(dir);
+    const batch = path.join(dir, 'batch-1');
+    fs.mkdirSync(path.join(batch, 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(batch, 'work'), 'in the way');
+    const files = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: ['/lib/set'], folds: [{ ord: 5, spec: 'A,1;B,1', residues: 10 }] });
+    for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(batch, name), content);
+    let code = 0;
+    try {
+      execFileSync('bash', ['./run_fold.sh', '1'], { cwd: batch, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: 'ignore' });
+    } catch (err) {
+      code = err.status;
+    }
+    assert.strictEqual(code, 1);
+    assert.match(fs.readFileSync(path.join(batch, 'logs', '1.log'), 'utf8'), /Could not make the folder of this fold/);
+    const last = fs.readFileSync(path.join(batch, 'timings.tsv'), 'utf8').trim().split('\n').pop().split('\t');
+    assert.strictEqual(last[4], 'failed');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the batch keeps everything inside its own folder', () => {
+  const files = plan.buildBatchFiles({ slug: 's', settings, site, email: '', options: {}, featureDirs: ['/x'], folds: folds(1) });
+  assert.doesNotMatch(`${files['run_fold.sh']}${files['submit.sh']}`, /\.\.\//);
 });
 
 test('large folds go to batches of their own that ask for the big cards', () => {

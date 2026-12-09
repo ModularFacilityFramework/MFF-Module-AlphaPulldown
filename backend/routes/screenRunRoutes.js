@@ -23,6 +23,7 @@ const msaPlan = require('../services/msaPlan');
 const screenPlan = require('../services/screenPlan');
 const { buildFolds } = require('../services/screenFolds');
 const { readFoldResult } = require('../services/screenResults');
+const { firstReason } = require('../services/screenReason');
 const manifest = require('../../module.manifest.json');
 
 const SCREEN_DIRNAME = 'screen';
@@ -38,6 +39,8 @@ const MAX_RUN_FILE_BYTES = 8 * 1024 * 1024;
 const UNKNOWN_STATE = 'UNKNOWN';
 const NOT_SUBMITTED = 'NOT_SUBMITTED';
 const FINAL_FOLD_STATES = ['done', 'failed', 'oom', 'too_big'];
+const MAX_PROBLEMS_SHOWN = 5;
+const REASON_TAIL_BYTES = 8 * 1024;
 
 function toDate(value) {
   if (!value) return null;
@@ -51,6 +54,23 @@ async function readTextIfExists(root, file, maxBytes = MAX_RUN_FILE_BYTES) {
   } catch (err) {
     if (err.code === 'ENOENT' || err.outsideWorkspace) return '';
     throw err;
+  }
+}
+
+// The end of a (possibly large) job file; '' when it is missing or unreadable.
+async function tailText(root, file, bytes = REASON_TAIL_BYTES) {
+  let handle;
+  try {
+    handle = await workspaceFiles.openForRead(root, file);
+    const { size } = await handle.stat();
+    const length = Math.min(size, bytes);
+    const buffer = Buffer.alloc(length);
+    await handle.read(buffer, 0, length, size - length);
+    return buffer.toString('utf8');
+  } catch (err) {
+    return '';
+  } finally {
+    if (handle) await handle.close().catch(() => {});
   }
 }
 
@@ -156,6 +176,8 @@ module.exports = function buildRouter(coreApi) {
       const seq = firstSeq + b;
       const batchDir = path.join(dir, `batch-${seq}`);
       await workspaceFiles.mkdir(rootPath, path.join(batchDir, 'logs'));
+      await workspaceFiles.mkdir(rootPath, path.join(batchDir, 'folds'));
+      await workspaceFiles.mkdir(rootPath, path.join(batchDir, 'work'));
       const files = screenPlan.buildBatchFiles({
         slug: `ap-scr-${screenId}-${seq}`,
         settings: { ...settings, ...mamba },
@@ -228,8 +250,6 @@ module.exports = function buildRouter(coreApi) {
         environment: info.settings.env_name, createdAt: new Date().toISOString()
       };
       await conn.query('UPDATE alphapulldown_screens SET provenance_json = ?, run_dir = ? WHERE id = ?', [JSON.stringify(record), path.join(SCREEN_DIRNAME, `screen-${screenId}`), screenId]);
-      await workspaceFiles.mkdir(rootPath, path.join(dir, 'folds'));
-      await workspaceFiles.mkdir(rootPath, path.join(dir, 'work'));
       await workspaceFiles.writeFile(rootPath, path.join(dir, 'provenance.json'), `${JSON.stringify(record, null, 2)}\n`);
       submittedAny = await launch(conn, req, {
         screenId, dir, rootPath, batches, firstSeq: 1, settings: info.settings, site: info.site, email, options: info.options, featureDirs: info.featureDirs, refuseFirst: true
@@ -293,11 +313,42 @@ module.exports = function buildRouter(coreApi) {
     for (const fold of folds) {
       if (fold.state !== 'done' || fold.scores_json || read >= RESULTS_READ_PER_REFRESH) continue;
       read += 1;
-      const result = await readFoldResult(root, path.join(dir, 'folds', String(fold.ord)), parseJson(fold.chains_json, []));
+      const owner = batches.find(b => Number(b.id) === Number(fold.batch_id));
+      if (!owner) continue;
+      const result = await readFoldResult(root, path.join(dir, `batch-${owner.seq}`, 'folds', String(fold.ord)), parseJson(fold.chains_json, []));
       fold.scores_json = JSON.stringify(result);
       await conn.query('UPDATE alphapulldown_screen_folds SET scores_json = ? WHERE id = ?', [fold.scores_json, fold.id]);
     }
-    return { batches: await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ? ORDER BY seq', [screen.id]), folds, statusErrors };
+    const latest = await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ? ORDER BY seq', [screen.id]);
+    return { batches: latest, folds, statusErrors, problems: await batchProblems(root, dir, latest, folds) };
+  }
+
+  // Why each finished batch that left folds failed, out of memory or stopped:
+  // the last error line of the first such fold's log, else of Slurm's error file.
+  async function batchProblems(root, dir, batches, folds) {
+    const out = [];
+    for (const batch of batches) {
+      if (out.length >= MAX_PROBLEMS_SHOWN) break;
+      if (!msaPlan.isTerminalState(batch.state)) continue;
+      const bad = folds.filter(f => Number(f.batch_id) === Number(batch.id) && ['stopped', 'failed', 'oom'].includes(f.state));
+      if (bad.length === 0) continue;
+      const batchDir = path.join(dir, `batch-${batch.seq}`);
+      const ords = (await readTextIfExists(root, path.join(batchDir, 'fold_ords.txt'))).split('\n');
+      const index = ords.findIndex(o => Number(o) === Number(bad[0].ord)) + 1;
+      const texts = [];
+      if (index > 0) texts.push(await tailText(root, path.join(batchDir, 'logs', `${index}.log`)));
+      texts.push(await tailText(root, path.join(batchDir, 'slurm.err')));
+      const reason = firstReason(texts);
+      out.push({
+        batch: batch.seq,
+        jobId: batch.slurm_job_id,
+        state: batch.state,
+        folds: bad.length,
+        fold: bad[0].ord,
+        reason: reason || `The job ended (${batch.state}) and left no message in its logs.`
+      });
+    }
+    return out;
   }
 
   function countStates(folds) {
@@ -323,6 +374,7 @@ module.exports = function buildRouter(coreApi) {
       total: parts.folds.length,
       batches: parts.batches.map(b => ({ seq: b.seq, slurmJobId: b.slurm_job_id, state: b.state, folds: b.folds, startedAt: b.started_at, endedAt: b.ended_at })),
       active,
+      problems: parts.problems || [],
       statusError: parts.statusErrors[0] || null
     };
   }
