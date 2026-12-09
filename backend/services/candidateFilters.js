@@ -10,6 +10,7 @@
 // ids (unless set to narrow), hand picks add to that; hand removals take away.
 // With no narrowing filter on, nothing comes from the genome by itself.
 const { LOCATION_CHOICES, LOCATION_LABELS } = require('./uniprotAnnotation');
+const { cleanOutside } = require('./outsideCandidates');
 
 const FUNCTION_FIELDS = ['name', 'function', 'keywords', 'go', 'domains', 'families'];
 const TERM_TYPES = ['keyword', 'go', 'interpro', 'pfam', 'family'];
@@ -82,7 +83,9 @@ function normalizeDefinition(raw) {
     reviewedOnly: !!d.reviewedOnly,
     ids: { text: words(i.text, MAX_ID_TEXT), mode: i.mode === 'keep' ? 'keep' : 'add' },
     added: accessionList(d.added),
-    removed: accessionList(d.removed)
+    removed: accessionList(d.removed),
+    // proteins from outside the genome, added by hand (see outsideCandidates.js)
+    outside: cleanOutside(d.outside)
   };
 }
 

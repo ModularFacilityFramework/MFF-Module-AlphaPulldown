@@ -18,7 +18,8 @@ export const EMPTY_DEFINITION = {
   reviewedOnly: false,
   ids: { text: '', mode: 'add' },
   added: [],
-  removed: []
+  removed: [],
+  outside: []
 };
 
 // A kept or saved definition, with anything it lacks filled in.

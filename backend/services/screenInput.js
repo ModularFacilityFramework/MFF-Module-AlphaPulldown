@@ -32,7 +32,8 @@ module.exports = function makeScreenInput(coreApi) {
     const { rows, notFound } = screenRows({
       chains: target.chains,
       entries,
-      candidates: Array.isArray(saved.rows) ? saved.rows : []
+      candidates: Array.isArray(saved.rows) ? saved.rows : [],
+      outside: (service.parseJson(list.definition_json, {}) || {}).outside
     });
     if (rows.filter(r => r.role === 'candidate').length === 0) throw httpError(409, 'The list has no candidates.');
     return { row, target, access, config, proteome, list, rows, notFound };

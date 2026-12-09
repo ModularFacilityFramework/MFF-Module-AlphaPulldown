@@ -279,10 +279,11 @@ module.exports = function buildRouter(coreApi) {
     const name = listName(req.body);
     const { result, bait, row } = await evaluateFor(req, { write: true });
     const final = result.steps.find(s => s.key === 'final');
-    if (final.count === 0) throw httpError(400, 'The list is empty: switch on a filter, paste ids or add proteins first.');
+    const outsideCount = ((result.definition || {}).outside || []).length;
+    if (final.count === 0 && outsideCount === 0) throw httpError(400, 'The list is empty: switch on a filter, paste ids or add proteins first.');
     if (final.count > filters.MAX_ROWS) throw httpError(400, `The list has ${final.count.toLocaleString('en-GB')} proteins; a saved list holds at most ${filters.MAX_ROWS.toLocaleString('en-GB')}. Narrow it further.`);
     const { definition, ...kept } = result;
-    const values = [name, row.id, row.upid, row.release_name, row.subset, final.count, final.reviewed, final.unreviewed, bait.signature, JSON.stringify(definition), JSON.stringify(kept)];
+    const values = [name, row.id, row.upid, row.release_name, row.subset, final.count + outsideCount, final.reviewed, final.unreviewed, bait.signature, JSON.stringify(definition), JSON.stringify(kept)];
     const id = await db(async conn => {
       const clash = await conn.query('SELECT id FROM alphapulldown_candidate_lists WHERE target_id = ? AND name = ? AND id <> ?', [bait.row.id, name, existingId || 0]);
       if (clash.length) throw httpError(409, 'This bait already has a list with that name.');
@@ -305,7 +306,7 @@ module.exports = function buildRouter(coreApi) {
       );
       return Number(made.insertId);
     });
-    await db(conn => service.addEvent(conn, bait.row.id, req.user.id, 'candidates_saved', { list: id, name, count: final.count }));
+    await db(conn => service.addEvent(conn, bait.row.id, req.user.id, 'candidates_saved', { list: id, name, count: final.count + outsideCount }));
     res.json({ id });
   }
 

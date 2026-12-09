@@ -109,7 +109,7 @@ module.exports = function buildRouter(coreApi) {
     const options = screenPlan.cleanOptions((body || {}).options);
     const maxResidues = maxResiduesOf(body);
     const bait = input.rows.filter(r => r.role === 'bait').map(r => ({ name: r.name, length: r.length, copies: r.copies, sequence: r.sequence }));
-    const candidates = input.rows.filter(r => r.role === 'candidate').map(r => ({ name: r.name, length: r.length, description: r.description, sequence: r.sequence }));
+    const candidates = input.rows.filter(r => r.role === 'candidate').map(r => ({ name: r.name, length: r.length, description: r.description, sequence: r.sequence, outside: !!r.outside }));
     const built = buildFolds({ bait, candidates, patterns: (body || {}).patterns, maxResidues });
     const problems = [...built.problems, ...screenPlan.screenProblems({ site, settings })];
     if (!workspace.active) problems.push('Workspace storage is not available for your account, so there is nowhere to write the run.');
@@ -231,14 +231,15 @@ module.exports = function buildRouter(coreApi) {
     let submittedAny = false;
     try {
       const descriptions = new Map(info.candidates.map(c => [c.name, c.description]));
+      const outsideNames = new Set(info.candidates.filter(c => c.outside).map(c => c.name));
       for (let at = 0; at < folds.length; at += INSERT_AT_A_TIME) {
         const part = folds.slice(at, at + INSERT_AT_A_TIME);
         await conn.query(
-          `INSERT INTO alphapulldown_screen_folds (screen_id, ord, pattern, candidate, control, spec, chains_json, residues, state)
-           VALUES ${part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
+          `INSERT INTO alphapulldown_screen_folds (screen_id, ord, pattern, candidate, control, spec, chains_json, residues, state, outside_genome)
+           VALUES ${part.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ')}`,
           part.flatMap(f => [screenId, f.ord, f.pattern, f.candidate, f.control, f.spec,
             JSON.stringify(f.chains.map(c => (c.role === 'candidate' ? { ...c, description: String(descriptions.get(c.name) || '').slice(0, 200) } : c))),
-            f.residues, f.tooBig ? 'too_big' : 'pending'])
+            f.residues, f.tooBig ? 'too_big' : 'pending', outsideNames.has(f.candidate) ? 1 : 0])
         );
       }
       const record = {

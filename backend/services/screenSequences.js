@@ -8,15 +8,17 @@
 // protein of that proteome (an edited or mutated sequence, an own sequence) is
 // not: it is named by its chain label and built for this project alone.
 const { sanitizeName } = require('./fastaTools');
+const { outsideRows } = require('./outsideCandidates');
 
 const SOURCE = 'screen';
 
 // chains: the bait's chains ({ label, accession, sequence, copies }).
 // entries: the proteome's proteins ({ accession, sequence, description }).
 // candidates: the saved list's rows ({ accession }).
+// outside: the proteins the list holds from outside the genome (added by hand).
 // Returns { rows, notFound } where rows are { role, name, description, sequence,
 // length, copies, accession, inProteome }.
-function screenRows({ chains, entries, candidates }) {
+function screenRows({ chains, entries, candidates, outside = [] }) {
   const byAccession = new Map(entries.map(e => [e.accession, e]));
   const rows = [];
   const taken = new Set();
@@ -48,6 +50,7 @@ function screenRows({ chains, entries, candidates }) {
       copies: 1, accession: entry.accession, inProteome: true
     });
   }
+  rows.push(...outsideRows(outside, new Set(rows.filter(r => r.role === 'candidate').map(r => r.name))));
   return { rows, notFound };
 }
 

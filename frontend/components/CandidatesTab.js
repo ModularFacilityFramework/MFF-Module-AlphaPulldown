@@ -10,6 +10,7 @@ import CandidateFilters from './candidates/CandidateFilters';
 import CandidateTable from './candidates/CandidateTable';
 import SavedLists from './candidates/SavedLists';
 import ProteinPicker from './candidates/ProteinPicker';
+import OutsideProteins from './candidates/OutsideProteins';
 import Section, { stepText } from './candidates/Section';
 import { usePageDraft, usePageState } from '../utils/pageState';
 import { completeDefinition, saveFile, strandWord } from '../utils/candidates';
@@ -17,7 +18,7 @@ import { count, splitText, statusText } from '../utils/libraryFormat';
 import { formatDate } from '../utils/dates';
 import { HelpTip } from '../utils/help';
 
-const OPEN_AT_FIRST = { bait: true, neighbourhood: true, operon: false, function: false, location: false, text: false, ids: false, hand: false, saved: true, methods: false };
+const OPEN_AT_FIRST = { bait: true, neighbourhood: true, operon: false, function: false, location: false, text: false, ids: false, hand: false, outside: false, saved: true, methods: false };
 const POLL_MS = 3000;
 const errorText = err => err.response?.data?.error || err.message;
 
@@ -108,6 +109,7 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
   const startedFor = useRef(new Set());
 
   const { definition } = work;
+  const outsideList = definition.outside || [];
   useEffect(() => { draft.remember(target.id, work, false); }, [draft, target.id, work]);
 
   const set = useCallback(patch => setWork(w => ({ ...w, definition: { ...w.definition, ...patch } })), []);
@@ -286,6 +288,10 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
             locationChoices={context.locationChoices} open={sections} onToggle={toggle}
             termQuery={work.termQuery} onTermQuery={termQuery => setWork(w => ({ ...w, termQuery }))} onProblem={setProblem}
           />
+          <Section id="outside" title="Proteins from outside the genome" anchor="outside" open={sections.outside} onToggle={() => toggle('outside')}
+            summary={outsideList.length > 0 ? `${count(outsideList.length)} added` : ''}>
+            <OutsideProteins api={api} stateKey={`candidates:${target.id}`} list={outsideList} onChange={outside => set({ outside })} readOnly={context.readOnly} />
+          </Section>
           <button type="button" className={shared.btnGray} onClick={() => setWork(w => ({ ...w, definition: completeDefinition(null), listId: null, name: '', termQuery: '' }))}>Clear all filters</button>
         </>
       )}
@@ -315,14 +321,14 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
               </div>
             </>
           )}
-          {opened && final && opened.entries !== final.count && (
-            <p className={shared.muted}>{`"${opened.name}" was saved with ${count(opened.entries)} proteins; the filters now give ${count(final.count)}.`}</p>
+          {opened && final && opened.entries !== final.count + outsideList.length && (
+            <p className={shared.muted}>{`"${opened.name}" was saved with ${count(opened.entries)} proteins; the filters now give ${count(final.count + outsideList.length)}.`}</p>
           )}
           {!context.readOnly && (
             <div className={shared.controls}>
               <input className={shared.inputWide} aria-label="Name of the list" placeholder="Name this list" maxLength={100} value={work.name} onChange={e => setWork(w => ({ ...w, name: e.target.value }))} />
-              {opened && <button type="button" className={shared.btnBlue} disabled={saving || busy || !work.name.trim() || nameTaken || !final || !final.count} onClick={() => save(false)}>Update saved list</button>}
-              <button type="button" className={opened ? shared.btnGray : shared.btnBlue} disabled={saving || busy || !work.name.trim() || context.lists.some(l => l.name === work.name.trim()) || !final || !final.count} onClick={() => save(true)}>
+              {opened && <button type="button" className={shared.btnBlue} disabled={saving || busy || !work.name.trim() || nameTaken || !final || !(final.count + outsideList.length)} onClick={() => save(false)}>Update saved list</button>}
+              <button type="button" className={opened ? shared.btnGray : shared.btnBlue} disabled={saving || busy || !work.name.trim() || context.lists.some(l => l.name === work.name.trim()) || !final || !(final.count + outsideList.length)} onClick={() => save(true)}>
                 {opened ? 'Save as a new list' : 'Save list'}
               </button>
               <HelpTip tab="baits" tipKey="save" anchor="save" />
