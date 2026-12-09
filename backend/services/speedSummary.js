@@ -7,7 +7,7 @@
 
 const { MIN_SAMPLES, GOOD_SAMPLES, quantile } = require('./speedEstimator');
 
-const STAGE_ORDER = ['msa', 'fold'];
+const STAGE_ORDER = ['msa', 'fold', 'screen'];
 // Upper edges, in amino acids, of the size bands each class is split into.
 const BAND_EDGES = [250, 500, 1000, 1500, 2000, 3000, 5000];
 const MAX_GROUPS = 200;
@@ -121,6 +121,11 @@ function describeLabels(stage, method, hardware) {
     }
     const gpus = /^gpu(\d+)$/.exec(hardware);
     if (gpus) hardwareText = `${gpus[1]} GPU${gpus[1] === '1' ? '' : 's'}`;
+    const screen = /^af3-s(\d+)-d(\d+)-r(\d+)$/.exec(method);
+    if (stage === 'screen' && screen) {
+      methodText = `AlphaFold 3: ${screen[1]} seed${screen[1] === '1' ? '' : 's'}, ${screen[2]} sample${screen[2] === '1' ? '' : 's'} per seed, ${screen[3]} recycles`;
+      if (hardware) hardwareText = `GPU ${hardware.replace(/^gpu-/, '').replace(/-/g, ' ')}`;
+    }
   }
   return { methodText, hardwareText };
 }
@@ -132,7 +137,7 @@ function lastDays(counts, today, days = ACTIVITY_DAYS) {
   const end = Date.parse(`${today}T00:00:00Z`);
   const series = [];
   for (let back = days - 1; back >= 0; back -= 1) {
-    series.push({ day: new Date(end - back * 86400000).toISOString().slice(0, 10), msa: 0, fold: 0 });
+    series.push({ day: new Date(end - back * 86400000).toISOString().slice(0, 10), msa: 0, fold: 0, screen: 0 });
   }
   const byDay = new Map(series.map(entry => [entry.day, entry]));
   counts.forEach(({ day, stage, n }) => {

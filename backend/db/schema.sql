@@ -380,8 +380,10 @@ CREATE TABLE IF NOT EXISTS alphapulldown_cofold_items (
 -- speed_ingested_at column on the MSA run and co-folding item rows), so a sample cannot be traced back to anyone. There is
 -- intentionally no route that lets a client write here: rows come only from
 -- backend/services/speedRecorder.js, from jobs this module itself observed.
--- stage: 'msa' (one protein, len_b NULL) or 'fold' (one complex of one or two
--- proteins, total_len = all chains together).
+-- stage: 'msa' (one protein, len_b NULL), 'fold' (one complex of one or two
+-- proteins, total_len = all chains together) or 'screen' (one fold of a screen,
+-- len_a = all its chains together, len_b NULL; method like 'af3-s1-d5-r10' =
+-- seeds, samples per seed, recycles; hardware like 'gpu-a100-1' = the Slurm gres).
 -- method: short label of what was run (e.g. 'mmseqs2' or 'local' for the MSA
 -- stage); hardware: short label of where (e.g. 'partition/8cpu').
 CREATE TABLE IF NOT EXISTS alphapulldown_speed_samples (

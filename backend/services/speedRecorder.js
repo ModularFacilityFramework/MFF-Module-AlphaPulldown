@@ -8,7 +8,7 @@
 // name, a job id, an owner) cannot leak it into the table.
 const { today: currentDay } = require('./dates');
 
-const STAGES = ['msa', 'fold'];
+const STAGES = ['msa', 'fold', 'screen'];
 const OUTCOMES = ['ok', 'oom', 'timeout', 'failed'];
 const LABEL = /^[A-Za-z0-9_.+/-]{0,50}$/;
 const HARDWARE_LABEL = /^[A-Za-z0-9_.+/-]{0,100}$/;

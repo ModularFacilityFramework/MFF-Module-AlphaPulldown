@@ -6,7 +6,7 @@ import styles from '../../styles/SequencesTab.module.css';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 import { count } from '../../utils/libraryFormat';
-import { DEFAULT_CHOICES, patternsOf, validChoices } from '../../utils/screenPatterns';
+import { DEFAULT_CHOICES, estimateText, patternsOf, validChoices } from '../../utils/screenPatterns';
 
 const DEFAULT_OPTIONS = { seeds: 1, diffusionSamples: 5, recycles: 10 };
 const DEFAULT_MAX_RESIDUES = 3500;
@@ -125,7 +125,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
             {plan.summary.largest > 0 ? `. The largest has ${count(plan.summary.largest)} residues` : ''}
             {plan.batches > 0 ? `. ${count(plan.batches)} GPU job${plan.batches === 1 ? '' : 's'} on partition ${plan.partition}` : ''}.
           </p>
-          <p className={styles.muted}>No estimate of the time yet: no fold has been timed on this cluster.</p>
+          {plan.estimate && <p className={styles.muted} data-estimate>{estimateText(plan.estimate)}</p>}
           {plan.problems.map(p => <div key={p} className={styles.warningBanner}>{p}</div>)}
           {plan.sample.length > 0 && (
             <p className={styles.muted}>{`First folds: ${plan.sample.slice(0, 4).map(s => `${s.spec} (${count(s.residues)})`).join('; ')}`}</p>

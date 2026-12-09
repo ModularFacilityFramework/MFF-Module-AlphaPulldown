@@ -7,7 +7,7 @@ import { HelpIcon } from '../../utils/help';
 import { formatDateTime } from '../../utils/dates';
 import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
-import { STATE_TEXT, foldsToCsv, formatScore, judgeValue } from '../../utils/screenPatterns';
+import { STATE_TEXT, estimateText, foldsToCsv, formatScore, judgeValue } from '../../utils/screenPatterns';
 
 const message = err => err.response?.data?.error || err.message;
 const POLL_MS = 10000;
@@ -159,7 +159,7 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
             <li key={s.id}>
               <strong>{s.name}</strong>{` · ${formatDateTime(s.createdAt)} · ${count(c.done)} of ${count(s.total - c.too_big)} folds done`}
               {c.running > 0 ? `, ${count(c.running)} running` : ''}{c.failed + c.oom > 0 ? `, ${count(c.failed + c.oom)} failed` : ''}{c.stopped > 0 ? `, ${count(c.stopped)} stopped` : ''}
-              {s.active ? '' : finished > 0 ? ' · finished' : ''}
+              {s.active ? (s.remaining && s.remaining.available ? ` · ${estimateText(s.remaining, true)}` : '') : finished > 0 ? ' · finished' : ''}
               {s.statusError ? ` · ${s.statusError}` : ''}{' '}
               <button type="button" className={styles.btnGray} onClick={() => setOpenId(open && open.id === s.id ? null : s.id)}>{open && open.id === s.id ? 'Hide results' : 'Show results'}</button>{' '}
               {canEdit !== false && s.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}

@@ -11,7 +11,7 @@ import { formatDate } from '../utils/dates';
 import styles from '../styles/SpeedTab.module.css';
 import { HelpTip } from '../utils/help';
 
-const STAGE_TITLES = { msa: 'MSA search (CPU)', fold: 'Structure prediction (GPU)' };
+const STAGE_TITLES = { msa: 'MSA search (CPU)', fold: 'Structure prediction (GPU)', screen: 'Screen folds (GPU)' };
 const LEVEL_TEXT = {
   none: { text: 'No estimate', className: 'levelNone', hint: 'Fewer than 5 finished samples: too few for an estimate.' },
   low: { text: 'Low', className: 'levelLow', hint: '5 to 29 finished samples.' },
@@ -37,7 +37,7 @@ function Tile({ value, label, sub }) {
 }
 
 function Overview({ summary }) {
-  const total = summary.totals.msa.samples + summary.totals.fold.samples;
+  const total = summary.totals.msa.samples + summary.totals.fold.samples + summary.totals.screen.samples;
   return (
     <div className={styles.tiles}>
       <Tile value={fmt(total)} label="Samples recorded" sub={summary.firstDay ? `${formatDate(summary.firstDay)} to ${formatDate(summary.lastDay)}` : 'none yet'} />
@@ -58,8 +58,8 @@ function Overview({ summary }) {
 }
 
 function Activity({ activity }) {
-  const peak = Math.max(1, ...activity.map(d => d.msa + d.fold));
-  const total = activity.reduce((acc, d) => acc + d.msa + d.fold, 0);
+  const peak = Math.max(1, ...activity.map(d => d.msa + d.fold + d.screen));
+  const total = activity.reduce((acc, d) => acc + d.msa + d.fold + d.screen, 0);
   return (
     <div className={styles.panel}>
       <h4 className={styles.panelTitle}>Samples recorded per day, last {activity.length} days</h4>
@@ -71,8 +71,9 @@ function Activity({ activity }) {
             <div
               key={d.day}
               className={styles.activityDay}
-              title={`${formatDate(d.day)}: ${d.msa} MSA search, ${d.fold} prediction`}
+              title={`${formatDate(d.day)}: ${d.msa} MSA search, ${d.fold} prediction, ${d.screen} screen fold`}
             >
+              <div className={styles.activityScreen} style={{ height: `${(d.screen / peak) * 100}%` }} />
               <div className={styles.activityFold} style={{ height: `${(d.fold / peak) * 100}%` }} />
               <div className={styles.activityMsa} style={{ height: `${(d.msa / peak) * 100}%` }} />
             </div>
@@ -82,6 +83,7 @@ function Activity({ activity }) {
       <p className={styles.legend}>
         <span className={`${styles.swatch} ${styles.activityMsa}`} /> MSA
         <span className={`${styles.swatch} ${styles.activityFold}`} /> Prediction
+        <span className={`${styles.swatch} ${styles.activityScreen}`} /> Screen fold
       </p>
     </div>
   );
@@ -177,7 +179,7 @@ function StageTable({ stage, groups }) {
     <div className={styles.panel}>
       <h4 className={styles.panelTitle}>{STAGE_TITLES[stage]}</h4>
       {groups.length === 0 ? (
-        <p className={styles.muted}>No samples yet. Each finished {stage === 'msa' ? 'MSA search' : 'structure prediction'} adds one.</p>
+        <p className={styles.muted}>No samples yet. Each finished {stage === 'msa' ? 'MSA search' : stage === 'screen' ? 'screen fold' : 'structure prediction'} adds one.</p>
       ) : (
         <div className={styles.scroll}>
           <table className={styles.table}>

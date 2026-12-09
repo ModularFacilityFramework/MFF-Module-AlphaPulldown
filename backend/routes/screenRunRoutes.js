@@ -24,6 +24,8 @@ const screenPlan = require('../services/screenPlan');
 const { buildFolds } = require('../services/screenFolds');
 const { readFoldResult } = require('../services/screenResults');
 const { firstReason } = require('../services/screenReason');
+const screenSpeed = require('../services/screenSpeed');
+const { loadSamples, recordSamples } = require('../services/speedRecorder');
 const manifest = require('../../module.manifest.json');
 
 const SCREEN_DIRNAME = 'screen';
@@ -137,7 +139,7 @@ module.exports = function buildRouter(coreApi) {
     return { input, settings, site, workspace, options, maxResidues, built, problems, missing, featureDirs, candidates };
   }
 
-  function describePlan(info) {
+  function describePlan(info, samples) {
     const smallMax = info.site.gresLarge ? info.site.smallMaxResidues : 0;
     const batches = screenPlan.splitBatches(info.built.folds.filter(f => !f.tooBig), smallMax);
     return {
@@ -152,15 +154,15 @@ module.exports = function buildRouter(coreApi) {
       gres: info.site.gres,
       // large folds ask for the big cards only when the site says which and where the cut is
       sizeClasses: smallMax > 0 ? { smallMax, large: batches.filter(b => b.klass === 'large').reduce((n, b) => n + b.folds.length, 0), gresLarge: info.site.gresLarge } : null,
-      // no fold has been timed on this cluster yet
-      estimate: null,
+      // from the timed folds of earlier screens; { available: false } until there are enough
+      estimate: screenSpeed.estimateFolds({ samples, folds: info.built.folds.filter(f => !f.tooBig), options: info.options, site: info.site }),
       sample: info.built.folds.slice(0, 8).map(f => ({ spec: f.spec, residues: f.residues, pattern: f.pattern, control: f.control, tooBig: f.tooBig }))
     };
   }
 
   // POST /targets/:tid/screens/preview { listId, patterns, options, maxResidues }
   router.post('/targets/:tid/screens/preview', ...guard, withConn('Failed to plan the screen', async (req, res, conn) => {
-    res.json(describePlan(await evaluate(conn, req, req.body, { write: false })));
+    res.json(describePlan(await evaluate(conn, req, req.body, { write: false }), await loadSamples(conn, 'screen')));
   }));
 
   const { screenOf, screenPath } = makeScreenAccess(coreApi);
@@ -273,7 +275,7 @@ module.exports = function buildRouter(coreApi) {
     const dir = screenPath(workspace, link, screen);
     const root = workspace.path;
     const batches = await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ? ORDER BY seq', [screen.id]);
-    const folds = await conn.query('SELECT id, ord, batch_id, state, seconds, scores_json, chains_json FROM alphapulldown_screen_folds WHERE screen_id = ?', [screen.id]);
+    const folds = await conn.query('SELECT id, ord, batch_id, state, seconds, residues, scores_json, chains_json FROM alphapulldown_screen_folds WHERE screen_id = ?', [screen.id]);
     const statusErrors = [];
     for (const batch of batches) {
       let current = batch;
@@ -321,7 +323,33 @@ module.exports = function buildRouter(coreApi) {
       await conn.query('UPDATE alphapulldown_screen_folds SET scores_json = ? WHERE id = ?', [fold.scores_json, fold.id]);
     }
     const latest = await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ? ORDER BY seq', [screen.id]);
+    await ingestSpeed(conn, screen, latest, root, dir);
     return { batches: latest, folds, statusErrors, problems: await batchProblems(root, dir, latest, folds) };
+  }
+
+  // Once every job of a screen has ended, copies the fold timings into the speed
+  // database - once. The marker is claimed first so two requests at the same
+  // moment cannot both record; if recording fails the claim is released.
+  async function ingestSpeed(conn, screen, batches, root, dir) {
+    const ended = batches.length > 0 && batches.every(b => msaPlan.isTerminalState(b.state) || b.state === NOT_SUBMITTED);
+    if (!ended || screen.speed_ingested_at) return 0;
+    const claimed = await conn.query('UPDATE alphapulldown_screens SET speed_ingested_at = NOW() WHERE id = ? AND speed_ingested_at IS NULL', [screen.id]);
+    if (claimed.affectedRows !== 1) return 0;
+    screen.speed_ingested_at = new Date();
+    try {
+      const options = screenPlan.cleanOptions(parseJson(screen.options_json, {}));
+      const site = siteConfig.screenSettings();
+      const samples = [];
+      for (const batch of batches) {
+        const timings = msaPlan.parseTimings(await readTextIfExists(root, path.join(dir, `batch-${batch.seq}`, 'timings.tsv')));
+        samples.push(...screenSpeed.samplesFromTimings(timings, { options, site }));
+      }
+      return await recordSamples(conn, samples);
+    } catch (err) {
+      await conn.query('UPDATE alphapulldown_screens SET speed_ingested_at = NULL WHERE id = ?', [screen.id]);
+      screen.speed_ingested_at = null;
+      throw err;
+    }
   }
 
   // Why each finished batch that left folds failed, out of memory or stopped:
@@ -358,7 +386,22 @@ module.exports = function buildRouter(coreApi) {
     return counts;
   }
 
-  function describeScreen(screen, parts) {
+  // The time the folds still waiting or running need; null once nothing is left.
+  function remainingTime(screen, parts, samples) {
+    if (!samples) return null;
+    const left = parts.folds.filter(f => f.state === 'pending' || f.state === 'running');
+    return screenSpeed.estimateFolds({
+      samples, folds: left.map(f => ({ residues: Number(f.residues) })), options: screenPlan.cleanOptions(parseJson(screen.options_json, {})), site: siteConfig.screenSettings()
+    });
+  }
+
+  // describeScreen, with the time left for a screen that is still going.
+  async function describeWithTime(conn, screen, parts) {
+    const going = parts.batches.some(b => !msaPlan.isTerminalState(b.state) && b.state !== NOT_SUBMITTED);
+    return describeScreen(screen, parts, going ? await loadSamples(conn, 'screen') : null);
+  }
+
+  function describeScreen(screen, parts, samples = null) {
     const active = parts.batches.some(b => !msaPlan.isTerminalState(b.state) && b.state !== NOT_SUBMITTED);
     return {
       id: Number(screen.id),
@@ -375,6 +418,7 @@ module.exports = function buildRouter(coreApi) {
       total: parts.folds.length,
       batches: parts.batches.map(b => ({ seq: b.seq, slurmJobId: b.slurm_job_id, state: b.state, folds: b.folds, startedAt: b.started_at, endedAt: b.ended_at })),
       active,
+      remaining: active ? remainingTime(screen, parts, samples) : null,
       problems: parts.problems || [],
       statusError: parts.statusErrors[0] || null
     };
@@ -388,7 +432,7 @@ module.exports = function buildRouter(coreApi) {
     for (const row of rows) {
       const link = await science.linkById(conn, row.project_id);
       if (!link || !workspace.active) continue;
-      screens.push(describeScreen(row, await refresh(conn, req, row, link, workspace)));
+      screens.push(await describeWithTime(conn, row, await refresh(conn, req, row, link, workspace)));
     }
     res.json({ screens });
   }));
@@ -398,7 +442,7 @@ module.exports = function buildRouter(coreApi) {
     const { screen, link } = await screenOf(conn, req);
     const workspace = await coreApi.getUserWorkspacePath(req.user);
     if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
-    res.json(describeScreen(screen, await refresh(conn, req, screen, link, workspace)));
+    res.json(await describeWithTime(conn, screen, await refresh(conn, req, screen, link, workspace)));
   }));
 
   // GET /screens/:sid/folds - every fold with its state and numbers
@@ -409,7 +453,7 @@ module.exports = function buildRouter(coreApi) {
     const parts = await refresh(conn, req, screen, link, workspace);
     const rows = await conn.query('SELECT * FROM alphapulldown_screen_folds WHERE screen_id = ? ORDER BY ord LIMIT ?', [screen.id, MAX_FOLDS_LISTED]);
     res.json({
-      screen: describeScreen(screen, parts),
+      screen: await describeWithTime(conn, screen, parts),
       truncated: parts.folds.length > MAX_FOLDS_LISTED,
       folds: rows.map(r => {
         const chains = parseJson(r.chains_json, []);

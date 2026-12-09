@@ -69,3 +69,25 @@ export function foldsToCsv(folds) {
   });
   return `${[head.join(','), ...lines].join('\n')}\n`;
 }
+
+function span(seconds) {
+  if (seconds < 90) return `${Math.round(seconds)} s`;
+  if (seconds < 5400) return `${Math.round(seconds / 60)} min`;
+  if (seconds < 172800) return `${Math.round(seconds / 360) / 10} hours`;
+  return `${Math.round(seconds / 8640) / 10} days`;
+}
+
+// The time a screen needs, from the folds timed in earlier screens. `left`:
+// for a screen that is going, the time still to come.
+export function estimateText(e, left = false) {
+  if (!e) return '';
+  if (!e.available) {
+    return left ? '' : `No estimate of the time yet: ${e.samples || 0} fold${e.samples === 1 ? '' : 's'} timed on these settings and cards, ${e.needed || 5} are needed.`;
+  }
+  const hours = e.gpuHours.typical < 10 ? e.gpuHours.typical.toFixed(1) : String(Math.round(e.gpuHours.typical));
+  const caution = [e.lowerBound ? 'some folds are longer or shorter than any timed, so read it as a minimum' : null, e.confidence === 'low' ? 'few folds were timed or on other cards' : null].filter(Boolean).join('; ');
+  const main = left
+    ? `about ${span(e.wallSeconds.typical)} left (slow case ${span(e.wallSeconds.slow)})`
+    : `Estimated ${span(e.wallSeconds.typical)} with ${e.slots} job${e.slots === 1 ? '' : 's'} side by side (slow case ${span(e.wallSeconds.slow)}), about ${hours} GPU-hours. From ${e.samples} timed fold${e.samples === 1 ? '' : 's'}${caution ? `; ${caution}` : ''}.`;
+  return main;
+}

@@ -83,9 +83,9 @@ test('the activity series fills quiet days with zero and ignores days outside it
     { day: '2026-09-01', stage: 'fold', n: 99 }
   ], '2026-10-31', 4);
   assert.deepStrictEqual(series, [
-    { day: '2026-10-28', msa: 0, fold: 0 },
-    { day: '2026-10-29', msa: 4, fold: 0 },
-    { day: '2026-10-30', msa: 0, fold: 0 },
-    { day: '2026-10-31', msa: 1, fold: 2 }
+    { day: '2026-10-28', msa: 0, fold: 0, screen: 0 },
+    { day: '2026-10-29', msa: 4, fold: 0, screen: 0 },
+    { day: '2026-10-30', msa: 0, fold: 0, screen: 0 },
+    { day: '2026-10-31', msa: 1, fold: 2, screen: 0 }
   ]);
 });
