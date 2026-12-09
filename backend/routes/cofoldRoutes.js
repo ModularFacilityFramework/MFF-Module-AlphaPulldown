@@ -19,6 +19,8 @@ const { estimateRun } = require('../services/speedEstimator');
 const { loadSamples, recordSamples } = require('../services/speedRecorder');
 const abcfold = require('../services/abcfoldClient');
 const slurm = require('../services/slurmClient');
+const { linkIdsFor, placeOf, ownerClause, mustBeOwner } = require('../services/staffView');
+const { nameLookup } = require('../services/people');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const projectItems = require('../services/projectItems');
 const cofold = require('../services/cofoldPlan');
@@ -102,12 +104,17 @@ module.exports = function buildRouter(coreApi) {
     return projectItems.cofoldState(!!run.cancelled_at, counts);
   }
 
-  async function requireRun(conn, req, project) {
+  // The run named by :runId in the caller's project; administrators and
+  // developers may read the runs of every user in it (write: only the owner's).
+  async function requireRun(conn, req, project, { write = false } = {}) {
+    const ids = await linkIdsFor(conn, req, project);
+    const own = ownerClause(req);
     const rows = await conn.query(
-      'SELECT * FROM alphapulldown_cofold_runs WHERE id = ? AND project_id = ? AND owner_id = ?',
-      [req.params.runId, project.id, req.user.id]
+      `SELECT * FROM alphapulldown_cofold_runs WHERE id = ? AND project_id IN (${ids.map(() => '?').join(', ')})${own.sql}`,
+      [req.params.runId, ...ids, ...own.params]
     );
     if (!rows[0]) throw httpError(404, 'Run not found');
+    if (write) mustBeOwner(req, rows[0], 'change this run');
     return rows[0];
   }
 
@@ -512,21 +519,27 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/projects/:id/cofold/runs - newest first, each brought up to date
   router.get('/projects/:id/cofold/runs', auth, page('alphapulldown'), withConn('Failed to list co-folding runs', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const ids = await linkIdsFor(conn, req, project);
+    const own = ownerClause(req);
     const rows = await conn.query(
-      'SELECT * FROM alphapulldown_cofold_runs WHERE project_id = ? AND owner_id = ? ORDER BY id DESC LIMIT ?',
-      [project.id, req.user.id, MAX_LISTED_RUNS]
+      `SELECT * FROM alphapulldown_cofold_runs WHERE project_id IN (${ids.map(() => '?').join(', ')})${own.sql} ORDER BY id DESC LIMIT ?`,
+      [...ids, ...own.params, MAX_LISTED_RUNS]
     );
+    const name = await nameLookup(coreApi);
     let ingestedNow = 0;
     const runs = [];
     for (const row of rows) {
-      const sync = await syncRun(conn, req, row, project, workspace);
-      ingestedNow += sync.ingestedNow;
-      runs.push({ row, sync });
+      // somebody else's run is shown as stored: only its owner's request follows or sends its pairs
+      const place = await placeOf(coreApi, conn, req, project, row);
+      const sync = place.mine ? await syncRun(conn, place.req, row, place.project, place.workspace) : null;
+      if (sync) ingestedNow += sync.ingestedNow;
+      runs.push({ row, sync, place });
     }
     const samples = runs.length > 0 ? await loadSamples(conn, 'fold') : [];
     const out = [];
-    for (const { row, sync } of runs) out.push(await describeRun(conn, row, sync, samples));
+    for (const { row, sync, place } of runs) {
+      out.push({ ...(await describeRun(conn, row, sync, samples)), mine: place.mine, ownerName: place.mine ? '' : name(row.owner_id) });
+    }
     res.json({ runs: out, ingestedNow });
   }));
 
@@ -567,17 +580,22 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/projects/:id/cofold/runs/:runId - one run, brought up to date
   router.get('/projects/:id/cofold/runs/:runId', auth, page('alphapulldown'), withConn('Failed to read the co-folding run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
     const run = await requireRun(conn, req, project);
-    const sync = await syncRun(conn, req, run, project, workspace);
-    res.json({ ...(await describeRun(conn, run, sync, await loadSamples(conn, 'fold'))), ingestedNow: sync.ingestedNow });
+    const place = await placeOf(coreApi, conn, req, project, run);
+    const sync = place.mine ? await syncRun(conn, place.req, run, place.project, place.workspace) : null;
+    res.json({
+      ...(await describeRun(conn, run, sync, await loadSamples(conn, 'fold'))),
+      ingestedNow: sync ? sync.ingestedNow : 0,
+      mine: place.mine,
+      ownerName: place.mine ? '' : (await nameLookup(coreApi))(run.owner_id)
+    });
   }));
 
   // POST /api/alphapulldown/projects/:id/cofold/runs/:runId/cancel - queued
   // pairs are dropped; submitted ones are cancelled in Slurm.
   router.post('/projects/:id/cofold/runs/:runId/cancel', auth, page('alphapulldown'), withConn('Failed to cancel the run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const run = await requireRun(conn, req, project);
+    const run = await requireRun(conn, req, project, { write: true });
     const dropped = await conn.query("UPDATE alphapulldown_cofold_items SET state = 'CANCELLED', ended_at = NOW() WHERE run_id = ? AND state = 'QUEUED'", [run.id]);
     await conn.query('UPDATE alphapulldown_cofold_runs SET cancelled_at = COALESCE(cancelled_at, NOW()) WHERE id = ?', [run.id]);
 
@@ -601,7 +619,7 @@ module.exports = function buildRouter(coreApi) {
   // failed (or could not be submitted) go back in the queue.
   router.post('/projects/:id/cofold/runs/:runId/retry', auth, page('alphapulldown'), withConn('Failed to retry the pairs', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const run = await requireRun(conn, req, project);
+    const run = await requireRun(conn, req, project, { write: true });
     if (run.cancelled_at) throw httpError(409, 'This run was cancelled. Start a new run instead.');
     const failed = (await conn.query('SELECT id, state FROM alphapulldown_cofold_items WHERE run_id = ?', [run.id]))
       .filter(r => cofold.stateGroup(r.state) === 'failed');
@@ -623,7 +641,7 @@ module.exports = function buildRouter(coreApi) {
   // the ABCFold module and stay there.
   router.delete('/projects/:id/cofold/runs/:runId', auth, page('alphapulldown'), withConn('Failed to delete the run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const run = await requireRun(conn, req, project);
+    const run = await requireRun(conn, req, project, { write: true });
     const states = await conn.query('SELECT DISTINCT state FROM alphapulldown_cofold_items WHERE run_id = ?', [run.id]);
     if (states.some(r => !cofold.isFinishedState(r.state))) throw httpError(409, 'Cancel the run before deleting it.');
     await conn.query('DELETE FROM alphapulldown_cofold_items WHERE run_id = ?', [run.id]);

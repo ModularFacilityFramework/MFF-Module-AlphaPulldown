@@ -129,7 +129,7 @@ function Results({ coreApi, run }) {
 }
 
 function ModelRuns({ coreApi, screen, canEdit, shortlistVersion }) {
-  const locked = canEdit === false;
+  const locked = canEdit === false || (screen && screen.mine === false);
   const { api } = coreApi;
   const sid = screen.id;
   const [engines, setEngines] = usePageState(`modelling:engines:${sid}`, ['alphafold3'], v => Array.isArray(v));
@@ -210,7 +210,7 @@ function ModelRuns({ coreApi, screen, canEdit, shortlistVersion }) {
               const c = r.counts;
               return (
                 <li key={r.id}>
-                  <strong>{r.name}</strong>{` · ${formatDateTime(r.createdAt)} · ${r.engines.map(engineLabel).join(', ')} · ${count(c.done)} of ${count(r.total)} done`}
+                  <strong>{r.name}</strong>{` · ${formatDateTime(r.createdAt)} · ${r.engines.map(engineLabel).join(', ')} · ${count(c.done)} of ${count(r.total)} done${r.ownerName ? ` · made by ${r.ownerName}` : ''}`}
                   {c.queued + c.running > 0 ? `, ${count(c.running)} running, ${count(c.queued)} waiting` : ''}{c.failed > 0 ? `, ${count(c.failed)} failed` : ''}{r.cancelled ? ' · cancelled' : ''}
                   {r.statusError ? ` · ${r.statusError}` : ''}{' '}
                   <button type="button" className={styles.btnGray} onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}

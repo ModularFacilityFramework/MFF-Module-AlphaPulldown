@@ -6,6 +6,7 @@
 const express = require('express');
 const provenance = require('../services/provenance');
 const { makeHelpers } = require('../services/routeHelpers');
+const { linkIdsFor, ownerClause } = require('../services/staffView');
 
 function parse(text) {
   try {
@@ -25,13 +26,17 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/projects/:id/provenance
   router.get('/projects/:id/provenance', auth, page('alphapulldown'), withConn('Failed to read the project record', async (req, res, conn) => {
     const project = await requireProject(conn, req);
+    // the caller's own record; administrators and developers: the latest of anybody in the project
+    const ids = await linkIdsFor(conn, req, project);
+    const own = ownerClause(req);
+    const marks = ids.map(() => '?').join(', ');
     const features = await conn.query(
-      "SELECT id, state, ended_at, provenance_json FROM alphapulldown_msa_runs WHERE project_id = ? AND owner_id = ? AND state LIKE 'COMPLETED%' AND provenance_json IS NOT NULL ORDER BY id DESC LIMIT 1",
-      [project.id, req.user.id]
+      `SELECT id, state, ended_at, provenance_json FROM alphapulldown_msa_runs WHERE project_id IN (${marks})${own.sql} AND state LIKE 'COMPLETED%' AND provenance_json IS NOT NULL ORDER BY id DESC LIMIT 1`,
+      [...ids, ...own.params]
     );
     const folds = await conn.query(
-      'SELECT id, created_at, provenance_json FROM alphapulldown_cofold_runs WHERE project_id = ? AND owner_id = ? AND provenance_json IS NOT NULL ORDER BY id DESC LIMIT 1',
-      [project.id, req.user.id]
+      `SELECT id, created_at, provenance_json FROM alphapulldown_cofold_runs WHERE project_id IN (${marks})${own.sql} AND provenance_json IS NOT NULL ORDER BY id DESC LIMIT 1`,
+      [...ids, ...own.params]
     );
     const feature = features[0] ? parse(features[0].provenance_json) : null;
     const cofold = folds[0] ? parse(folds[0].provenance_json) : null;

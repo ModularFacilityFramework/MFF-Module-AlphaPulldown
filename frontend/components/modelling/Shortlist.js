@@ -22,7 +22,7 @@ const toText = v => (v === null || v === undefined ? '' : String(v));
 const toValue = text => (text.trim() === '' ? null : Number(text));
 
 function Shortlist({ coreApi, screen, canEdit, onChanged }) {
-  const locked = canEdit === false;
+  const locked = canEdit === false || (screen && screen.mine === false);
   const { api } = coreApi;
   const [data, setData] = useState(null);
   const [fields, setFields] = useState({});

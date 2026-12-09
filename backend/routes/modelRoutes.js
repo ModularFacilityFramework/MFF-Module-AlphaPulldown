@@ -14,6 +14,8 @@ const { httpError, makeHelpers } = require('../services/routeHelpers');
 const makeScreenAccess = require('../services/screenAccess');
 const shortlist = require('../services/screenShortlist');
 const model = require('../services/modelPlan');
+const { seesAll, mayRead, mustBeOwner, workspaceFor } = require('../services/staffView');
+const { nameLookup } = require('../services/people');
 const { buildSummary } = require('../services/summaryRows');
 
 const MAX_FOLDS_READ = 5000;
@@ -186,12 +188,13 @@ module.exports = function buildRouter(coreApi) {
     res.status(201).json({ id: runId });
   }));
 
-  async function runOf(conn, req) {
-    const rows = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE id = ? AND owner_id = ?', [Number(req.params.rid), req.user.id]);
-    if (!rows[0]) throw httpError(404, 'Run not found');
-    const screens = await conn.query('SELECT * FROM alphapulldown_screens WHERE id = ? AND owner_id = ?', [rows[0].screen_id, req.user.id]);
-    if (!screens[0]) throw httpError(404, 'Run not found');
-    req.params.sid = String(screens[0].id);
+  // The run named by :rid and its screen: the caller's own, or anybody's for
+  // administrators and developers (who may read, not change it).
+  async function runOf(conn, req, { write = false } = {}) {
+    const rows = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE id = ?', [Number(req.params.rid)]);
+    if (!rows[0] || !mayRead(req, rows[0])) throw httpError(404, 'Run not found');
+    if (write) mustBeOwner(req, rows[0], 'change this run');
+    req.params.sid = String(rows[0].screen_id);
     return { run: rows[0], ...(await screenOf(conn, req)) };
   }
 
@@ -308,6 +311,12 @@ module.exports = function buildRouter(coreApi) {
     return c;
   }
 
+  // whose run it is, when it is not the caller's
+  async function ownerOf(req, run) {
+    const mine = Number(run.owner_id) === Number(req.user.id);
+    return { mine, ownerName: mine ? '' : (await nameLookup(coreApi))(run.owner_id) };
+  }
+
   function describeRun(run, jobs, sync_) {
     const c = counts(jobs);
     return {
@@ -322,13 +331,15 @@ module.exports = function buildRouter(coreApi) {
   // GET /screens/:sid/models - the runs of this screen, each brought up to date
   router.get('/screens/:sid/models', ...guard, withConn('Failed to list the modelling runs', async (req, res, conn) => {
     const { screen, link, access } = await screenOf(conn, req);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
     if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
-    const runs = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE screen_id = ? AND owner_id = ? ORDER BY id DESC LIMIT 30', [screen.id, req.user.id]);
+    const own = seesAll(req.user) ? { sql: '', params: [] } : { sql: ' AND owner_id = ?', params: [req.user.id] };
+    const runs = await conn.query(`SELECT * FROM alphapulldown_model_runs WHERE screen_id = ?${own.sql} ORDER BY id DESC LIMIT 30`, [screen.id, ...own.params]);
     const out = [];
     for (const run of runs) {
-      const synced = await sync(conn, req, run, screen, link, access, workspace);
-      out.push(describeRun(run, await conn.query('SELECT state FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]), synced));
+      // somebody else's run is shown as last stored: only its owner's request sends or follows its jobs
+      const synced = Number(run.owner_id) === Number(req.user.id) ? await sync(conn, req, run, screen, link, access, workspace) : null;
+      out.push({ ...describeRun(run, await conn.query('SELECT state FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]), synced), ...(await ownerOf(req, run)) });
     }
     res.json({ runs: out });
   }));
@@ -336,13 +347,14 @@ module.exports = function buildRouter(coreApi) {
   // GET /models/:rid - one run with its jobs and their scores
   router.get('/models/:rid', ...guard, withConn('Failed to read the modelling run', async (req, res, conn) => {
     const { run, screen, link, access } = await runOf(conn, req);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
     if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
-    const synced = await sync(conn, req, run, screen, link, access, workspace);
+    const synced = Number(run.owner_id) === Number(req.user.id) ? await sync(conn, req, run, screen, link, access, workspace) : null;
     const jobs = await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? ORDER BY fold_ord', [run.id]);
     const folds = await foldRows(conn, screen.id);
     res.json({
       ...describeRun(run, jobs, synced),
+      ...(await ownerOf(req, run)),
       jobs: jobs.map(j => {
         const fold = folds.find(f => f.ord === j.fold_ord) || {};
         return {
@@ -356,7 +368,7 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /models/:rid/retry - jobs that could not be sent go back in the queue
   router.post('/models/:rid/retry', ...guard, withConn('Failed to retry the jobs', async (req, res, conn) => {
-    const { run } = await runOf(conn, req);
+    const { run } = await runOf(conn, req, { write: true });
     const done = await conn.query("UPDATE alphapulldown_model_jobs SET state = 'UNSENT', attempts = 0, last_error = NULL WHERE run_id = ? AND state = 'SUBMIT_FAILED' AND abcfold_job_id IS NULL", [run.id]);
     res.json({ success: true, retried: Number(done.affectedRows) });
   }));
@@ -365,7 +377,7 @@ module.exports = function buildRouter(coreApi) {
   // queued inside ABCFold FIRST (cancelling in Slurm first would free places and
   // ABCFold would send queued jobs into them), then the ones running in Slurm.
   router.post('/models/:rid/cancel', ...guard, withConn('Failed to cancel the run', async (req, res, conn) => {
-    const { run } = await runOf(conn, req);
+    const { run } = await runOf(conn, req, { write: true });
     const dropped = await conn.query("UPDATE alphapulldown_model_jobs SET state = 'CANCELLED', ended_at = NOW() WHERE run_id = ? AND state = 'UNSENT'", [run.id]);
     await conn.query('UPDATE alphapulldown_model_runs SET cancelled_at = COALESCE(cancelled_at, NOW()) WHERE id = ?', [run.id]);
     const open = (await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? AND abcfold_job_id IS NOT NULL', [run.id])).filter(j => !model.isFinishedState(j.state));
@@ -405,10 +417,11 @@ module.exports = function buildRouter(coreApi) {
     const saved = await savedShortlist(conn, screen);
     const { rule } = shortlist.cleanRule(saved ? parseJson(saved.rule_json, {}) : {});
     const members = saved ? parseJson(saved.members_json, []) : shortlist.membersOf(folds, rule);
+    const own = seesAll(req.user) ? { sql: '', params: [] } : { sql: ' AND r.owner_id = ?', params: [req.user.id] };
     const rows = await conn.query(
       `SELECT j.fold_ord, j.state, j.scores_json, r.id AS run_id, r.engines_json
        FROM alphapulldown_model_jobs j JOIN alphapulldown_model_runs r ON r.id = j.run_id
-       WHERE r.screen_id = ? AND r.owner_id = ? ORDER BY r.id, j.id`, [screen.id, req.user.id]);
+       WHERE r.screen_id = ?${own.sql} ORDER BY r.id, j.id`, [screen.id, ...own.params]);
     const jobs = new Map();
     const engineKeys = new Set();
     rows.forEach(r => {
@@ -421,7 +434,7 @@ module.exports = function buildRouter(coreApi) {
 
   // DELETE /models/:rid - the record only (the ABCFold jobs stay in the ABCFold module)
   router.delete('/models/:rid', ...guard, withConn('Failed to delete the run', async (req, res, conn) => {
-    const { run } = await runOf(conn, req);
+    const { run } = await runOf(conn, req, { write: true });
     const open = (await conn.query('SELECT state, abcfold_job_id FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id])).filter(j => j.abcfold_job_id && !model.isFinishedState(j.state));
     if (open.length > 0 && !run.cancelled_at) throw httpError(409, 'Cancel the run before deleting it.');
     await conn.query('DELETE FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]);

@@ -24,11 +24,12 @@
 
 const CREATE_TIMEOUT_MS = 60000;
 const { mayBeQueued } = require('./slurmClient');
+const { callWithToken } = require('./staffView');
 
 // ABCFold answers with its own job row; the Slurm job id may be missing, in
 // which case the pair can be followed but not cancelled from here.
 async function createJob(coreApi, token, body) {
-  const r = await coreApi.callModule(token, 'abcfold', 'POST', '/jobs', { body, timeoutMs: CREATE_TIMEOUT_MS });
+  const r = await callWithToken(coreApi, token, 'abcfold', 'POST', '/jobs', { body, timeoutMs: CREATE_TIMEOUT_MS });
   if (!r.ok) return { success: false, error: r.error || `ABCFold answered ${r.status}`, status: r.status, mayBeQueued: mayBeQueued(r) };
   const data = r.data || {};
   const jobId = data.id !== undefined ? data.id : data.jobId;
@@ -43,7 +44,7 @@ async function createJob(coreApi, token, body) {
 }
 
 async function getJobStatus(coreApi, token, jobId) {
-  const r = await coreApi.callModule(token, 'abcfold', 'GET', `/jobs/${encodeURIComponent(jobId)}/status`);
+  const r = await callWithToken(coreApi, token, 'abcfold', 'GET', `/jobs/${encodeURIComponent(jobId)}/status`);
   if (!r.ok) return { success: false, error: r.error || `ABCFold answered ${r.status}`, status: r.status };
   return { success: true, ...(r.data || {}) };
 }
@@ -52,7 +53,7 @@ async function getJobStatus(coreApi, token, jobId) {
 // { engines: [ { engine, best, models: [ { iptm, ptm, rankingScore, clash,
 // chainPairIptm, modelFile, ... } ] } ] }. Empty while the job is queued.
 async function getScores(coreApi, token, jobId) {
-  const r = await coreApi.callModule(token, 'abcfold', 'GET', `/jobs/${encodeURIComponent(jobId)}/scores`);
+  const r = await callWithToken(coreApi, token, 'abcfold', 'GET', `/jobs/${encodeURIComponent(jobId)}/scores`);
   if (!r.ok) return { success: false, error: r.error || `ABCFold answered ${r.status}`, status: r.status };
   return { success: true, data: r.data || {} };
 }
@@ -62,7 +63,7 @@ async function getScores(coreApi, token, jobId) {
 // is not waiting any more (it has been sent to Slurm or has ended), or
 // { success: false, busy: true } when ABCFold's queue was busy (try again).
 async function cancelQueued(coreApi, token, jobId) {
-  const r = await coreApi.callModule(token, 'abcfold', 'POST', `/jobs/${encodeURIComponent(jobId)}/cancel`, { timeoutMs: 25000 });
+  const r = await callWithToken(coreApi, token, 'abcfold', 'POST', `/jobs/${encodeURIComponent(jobId)}/cancel`, { timeoutMs: 25000 });
   if (r.ok) return { success: true };
   const text = String(r.error || '');
   if (r.status === 409 && /busy/i.test(text)) return { success: false, busy: true, error: text, status: r.status };

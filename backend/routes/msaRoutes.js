@@ -16,6 +16,8 @@ const { loadSettings } = require('../services/settingsStore');
 const { msaProfile } = require('../services/speedProfiles');
 const { recordSamples } = require('../services/speedRecorder');
 const slurm = require('../services/slurmClient');
+const { linkIdsFor, placeOf, ownerClause, mustBeOwner } = require('../services/staffView');
+const { nameLookup } = require('../services/people');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const projectItems = require('../services/projectItems');
 const plan = require('../services/msaPlan');
@@ -61,19 +63,24 @@ module.exports = function buildRouter(coreApi) {
   const auth = coreApi.authenticateToken;
   // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
   const page = keys => coreApi.requirePage(keys);
-  const { withConn, requireProject, requireWorkspace } = makeHelpers(coreApi);
+  const { withConn, requireProject } = makeHelpers(coreApi);
 
   // A run's line on its Science project's page. A failure never fails the run.
   function listRun(req, project, runId, status) {
     return projectItems.registerItem(coreApi, req, project.science.id, projectItems.describeItem(projectItems.ITEM_TYPES.msaRun, runId, { status }));
   }
 
-  async function requireRun(conn, req, project) {
+  // The run named by :runId in the caller's project; administrators and
+  // developers may read the runs of every user in it (write: only the owner's).
+  async function requireRun(conn, req, project, { write = false } = {}) {
+    const ids = await linkIdsFor(conn, req, project);
+    const own = ownerClause(req);
     const rows = await conn.query(
-      'SELECT * FROM alphapulldown_msa_runs WHERE id = ? AND project_id = ? AND owner_id = ?',
-      [req.params.runId, project.id, req.user.id]
+      `SELECT * FROM alphapulldown_msa_runs WHERE id = ? AND project_id IN (${ids.map(() => '?').join(', ')})${own.sql}`,
+      [req.params.runId, ...ids, ...own.params]
     );
     if (!rows[0]) throw httpError(404, 'Run not found');
+    if (write) mustBeOwner(req, rows[0], 'change this run');
     return rows[0];
   }
 
@@ -372,25 +379,29 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/projects/:id/msa/runs - newest first, each brought up to date
   router.get('/projects/:id/msa/runs', auth, page('alphapulldown'), withConn('Failed to list MSA runs', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const ids = await linkIdsFor(conn, req, project);
+    const own = ownerClause(req);
     const rows = await conn.query(
-      'SELECT * FROM alphapulldown_msa_runs WHERE project_id = ? AND owner_id = ? ORDER BY id DESC LIMIT ?',
-      [project.id, req.user.id, MAX_LISTED_RUNS]
+      `SELECT * FROM alphapulldown_msa_runs WHERE project_id IN (${ids.map(() => '?').join(', ')})${own.sql} ORDER BY id DESC LIMIT ?`,
+      [...ids, ...own.params, MAX_LISTED_RUNS]
     );
+    const name = await nameLookup(coreApi);
     const runs = [];
     let ingestedNow = 0;
     for (const row of rows) {
-      const refreshed = await refreshRun(conn, req, row, project);
+      // somebody else's run is shown as stored, with its files read from its owner's folder
+      const place = await placeOf(coreApi, conn, req, project, row);
+      const refreshed = place.mine ? await refreshRun(conn, place.req, row, place.project) : { run: row };
       const { statusError } = refreshed;
       let run = refreshed.run;
       let timings = [];
-      if (workspace.active && run.run_dir) {
-        const dir = runPath(workspace, project, run);
-        ingestedNow += await ingestIfDone(conn, run, workspace.path, dir);
-        run = await attachEnvironment(conn, run, workspace.path, dir);
-        timings = plan.parseTimings(await readTextIfExists(workspace.path, path.join(dir, 'timings.tsv')));
+      if (place.workspace.active && run.run_dir) {
+        const dir = runPath(place.workspace, place.project, run);
+        if (place.mine) ingestedNow += await ingestIfDone(conn, run, place.workspace.path, dir);
+        run = await attachEnvironment(conn, run, place.workspace.path, dir);
+        timings = plan.parseTimings(await readTextIfExists(place.workspace.path, path.join(dir, 'timings.tsv')));
       }
-      runs.push(describeRun(run, timings, statusError));
+      runs.push({ ...describeRun(run, timings, statusError), mine: place.mine, ownerName: place.mine ? '' : name(row.owner_id) });
     }
     res.json({ runs, ingestedNow });
   }));
@@ -398,11 +409,14 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/projects/:id/msa/runs/:runId - one run plus the proteins that failed
   router.get('/projects/:id/msa/runs/:runId', auth, page('alphapulldown'), withConn('Failed to read the MSA run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const workspace = await requireWorkspace(req);
-    const refreshed = await refreshRun(conn, req, await requireRun(conn, req, project), project);
+    const found = await requireRun(conn, req, project);
+    const place = await placeOf(coreApi, conn, req, project, found);
+    if (!place.workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = place.workspace;
+    const refreshed = place.mine ? await refreshRun(conn, place.req, found, place.project) : { run: found };
     const { statusError } = refreshed;
-    const dir = runPath(workspace, project, refreshed.run);
-    await ingestIfDone(conn, refreshed.run, workspace.path, dir);
+    const dir = runPath(workspace, place.project, refreshed.run);
+    if (place.mine) await ingestIfDone(conn, refreshed.run, workspace.path, dir);
     const run = await attachEnvironment(conn, refreshed.run, workspace.path, dir);
     const timings = plan.parseTimings(await readTextIfExists(workspace.path, path.join(dir, 'timings.tsv')));
     const names = (await readTextIfExists(workspace.path, path.join(dir, 'msa_names.txt'))).split('\n');
@@ -410,16 +424,18 @@ module.exports = function buildRouter(coreApi) {
       .filter(t => t.status === 'failed' || t.status === 'oom')
       .slice(0, MAX_FAILED_LISTED)
       .map(t => ({ index: t.index, name: names[t.index - 1] || '', length: t.length, status: t.status, exit: t.exit, seconds: t.seconds }));
-    res.json({ ...describeRun(run, timings, statusError), failed });
+    res.json({ ...describeRun(run, timings, statusError), failed, mine: place.mine, ownerName: place.mine ? '' : (await nameLookup(coreApi))(found.owner_id) });
   }));
 
   // GET /api/alphapulldown/projects/:id/msa/runs/:runId/log?file=slurm.out|slurm.err|protein&index=N
   // The last 64 KB of one log file, as { text, truncated }.
   router.get('/projects/:id/msa/runs/:runId/log', auth, page('alphapulldown'), withConn('Failed to read the log', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const workspace = await requireWorkspace(req);
     const run = await requireRun(conn, req, project);
-    const dir = runPath(workspace, project, run);
+    const place = await placeOf(coreApi, conn, req, project, run);
+    if (!place.workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = place.workspace;
+    const dir = runPath(workspace, place.project, run);
 
     let file;
     if (LOG_FILES.includes(req.query.file)) {
@@ -453,7 +469,7 @@ module.exports = function buildRouter(coreApi) {
   // POST /api/alphapulldown/projects/:id/msa/runs/:runId/cancel
   router.post('/projects/:id/msa/runs/:runId/cancel', auth, page('alphapulldown'), withConn('Failed to cancel the run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const run = await requireRun(conn, req, project);
+    const run = await requireRun(conn, req, project, { write: true });
     if (plan.isTerminalState(run.state)) throw httpError(409, 'This run has already finished.');
     if (!run.slurm_job_id) throw httpError(409, run.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'This run was never submitted.');
     const result = await slurm.cancelJob(coreApi, req.headers.authorization, run.slurm_job_id);
@@ -465,7 +481,7 @@ module.exports = function buildRouter(coreApi) {
   // its folder (never the features), only once the run is over or was never submitted.
   router.delete('/projects/:id/msa/runs/:runId', auth, page('alphapulldown'), withConn('Failed to delete the run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const run = await requireRun(conn, req, project);
+    const run = await requireRun(conn, req, project, { write: true });
     if (run.slurm_job_id && !plan.isTerminalState(run.state)) throw httpError(409, 'Cancel the run before deleting it.');
     const workspace = await coreApi.getUserWorkspacePath(req.user);
     await conn.query('DELETE FROM alphapulldown_msa_runs WHERE id = ?', [run.id]);

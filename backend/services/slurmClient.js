@@ -15,10 +15,12 @@
 // registered Slurm user" (403, a per-user rejection documented in
 // docs/MFF-Module-SLURM_slurm-config.md's "Access gate") apart from "the
 // Slurm module is unreachable" - the two need different messages.
+const { callWithToken } = require('./staffView');
+
 const SUBMIT_TIMEOUT_MS = 60000;
 
 async function listGpuPartitions(coreApi, token) {
-  const r = await coreApi.callModule(token, 'slurm', 'GET', '/external/gpu-partitions');
+  const r = await callWithToken(coreApi, token, 'slurm', 'GET', '/external/gpu-partitions');
   return r.ok ? { data: r.data, status: 200, error: null } : { data: [], status: r.status, error: r.error };
 }
 
@@ -35,7 +37,7 @@ function mayBeQueued(r) {
 // creates, writes into, or reads it itself (docs/MFF-Module-SLURM_slurm-config.md).
 async function submitJob(coreApi, token, { workDir, jobName }) {
   // Longer than core's default: giving up early leaves the job's fate unknown.
-  const r = await coreApi.callModule(token, 'slurm', 'POST', '/external/jobs', {
+  const r = await callWithToken(coreApi, token, 'slurm', 'POST', '/external/jobs', {
     body: { workDir, jobName },
     timeoutMs: SUBMIT_TIMEOUT_MS
   });
@@ -55,7 +57,7 @@ function refusalText(refusal) {
 }
 
 async function getJobStatus(coreApi, token, jobId) {
-  const r = await coreApi.callModule(token, 'slurm', 'GET', `/external/jobs/${jobId}`);
+  const r = await callWithToken(coreApi, token, 'slurm', 'GET', `/external/jobs/${jobId}`);
   if (!r.ok) return { success: false, error: r.error, status: r.status };
   return { success: true, ...r.data };
 }
@@ -63,7 +65,7 @@ async function getJobStatus(coreApi, token, jobId) {
 // A job that already finished answers 409 "Job already finished"; that is the
 // state the caller wanted, so it is reported as success with alreadyFinished.
 async function cancelJob(coreApi, token, jobId) {
-  const r = await coreApi.callModule(token, 'slurm', 'POST', `/external/jobs/${jobId}/cancel`);
+  const r = await callWithToken(coreApi, token, 'slurm', 'POST', `/external/jobs/${jobId}/cancel`);
   if (r.ok) return { success: true };
   if (r.status === 409) return { success: true, alreadyFinished: true };
   return { success: false, error: r.error, status: r.status };

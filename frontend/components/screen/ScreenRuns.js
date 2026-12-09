@@ -161,14 +161,14 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
           const finished = c.done + c.failed + c.oom + c.stopped;
           return (
             <li key={s.id}>
-              <strong>{s.name}</strong>{` · ${formatDateTime(s.createdAt)}${s.predictor === 'multimer' ? ' · AlphaFold-Multimer' : ''} · ${count(c.done)} of ${count(s.total - c.too_big)} folds done`}
+              <strong>{s.name}</strong>{` · ${formatDateTime(s.createdAt)}${s.predictor === 'multimer' ? ' · AlphaFold-Multimer' : ''} · ${count(c.done)} of ${count(s.total - c.too_big)} folds done${s.ownerName ? ` · made by ${s.ownerName}` : ''}`}
               {c.running > 0 ? `, ${count(c.running)} running` : ''}{c.failed + c.oom > 0 ? `, ${count(c.failed + c.oom)} failed` : ''}{c.stopped > 0 ? `, ${count(c.stopped)} stopped` : ''}
               {s.active ? (s.remaining && s.remaining.available ? ` · ${estimateText(s.remaining, true)}` : '') : finished > 0 ? ' · finished' : ''}
               {s.statusError ? ` · ${s.statusError}` : ''}{' '}
               <button type="button" className={styles.btnGray} onClick={() => setOpenId(open && open.id === s.id ? null : s.id)}>{open && open.id === s.id ? 'Hide results' : 'Show results'}</button>{' '}
-              {canEdit !== false && s.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}
-              {canEdit !== false && !s.active && c.stopped > 0 && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`))}>{`Continue the ${count(c.stopped)} stopped fold${c.stopped === 1 ? '' : 's'}`}</button>}{' '}
-              {canEdit !== false && !s.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
+              {canEdit !== false && s.mine !== false && s.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}
+              {canEdit !== false && s.mine !== false && !s.active && c.stopped > 0 && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`))}>{`Continue the ${count(c.stopped)} stopped fold${c.stopped === 1 ? '' : 's'}`}</button>}{' '}
+              {canEdit !== false && s.mine !== false && !s.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
               {(s.problems || []).map(p => (
                 <div key={p.batch} className={styles.errorText} data-problem>
                   {`Batch ${p.batch}${p.jobId ? ` (Slurm job ${p.jobId})` : ''}, ${count(p.folds)} fold${p.folds === 1 ? '' : 's'} not finished: ${p.reason}`}

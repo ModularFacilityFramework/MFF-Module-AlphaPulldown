@@ -11,6 +11,8 @@ const workspaceFiles = require('../services/workspaceFiles');
 const { getRequestContext } = require('../services/requestContext');
 const { loadSettings } = require('../services/settingsStore');
 const slurm = require('../services/slurmClient');
+const { seesAll, tokenFor, workspaceFor } = require('../services/staffView');
+const { nameLookup } = require('../services/people');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const science = require('../services/scienceProjects');
 const library = require('../services/libraryService');
@@ -284,7 +286,7 @@ module.exports = function buildRouter(coreApi) {
     for (const batch of batches) {
       let current = batch;
       if (!msaPlan.isTerminalState(batch.state) && batch.slurm_job_id) {
-        const status = await slurm.getJobStatus(coreApi, req.headers.authorization, batch.slurm_job_id);
+        const status = await slurm.getJobStatus(coreApi, tokenFor(req, screen.owner_id), batch.slurm_job_id);
         if (status.success) {
           current = { ...batch, state: String(status.state || batch.state).slice(0, 30), started_at: toDate(status.startedAt) || batch.started_at, ended_at: toDate(status.endedAt) || batch.ended_at };
           await conn.query('UPDATE alphapulldown_screen_batches SET state = ?, started_at = ?, ended_at = ? WHERE id = ?', [current.state, current.started_at, current.ended_at, batch.id]);
@@ -405,6 +407,13 @@ module.exports = function buildRouter(coreApi) {
     return describeScreen(screen, parts, going ? await loadSamples(conn, 'screen') : null);
   }
 
+  // describeWithTime, plus whose screen it is when it is not the caller's.
+  async function describedFor(conn, req, screen, parts) {
+    const out = await describeWithTime(conn, screen, parts);
+    const mine = Number(screen.owner_id) === Number(req.user.id);
+    return { ...out, mine, ownerName: mine ? '' : (await nameLookup(coreApi))(screen.owner_id) };
+  }
+
   function describeScreen(screen, parts, samples = null) {
     const active = parts.batches.some(b => !msaPlan.isTerminalState(b.state) && b.state !== NOT_SUBMITTED);
     return {
@@ -429,14 +438,18 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // GET /targets/:tid/screens - the caller's screens of this bait, newest first
+  // (administrators and developers: everybody's, each with its owner's name)
   router.get('/targets/:tid/screens', ...guard, withConn('Failed to list the screens', async (req, res, conn) => {
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
-    const rows = await conn.query('SELECT * FROM alphapulldown_screens WHERE target_id = ? AND owner_id = ? ORDER BY id DESC LIMIT ?', [Number(req.params.tid), req.user.id, MAX_LISTED_SCREENS]);
+    const own = seesAll(req.user) ? { sql: '', params: [] } : { sql: ' AND owner_id = ?', params: [req.user.id] };
+    const rows = await conn.query(`SELECT * FROM alphapulldown_screens WHERE target_id = ?${own.sql} ORDER BY id DESC LIMIT ?`, [Number(req.params.tid), ...own.params, MAX_LISTED_SCREENS]);
+    const workspaces = new Map();
     const screens = [];
     for (const row of rows) {
       const link = await science.linkById(conn, row.project_id);
+      if (!workspaces.has(Number(row.owner_id))) workspaces.set(Number(row.owner_id), await workspaceFor(coreApi, req, row.owner_id));
+      const workspace = workspaces.get(Number(row.owner_id));
       if (!link || !workspace.active) continue;
-      screens.push(await describeWithTime(conn, row, await refresh(conn, req, row, link, workspace)));
+      screens.push(await describedFor(conn, req, row, await refresh(conn, req, row, link, workspace)));
     }
     res.json({ screens });
   }));
@@ -444,20 +457,20 @@ module.exports = function buildRouter(coreApi) {
   // GET /screens/:sid - one screen
   router.get('/screens/:sid', ...guard, withConn('Failed to read the screen', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
     if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
-    res.json(await describeWithTime(conn, screen, await refresh(conn, req, screen, link, workspace)));
+    res.json(await describedFor(conn, req, screen, await refresh(conn, req, screen, link, workspace)));
   }));
 
   // GET /screens/:sid/folds - every fold with its state and numbers
   router.get('/screens/:sid/folds', ...guard, withConn('Failed to read the folds', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
     if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
     const parts = await refresh(conn, req, screen, link, workspace);
     const rows = await conn.query('SELECT * FROM alphapulldown_screen_folds WHERE screen_id = ? ORDER BY ord LIMIT ?', [screen.id, MAX_FOLDS_LISTED]);
     res.json({
-      screen: await describeWithTime(conn, screen, parts),
+      screen: await describedFor(conn, req, screen, parts),
       truncated: parts.folds.length > MAX_FOLDS_LISTED,
       folds: rows.map(r => {
         const chains = parseJson(r.chains_json, []);
@@ -474,7 +487,7 @@ module.exports = function buildRouter(coreApi) {
   // GET /screens/:sid/log?file=slurm.out|slurm.err|fold&batch=N&ord=N
   router.get('/screens/:sid/log', ...guard, withConn('Failed to read the log', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
     if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
     const dir = screenPath(workspace, link, screen);
     const seq = Number(req.query.batch);

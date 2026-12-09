@@ -10,6 +10,7 @@ const coreApi = {
   listUsers: async () => [],
   getModuleConfig: () => ({}),
   getUserWorkspacePath: async () => ({ active: false }),
+  getUserWorkspacePathForUserId: async () => ({ active: false }),
   // a page grant exists; every query answers with no rows, so each route ends in its own 404/409
   pool: { getConnection: async () => ({ query: async () => [{ role: 'viewer' }], release: () => {} }) }
 };
