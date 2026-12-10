@@ -150,7 +150,7 @@ test('the environment is set up without an interactive shell', { skip: process.p
     const run = (settings, env) => {
       const script = ['set -uo pipefail', ...plan.activationLines({ ...SETTINGS, ...settings }), ''].join('\n');
       // (stdin ignored, as in a batch job)
-      return spawnSync('bash', ['-c', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', HOME: dir, ...env } });
+      return spawnSync('bash', ['-c', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', HOME: dir, AP_ENV_RETRY_SLEEP: '0', ...env } });
     };
     // the site's setting
     const set = run({ mamba_exe: program, mamba_root: dir }, {});

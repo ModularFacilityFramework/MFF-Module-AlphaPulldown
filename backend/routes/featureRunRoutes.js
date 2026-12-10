@@ -249,11 +249,31 @@ module.exports = function buildRouter(coreApi) {
     return true;
   }
 
+  // A protein whose search failed is sent again (with more memory) as soon as
+  // it has failed, while the rest of the run goes on: it need not wait for the
+  // slowest job of the run to end, which took days. The same limits hold: 3
+  // failed searches per protein.
+  async function retryFailedByItself(row) {
+    if (row.status === 'stopped') return false;
+    const config = await libraryConfig();
+    const found = await standing(config, row, { detail: true });
+    if (!found || found.run.mode === 'templates' || found.summary.state !== 'running') return false;
+    const names = runPlan.retryNow({ proteins: found.proteins, done: found.done, results: found.results, jobs: found.jobs });
+    if (names.length === 0) return false;
+    const lastJob = found.jobs[found.jobs.length - 1];
+    if (!lastJob) return false;
+    const req = { user: { id: lastJob.user_id }, headers: {} };
+    const info = await consider(req, { proteomeId: row.proteome_id, scope: row.scope, sample: row.sample_size, templates: await dateOfSet(row.set_key) });
+    if (info.problems.length > 0 || info.key !== row.set_key) return false;
+    await runs.exclusive(info.key, () => launch(req, info, row, 'retried', { proteins: names, keepWaiting: true, detail: `${names.length} proteins to search again after a failure` }));
+    return true;
+  }
+
   async function resumeAllByItself() {
     const rows = await db(conn => conn.query("SELECT * FROM alphapulldown_feature_runs WHERE status <> 'stopped'"));
     for (const row of rows) {
       try {
-        await resumeByItself(row);
+        if (!(await resumeByItself(row))) await retryFailedByItself(row);
       } catch (err) {
         console.error(`[alphapulldown] automatic restart of feature run ${row.id} failed:`, err.message);
       }
@@ -269,6 +289,18 @@ module.exports = function buildRouter(coreApi) {
       going = true;
       resumeAllByItself().catch(err => console.error('[alphapulldown] automatic restart of feature runs failed:', err.message)).finally(() => { going = false; });
     }, autoEvery).unref();
+  }
+
+  // Every minute: what a run's queue has room for of its waiting jobs is sent
+  // (coreApi.featureTopUpMs, 0 to switch off).
+  const topUpEvery = coreApi.featureTopUpMs === undefined ? 60 * 1000 : coreApi.featureTopUpMs;
+  if (topUpEvery > 0) {
+    let topping = false;
+    setInterval(() => {
+      if (topping) return;
+      topping = true;
+      runs.topUp().catch(err => console.error('[alphapulldown] sending the waiting jobs of the feature runs failed:', err.message)).finally(() => { topping = false; });
+    }, topUpEvery).unref();
   }
 
   // GET /feature-runs - every run, for the rows of the proteome table
@@ -337,7 +369,7 @@ module.exports = function buildRouter(coreApi) {
   // the first job's: when that is turned down nothing was started, what was
   // prepared is taken back (all of a new run) and the reason is the answer.
   // templatesSince: a Date, to redo the templates of `proteins` instead.
-  async function launch(req, info, run, action, { isNew = false, templatesSince = null, proteins = info.toDo, detail = '' } = {}) {
+  async function launch(req, info, run, action, { isNew = false, templatesSince = null, proteins = info.toDo, detail = '', keepWaiting = false } = {}) {
     const set = await db(conn => library.ensureSet(conn, info.config, info.proteome, info.settings, req.user.id, { service: true }));
     const settings = templatesSince
       ? { ...info.settings, msa_mem: TEMPLATES_MEM, msa_cpus_per_task: Math.min(TEMPLATES_CPUS, info.settings.msa_cpus_per_task) }
@@ -348,14 +380,20 @@ module.exports = function buildRouter(coreApi) {
       "UPDATE alphapulldown_feature_runs SET status = 'running', mode = ?, since = ?, updated_at = NOW() WHERE id = ?",
       [templatesSince ? 'templates' : 'features', templatesSince, run.id]
     ));
-    await runs.dropWaiting(run.id);
+    if (!keepWaiting) await runs.dropWaiting(run.id);
+    // A protein whose search failed is sent back with more memory, in jobs of its own kind.
+    const groups = templatesSince ? [{ failures: 0, proteins }] : runPlan.memoryGroups(proteins, await runs.resultsOf(run.id));
+    const baseMB = plan.parseMemMB(settings.msa_mem);
     let ids = [];
     let first;
     try {
-      ids = await runs.prepareJobs({
-        run, proteins, libraryDir: info.config.libraryDir, setDir: set.dir, settings, user: req.user, ...profile,
-        templatesSince: templatesSince ? templatesSince.getTime() / 1000 : null
-      });
+      for (const group of groups) {
+        const grouped = group.failures === 0 ? settings : { ...settings, msa_mem: `${runPlan.memoryFor(baseMB, group.failures)}M` };
+        ids = ids.concat(await runs.prepareJobs({
+          run, proteins: group.proteins, libraryDir: info.config.libraryDir, setDir: set.dir, settings: grouped, user: req.user, ...profile,
+          templatesSince: templatesSince ? templatesSince.getTime() / 1000 : null
+        }));
+      }
       first = await runs.launch(Number(run.id));
     } catch (err) {
       if (isNew) await forget(run.id);

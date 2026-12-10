@@ -8,6 +8,13 @@ const MAX_JOBS = 200;
 const SMALL_RUN = 40;
 const MIN_BATCH = 10;
 const MAX_JOB_SECONDS = 7 * 86400;
+// A run keeps at most this many jobs waiting in the queue; the rest are sent as
+// those start. Without it a run of hundreds of jobs fills the queue and every
+// other run's jobs (and its retries) wait behind all of them.
+const QUEUE_WINDOW = 25;
+// A protein whose search failed is tried again with twice the memory, and again
+// with four times, never more.
+const MAX_MEMORY_FACTOR = 4;
 // Until this site has measured its own: labelled as a rough guess on screen.
 const GUESS_SECONDS = 15 * 60;
 const GUESS_BYTES = 2 * 1024 * 1024;
@@ -70,10 +77,17 @@ function jobCounts(jobs) {
   };
 }
 
+// How many more of a run's waiting jobs may be sent now: the window less the
+// jobs it already has in the queue (not started yet).
+function queueRoom(jobs, window = QUEUE_WINDOW) {
+  return Math.max(0, window - jobs.filter(j => WAITING_AGAIN.includes(j.state)).length);
+}
+
 // What the run is doing: 'running', 'stopping', 'stopped', 'finished' or
 // 'interrupted' (nothing is going on and proteins are left).
 function runState(run, jobs, counts, submitting) {
-  const live = jobs.some(j => (j.state === 'WAITING' ? submitting : isLive(j)));
+  // a job not sent yet is sent as the queue has room (it is not lost when the backend restarts)
+  const live = jobs.some(j => (j.state === 'WAITING' ? (submitting || run.status !== 'stopped') : isLive(j)));
   if (run.status === 'stopped') return live ? 'stopping' : 'stopped';
   if (live) return 'running';
   return counts.left === 0 && counts.failed === 0 ? 'finished' : 'interrupted';
@@ -141,6 +155,43 @@ function autoResume({ runStatus, state, proteins, done, results, events }) {
   }
   if (idle >= MAX_IDLE_RESTARTS) return { resume: false, names: [], reason: `Restarted by itself ${MAX_IDLE_RESTARTS} times without a new feature; waiting for somebody to look.` };
   return { resume: true, names, reason: '' };
+}
+
+// The memory a protein's search gets: the site's setting, doubled for each
+// earlier failure up to MAX_MEMORY_FACTOR times (a search that failed at the
+// memory limit is not sent back to the same one).
+function memoryFor(baseMB, failures) {
+  return Math.round(baseMB * Math.min(2 ** Math.max(0, failures), MAX_MEMORY_FACTOR));
+}
+
+// proteins cut by how often their search has failed: [{ failures, proteins }]
+// fewest failures first, so each group's jobs ask for one amount of memory.
+function memoryGroups(proteins, results) {
+  const tries = failedAttempts(results);
+  const groups = new Map();
+  for (const p of proteins) {
+    const failures = Math.min(tries.get(p.name) || 0, Math.log2(MAX_MEMORY_FACTOR));
+    if (!groups.has(failures)) groups.set(failures, []);
+    groups.get(failures).push(p);
+  }
+  return [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([failures, list]) => ({ failures, proteins: list }));
+}
+
+// The proteins of a run that is still going whose last search failed, that
+// have tries left and that no job sent since is going to search again: they
+// are sent now, not when the whole run has ended. jobs: the run's rows
+// ({ id, state, slurm_job_id, names_json }); results: oldest first.
+function retryNow({ proteins, done, results, jobs }) {
+  const latest = new Map();
+  results.forEach(r => latest.set(r.name, r));
+  const tries = failedAttempts(results);
+  const live = jobs.filter(isLive);
+  return proteins.filter(p => {
+    const r = latest.get(p.name);
+    if (done.has(p.name) || !r || (r.status !== 'failed' && r.status !== 'oom')) return false;
+    if ((tries.get(p.name) || 0) >= MAX_PROTEIN_ATTEMPTS) return false;
+    return !live.some(j => Number(j.id) > Number(r.job_id) && JSON.parse(j.names_json || '[]').includes(p.name));
+  });
 }
 
 function median(sorted) {
@@ -280,6 +331,6 @@ function logCsv({ events, results, jobs, who, showNodes }) {
 }
 
 module.exports = {
-  MAX_JOBS, MAX_PROTEIN_ATTEMPTS, MAX_IDLE_RESTARTS, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
-  chooseProteins, batches, batchResources, isLive, jobCounts, runState, neverStarted, counts, autoResume, failedAttempts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, timeLeft, jobsAtOnce, estimate, logCsv
+  MAX_JOBS, QUEUE_WINDOW, MAX_MEMORY_FACTOR, MAX_PROTEIN_ATTEMPTS, MAX_IDLE_RESTARTS, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
+  chooseProteins, batches, batchResources, queueRoom, memoryFor, memoryGroups, retryNow, isLive, jobCounts, runState, neverStarted, counts, autoResume, failedAttempts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, timeLeft, jobsAtOnce, estimate, logCsv
 };

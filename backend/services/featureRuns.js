@@ -163,7 +163,10 @@ module.exports = function createFeatureRuns(coreApi, db) {
       onFirst({ refused });
     };
     try {
-      const waiting = (await jobsOf(runId)).filter(j => j.state === 'WAITING');
+      const all = await jobsOf(runId);
+      const waiting = all.filter(j => j.state === 'WAITING');
+      // Only as many as the queue has room for; the rest stay WAITING and go as these start.
+      let room = runPlan.queueRoom(all);
       let refused = '';
       for (const job of waiting) {
         const [run] = await db(conn => conn.query('SELECT status FROM alphapulldown_feature_runs WHERE id = ?', [runId]));
@@ -171,6 +174,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
           await setState(job.id, 'NOT_SENT', refused);
           continue;
         }
+        if (room <= 0) break;
         let workDir;
         try {
           workDir = await fs.realpath(path.join(siteConfig.libraryDir(), job.run_dir));
@@ -186,6 +190,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
         });
         if (answer.ok) {
           await setState(job.id, 'PENDING', '', String(answer.data.jobId));
+          room -= 1;
           tell('');
         } else {
           const data = answer.data && typeof answer.data === 'object' ? answer.data : {};
@@ -363,5 +368,16 @@ module.exports = function createFeatureRuns(coreApi, db) {
     return { bytes, found };
   }
 
-  return { exclusive, dropWaiting, addEvent, jobsOf, resultsOf, prepareJobs, discard, send, launch, refresh, cancel, sizeOf, isSending: id => sending.has(id), provenance };
+  // Sends what the queue has room for of every run's waiting jobs: called every
+  // minute, so a run's jobs follow as its earlier ones start.
+  async function topUp() {
+    const rows = await db(conn => conn.query("SELECT DISTINCT j.run_id FROM alphapulldown_feature_jobs j JOIN alphapulldown_feature_runs r ON r.id = j.run_id WHERE j.state = 'WAITING' AND r.status <> 'stopped'"));
+    for (const { run_id: runId } of rows) {
+      if (sending.has(Number(runId))) continue;
+      await refresh(Number(runId));
+      await send(Number(runId));
+    }
+  }
+
+  return { topUp, exclusive, dropWaiting, addEvent, jobsOf, resultsOf, prepareJobs, discard, send, launch, refresh, cancel, sizeOf, isSending: id => sending.has(id), provenance };
 };

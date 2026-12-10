@@ -200,25 +200,40 @@ const MANAGERS = {
   conda: { program: 'CONDA_EXE', variables: ['CONDA_EXE'], hook: 'eval "$("$CONDA_EXE" shell.bash hook)"', advice: '' }
 };
 
-function activationLines(settings) {
+// requeue: a job that cannot set its environment up (a node that does not see
+// the program or the shell setup for a moment) looks three times, 20 s apart,
+// and is then put back in the queue (up to 3 times) to land elsewhere, instead
+// of failing at once with nothing searched.
+function activationLines(settings, { requeue = false } = {}) {
   const name = settings.env_manager === 'conda' ? 'conda' : 'micromamba';
   const { program, variables, hook, advice } = MANAGERS[name];
   const site = name === 'micromamba' ? { MAMBA_EXE: settings.mamba_exe, MAMBA_ROOT_PREFIX: settings.mamba_root } : {};
   const question = `printf "${variables.map(v => `\\n@@${v} %s`).join('')}\\n" ${variables.map(v => `"\${${v}:-}"`).join(' ')}`;
+  const wait = 'sleep "${AP_ENV_RETRY_SLEEP:-20}"';
+  const giveUp = requeue ? '[ "${SLURM_RESTART_COUNT:-0}" -ge 3 ] || scontrol requeue "${SLURM_JOB_ID:-0}" > /dev/null 2>&1 || true; ' : '';
   return [
     '# The software environment, set up here: the job has no interactive shell.',
     ...variables.map(v => (site[v] ? `${v}=${shellQuote(site[v])}` : `${v}="\${${v}:-}"`)),
-    `[ -n "$${program}" ] || ${program}=$(type -P ${name} || true)`,
-    `if ${variables.map(v => `[ -z "$${v}" ]`).join(' || ')}; then`,
-    `  found=$(timeout 60 bash -ic '${question}' < /dev/null 2> /dev/null || true)`,
-    ...variables.map(v => `  [ -n "$${v}" ] || ${v}=$(printf '%s\\n' "$found" | sed -n 's/^@@${v} //p' | tail -n 1)`),
-    'fi',
-    `if [ ! -x "$${program}" ]; then echo "Stopped before searching: ${name} was not found.${advice}" >&2; exit 7; fi`,
+    'for try in 1 2 3; do',
+    `  [ -n "$${program}" ] || ${program}=$(type -P ${name} || true)`,
+    `  if ${variables.map(v => `[ -z "$${v}" ]`).join(' || ')}; then`,
+    `    found=$(timeout 60 bash -ic '${question}' < /dev/null 2> /dev/null || true)`,
+    ...variables.map(v => `    [ -n "$${v}" ] || ${v}=$(printf '%s\\n' "$found" | sed -n 's/^@@${v} //p' | tail -n 1)`),
+    '  fi',
+    `  [ ! -x "$${program}" ] || break`,
+    `  ${wait}`,
+    'done',
+    `if [ ! -x "$${program}" ]; then echo "Stopped before searching: ${name} was not found.${advice}" >&2; ${giveUp}exit 7; fi`,
     ...variables.map(v => `[ -z "$${v}" ] || export ${v}`),
     // (activation scripts read variables that may not be set)
     'set +u',
     hook,
-    `${name} activate ${settings.env_name} || { echo "Stopped before searching: the environment ${settings.env_name} could not be activated." >&2; exit 7; }`,
+    'activated=0',
+    'for try in 1 2 3; do',
+    `  if ${name} activate ${settings.env_name}; then activated=1; break; fi`,
+    `  ${wait}`,
+    'done',
+    `if [ "$activated" -ne 1 ]; then echo "Stopped before searching: the environment ${settings.env_name} could not be activated." >&2; ${giveUp}exit 7; fi`,
     'set -u'
   ];
 }
@@ -529,7 +544,7 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
     // No -e: one protein failing must not stop the others.
     'set -uo pipefail',
     '',
-    ...activationLines(settings),
+    ...activationLines(settings, { requeue: service }),
     '',
     `umask ${service ? '022' : '002'}`,
     'mkdir -p logs',
