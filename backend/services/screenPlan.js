@@ -196,8 +196,8 @@ function buildSubmitScript({ slug, settings, site, email, resources, count, gres
     '#SBATCH --ntasks=1',
     `#SBATCH --partition=${site.partition}`,
     `#SBATCH --gres=${gres || site.gres}`,
-    // a fold that was running when the job was put back in the queue starts again, whole folds are kept
-    '#SBATCH --requeue',
+    // never put back in the queue by Slurm: the job ends and its owner sends it again
+    '#SBATCH --no-requeue',
     `#SBATCH --cpus-per-task=${resources.cpus}`,
     `#SBATCH --mem=${resources.mem}`,
     `#SBATCH --time=${resources.time}`,

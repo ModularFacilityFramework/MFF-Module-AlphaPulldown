@@ -36,11 +36,12 @@ test('the problems name the missing weights folder', () => {
   assert.deepStrictEqual(plan.screenProblems({ site, settings }), []);
 });
 
-test('the batch asks for a GPU, may be requeued and folds one at a time', () => {
+test('the batch asks for a GPU, is never requeued and folds one at a time', () => {
   const files = plan.buildBatchFiles({ slug: 'ap-scr-1-1', settings, site, email: 'a@b.c', options: {}, featureDirs: ['/lib/set'], folds: folds(3) });
   assert.match(files['submit.sh'], /#SBATCH --gres=gpu:1/);
   assert.match(files['submit.sh'], /#SBATCH --partition=gpu/);
-  assert.match(files['submit.sh'], /#SBATCH --requeue/);
+  assert.match(files['submit.sh'], /#SBATCH --no-requeue/);
+  assert.doesNotMatch(files['submit.sh'], /#SBATCH --requeue/);
   assert.match(files['submit.sh'], /xargs -P 1 -n 1 bash \.\/run_fold\.sh/);
   assert.match(files['submit.sh'], /--mail-user=a@b\.c/);
   assert.strictEqual(files['folds.txt'], 'A,1;B0,1\nA,1;B1,1\nA,1;B2,1\n');

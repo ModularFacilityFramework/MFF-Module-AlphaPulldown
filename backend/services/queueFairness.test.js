@@ -1,7 +1,6 @@
-// Order of 10/12/2026: a failed protein is tried again with more memory and
-// soon, a run with hundreds of jobs does not fill the queue ahead of the other
-// runs, and a job that cannot set its environment up is looked for again and
-// put back in the queue instead of failing at once.
+// A run with hundreds of jobs does not fill the queue ahead of the other runs,
+// and a job that cannot set its environment up looks again in place, then
+// fails: nothing is put back in the queue by the module (order of 10/12/2026).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -13,46 +12,7 @@ const runPlan = require('./featureRunPlan');
 const createFeatureRuns = require('./featureRuns');
 const siteConfig = require('./siteConfig');
 
-const protein = (name, length = 1300) => ({ name, length, sequence: 'M' });
-const result = (name, status, job_id) => ({ name, status, job_id, length: 1300, exit_code: 1, error: '' });
-
-test('a protein that failed is sent back with twice, then four times, the memory, and no more', () => {
-  assert.strictEqual(runPlan.memoryFor(65536, 0), 65536);
-  assert.strictEqual(runPlan.memoryFor(65536, 1), 131072);
-  assert.strictEqual(runPlan.memoryFor(65536, 2), 262144);
-  assert.strictEqual(runPlan.memoryFor(65536, 7), 262144);
-  const groups = runPlan.memoryGroups(
-    [protein('A'), protein('B'), protein('C'), protein('D')],
-    [result('B', 'failed', 1), result('C', 'oom', 1), result('C', 'failed', 2), result('D', 'ok', 1)]
-  );
-  assert.deepStrictEqual(groups.map(g => [g.failures, g.proteins.map(p => p.name)]), [[0, ['A', 'D']], [1, ['B']], [2, ['C']]]);
-  // the memory the job asks Slurm for
-  const mem = failures => runPlan.batchResources({ msa_mem: `${runPlan.memoryFor(plan.parseMemMB('64G'), failures)}M`, msa_time: '10:00:00', msa_cpus_per_task: 8 }, 1).mem;
-  assert.deepStrictEqual([0, 1, 2].map(mem), ['65536M', '131072M', '262144M']);
-});
-
-test('a failed protein is sent again while the run goes on, once, unless it has failed three times', () => {
-  const proteins = ['A', 'B', 'C', 'D'].map(n => protein(n));
-  const jobs = [
-    { id: 1, state: 'RUNNING', slurm_job_id: 11, names_json: '["A","B","C","D"]' }
-  ];
-  const results = [result('B', 'failed', 1), result('C', 'ok', 1)];
-  const ask = (extra = {}) => runPlan.retryNow({ proteins, done: new Set(['C']), results, jobs, ...extra }).map(p => p.name);
-  // B failed in a job that is still running the others: it is sent now
-  assert.deepStrictEqual(ask(), ['B']);
-  // a job sent since (waiting or queued) already holds it: not sent twice
-  assert.deepStrictEqual(ask({ jobs: [...jobs, { id: 2, state: 'WAITING', names_json: '["B"]' }] }), []);
-  assert.deepStrictEqual(ask({ jobs: [...jobs, { id: 2, state: 'PENDING', slurm_job_id: 12, names_json: '["B"]' }] }), []);
-  // that job ended and it failed again: sent again (second failure)
-  const again = [...results, result('B', 'failed', 2)];
-  assert.deepStrictEqual(ask({ results: again, jobs: [...jobs, { id: 2, state: 'COMPLETED', slurm_job_id: 12, names_json: '["B"]' }] }), ['B']);
-  // three failures: left to somebody
-  assert.deepStrictEqual(ask({ results: [...again, result('B', 'failed', 3)] }), []);
-  // a protein that is done is never sent
-  assert.deepStrictEqual(ask({ done: new Set(['B', 'C']) }), []);
-});
-
-test('a job not sent yet keeps its run going, so it is neither lost nor started again by itself', () => {
+test('a job not sent yet keeps its run going, so it is not lost when the backend restarts', () => {
   const run = { status: 'running' };
   const waiting = [{ id: 1, state: 'WAITING' }];
   assert.strictEqual(runPlan.runState(run, waiting, { left: 5, failed: 0 }, false), 'running');
@@ -112,9 +72,9 @@ test('a run puts only a window of jobs in the queue; the rest wait and follow as
   }
 });
 
-test('another run\'s retries are not behind this run\'s hundreds of jobs: each run has its own window', async () => {
+test('another run\'s jobs are not behind this run\'s hundreds of jobs: each run has its own window', async () => {
   const { library, rows, conn } = fakeLibrary(400, [3]);
-  // run 1 has 8 retries to send
+  // run 1 has 8 jobs to send
   for (let i = 0; i < 8; i += 1) {
     const dir = path.join('precompute-runs', `run-1-batch-${1000 + i}`);
     fs.mkdirSync(path.join(library, dir), { recursive: true });
@@ -127,7 +87,7 @@ test('another run\'s retries are not behind this run\'s hundreds of jobs: each r
     await runs.send(3);
     await runs.send(1);
     const queued = order.length;
-    // what was in the queue ahead of run 1's last retry: at most one window of the big run
+    // what was in the queue ahead of run 1's last job: at most one window of the big run
     assert.strictEqual(order.filter(d => d.startsWith('run-3-')).length, runPlan.QUEUE_WINDOW);
     assert.strictEqual(order.filter(d => d.startsWith('run-1-')).length, 8);
     assert.strictEqual(queued, runPlan.QUEUE_WINDOW + 8);
@@ -137,7 +97,7 @@ test('another run\'s retries are not behind this run\'s hundreds of jobs: each r
 });
 
 // The environment lines run alone, with a stand-in micromamba whose activation fails `failTimes` times.
-function runEnvironment({ failTimes, service, restart = '0', missing = false }) {
+function runEnvironment({ failTimes, missing = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'apenv-'));
   try {
     const bin = path.join(dir, 'bin');
@@ -150,10 +110,10 @@ function runEnvironment({ failTimes, service, restart = '0', missing = false }) 
     ].join('\n'), { mode: 0o755 });
     fs.writeFileSync(path.join(bin, 'scontrol'), `#!/bin/sh\necho "$@" >> ${dir}/scontrol.txt\n`, { mode: 0o755 });
     const settings = { env_manager: 'micromamba', env_name: 'e', mamba_exe: missing ? path.join(dir, 'gone') : program, mamba_root: dir };
-    const script = ['set -uo pipefail', ...plan.activationLines(settings, { requeue: service }), 'echo activated'].join('\n');
+    const script = ['set -uo pipefail', ...plan.activationLines(settings), 'echo activated'].join('\n');
     const done = spawnSync('bash', ['-c', script], {
       encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
-      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, AP_ENV_RETRY_SLEEP: '0', SLURM_RESTART_COUNT: restart, SLURM_JOB_ID: '55' }
+      env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir, AP_ENV_RETRY_SLEEP: '0', SLURM_RESTART_COUNT: '0', SLURM_JOB_ID: '55' }
     });
     const requeued = fs.existsSync(path.join(dir, 'scontrol.txt')) ? fs.readFileSync(path.join(dir, 'scontrol.txt'), 'utf8').trim() : '';
     return { status: done.status, stdout: done.stdout, stderr: done.stderr, requeued };
@@ -162,23 +122,19 @@ function runEnvironment({ failTimes, service, restart = '0', missing = false }) 
   }
 }
 
-test('a job whose environment is not ready at once looks again; one that never is goes back in the queue', { skip: process.platform === 'win32' }, () => {
-  // fails twice, works the third time: no failure, no requeue
-  const late = runEnvironment({ failTimes: 2, service: true });
+test('a job whose environment is not ready at once looks again; one that never is stops and is not put back in the queue', { skip: process.platform === 'win32' }, () => {
+  // fails twice, works the third time
+  const late = runEnvironment({ failTimes: 2 });
   assert.strictEqual(late.status, 0, late.stderr);
   assert.match(late.stdout, /activated/);
   assert.strictEqual(late.requeued, '');
-  // never: exit 7 as before, and in a service job put back in the queue
-  const never = runEnvironment({ failTimes: 99, service: true });
+  // never: exit 7, and Slurm is not asked to requeue it
+  const never = runEnvironment({ failTimes: 99 });
   assert.strictEqual(never.status, 7);
   assert.match(never.stderr, /could not be activated/);
-  assert.strictEqual(never.requeued, 'requeue 55');
-  // a user's own job is not put back
-  assert.strictEqual(runEnvironment({ failTimes: 99, service: false }).requeued, '');
-  // after the third restart it stays failed
-  assert.strictEqual(runEnvironment({ failTimes: 99, service: true, restart: '3' }).requeued, '');
-  // program not found: same
-  const gone = runEnvironment({ failTimes: 0, service: true, missing: true });
+  assert.strictEqual(never.requeued, '');
+  // program not found: the same
+  const gone = runEnvironment({ failTimes: 0, missing: true });
   assert.strictEqual(gone.status, 7);
-  assert.strictEqual(gone.requeued, 'requeue 55');
+  assert.strictEqual(gone.requeued, '');
 });

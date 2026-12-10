@@ -365,7 +365,7 @@ test('a precompute job that is stopped and started again leaves nothing half mad
     const proteins = ['ONE', 'TWO'].map((name, i) => ({ name, length: 10, sequence: 'M'.repeat(10 + i), outDir: shared }));
     const resources = { ...plan.msaResources(SETTINGS, 2), parallel: 1 };
     const files = plan.buildRunFiles({ slug: 'x', settings: { ...SETTINGS, msa_partition: 'bulk' }, email: '', resources, proteins, featuresDir: '', redo: false, service: true });
-    assert.match(files['submit.sh'], /#SBATCH --partition=bulk\n#SBATCH --requeue\n/);
+    assert.match(files['submit.sh'], /#SBATCH --partition=bulk\n#SBATCH --no-requeue\n/);
     Object.entries(files).forEach(([name, content]) => fs.writeFileSync(path.join(run, name), content));
     // the real submit.sh without the activation and the environment check
     const lines = files['submit.sh'].split('\n');

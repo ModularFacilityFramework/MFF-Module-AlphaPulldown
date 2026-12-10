@@ -10,11 +10,8 @@ const MIN_BATCH = 10;
 const MAX_JOB_SECONDS = 7 * 86400;
 // A run keeps at most this many jobs waiting in the queue; the rest are sent as
 // those start. Without it a run of hundreds of jobs fills the queue and every
-// other run's jobs (and its retries) wait behind all of them.
+// other run's jobs wait behind all of them.
 const QUEUE_WINDOW = 25;
-// A protein whose search failed is tried again with twice the memory, and again
-// with four times, never more.
-const MAX_MEMORY_FACTOR = 4;
 // Until this site has measured its own: labelled as a rough guess on screen.
 const GUESS_SECONDS = 15 * 60;
 const GUESS_BYTES = 2 * 1024 * 1024;
@@ -100,27 +97,11 @@ function neverStarted(run, jobs, results, submitting) {
     && jobs.every(j => !j.slurm_job_id && (j.state === 'REFUSED' || j.state === 'NOT_SENT'));
 }
 
-// A protein is searched again by itself this many times; after that it is
-// listed with its reason and left to somebody to look at (Resume still tries).
-const MAX_PROTEIN_ATTEMPTS = 3;
-// Automatic restarts in a row that brought not one more feature before they stop.
-const MAX_IDLE_RESTARTS = 3;
-
-// How often each protein's search failed (it ended with an error or ran out of memory).
-function failedAttempts(results) {
-  const out = new Map();
-  results.forEach(r => {
-    if (r.status === 'failed' || r.status === 'oom') out.set(r.name, (out.get(r.name) || 0) + 1);
-  });
-  return out;
-}
-
 // results: rows { name, status, ... } oldest first. done: Set of names with a
 // feature file. Each protein of `names` counts once.
 function counts(names, done, results, liveJobIds) {
   const latest = new Map();
   results.forEach(r => latest.set(r.name, r));
-  const tries = failedAttempts(results);
   const out = { total: names.length, done: 0, running: 0, failed: 0, left: 0 };
   const failed = [];
   names.forEach(name => {
@@ -129,69 +110,10 @@ function counts(names, done, results, liveJobIds) {
     else if (r && r.status === 'running' && liveJobIds.has(Number(r.job_id))) out.running += 1;
     else if (r && (r.status === 'failed' || r.status === 'oom')) {
       out.failed += 1;
-      failed.push({ name, length: r.length, status: r.status, exit: r.exit_code, error: r.error, attempts: tries.get(name) || 1, gaveUp: (tries.get(name) || 1) >= MAX_PROTEIN_ATTEMPTS });
+      failed.push({ name, length: r.length, status: r.status, exit: r.exit_code, error: r.error });
     } else out.left += 1;
   });
   return { counts: out, failed };
-}
-
-// Whether a run that has stopped on its own (every job over, proteins left)
-// is started again by itself, and with which proteins: the ones without
-// features that have not failed MAX_PROTEIN_ATTEMPTS times. It stops trying
-// when MAX_IDLE_RESTARTS restarts in a row (the run's log, newest first, as
-// rows { action, detail } with \"done N\" in the detail) produced no new feature. A run
-// somebody stopped is never started.
-function autoResume({ runStatus, state, proteins, done, results, events }) {
-  if (runStatus === 'stopped' || state !== 'interrupted') return { resume: false, names: [], reason: '' };
-  const tries = failedAttempts(results);
-  const names = proteins.filter(p => !done.has(p.name) && (tries.get(p.name) || 0) < MAX_PROTEIN_ATTEMPTS);
-  if (names.length === 0) return { resume: false, names: [], reason: 'Only proteins that failed repeatedly are left.' };
-  let idle = 0;
-  for (const e of events) {
-    if (e.action !== 'auto-resumed') break;
-    const was = /done (\d+)/.exec(e.detail || '');
-    if (!was || Number(was[1]) !== done.size) break;
-    idle += 1;
-  }
-  if (idle >= MAX_IDLE_RESTARTS) return { resume: false, names: [], reason: `Restarted by itself ${MAX_IDLE_RESTARTS} times without a new feature; waiting for somebody to look.` };
-  return { resume: true, names, reason: '' };
-}
-
-// The memory a protein's search gets: the site's setting, doubled for each
-// earlier failure up to MAX_MEMORY_FACTOR times (a search that failed at the
-// memory limit is not sent back to the same one).
-function memoryFor(baseMB, failures) {
-  return Math.round(baseMB * Math.min(2 ** Math.max(0, failures), MAX_MEMORY_FACTOR));
-}
-
-// proteins cut by how often their search has failed: [{ failures, proteins }]
-// fewest failures first, so each group's jobs ask for one amount of memory.
-function memoryGroups(proteins, results) {
-  const tries = failedAttempts(results);
-  const groups = new Map();
-  for (const p of proteins) {
-    const failures = Math.min(tries.get(p.name) || 0, Math.log2(MAX_MEMORY_FACTOR));
-    if (!groups.has(failures)) groups.set(failures, []);
-    groups.get(failures).push(p);
-  }
-  return [...groups.entries()].sort((a, b) => a[0] - b[0]).map(([failures, list]) => ({ failures, proteins: list }));
-}
-
-// The proteins of a run that is still going whose last search failed, that
-// have tries left and that no job sent since is going to search again: they
-// are sent now, not when the whole run has ended. jobs: the run's rows
-// ({ id, state, slurm_job_id, names_json }); results: oldest first.
-function retryNow({ proteins, done, results, jobs }) {
-  const latest = new Map();
-  results.forEach(r => latest.set(r.name, r));
-  const tries = failedAttempts(results);
-  const live = jobs.filter(isLive);
-  return proteins.filter(p => {
-    const r = latest.get(p.name);
-    if (done.has(p.name) || !r || (r.status !== 'failed' && r.status !== 'oom')) return false;
-    if ((tries.get(p.name) || 0) >= MAX_PROTEIN_ATTEMPTS) return false;
-    return !live.some(j => Number(j.id) > Number(r.job_id) && JSON.parse(j.names_json || '[]').includes(p.name));
-  });
 }
 
 function median(sorted) {
@@ -331,6 +253,6 @@ function logCsv({ events, results, jobs, who, showNodes }) {
 }
 
 module.exports = {
-  MAX_JOBS, QUEUE_WINDOW, MAX_MEMORY_FACTOR, MAX_PROTEIN_ATTEMPTS, MAX_IDLE_RESTARTS, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
-  chooseProteins, batches, batchResources, queueRoom, memoryFor, memoryGroups, retryNow, isLive, jobCounts, runState, neverStarted, counts, autoResume, failedAttempts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, timeLeft, jobsAtOnce, estimate, logCsv
+  MAX_JOBS, QUEUE_WINDOW, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
+  chooseProteins, batches, batchResources, queueRoom, isLive, jobCounts, runState, neverStarted, counts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, timeLeft, jobsAtOnce, estimate, logCsv
 };

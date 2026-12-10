@@ -56,7 +56,7 @@ test('a job folder is in precompute-runs/, only features/ is writable by others,
     assert.strictEqual(rows[0].run_dir, path.join('precompute-runs', 'run-3-batch-7'));
     const dir = path.join(library, rows[0].run_dir);
     const script = fs.readFileSync(path.join(dir, 'submit.sh'), 'utf8');
-    assert.match(script, /#SBATCH --partition=bulk\n#SBATCH --requeue\n/);
+    assert.match(script, /#SBATCH --partition=bulk\n#SBATCH --no-requeue\n/);
     assert.match(script, /umask 022/);
     assert.match(script, /! -O "\$dir"/);
     assert.ok(!script.includes('--mail-user'));

@@ -139,9 +139,9 @@ function FeatureDetail({ run, onDownload }) {
       </Section>
       {run.failed.length > 0 && (
         <Section id="failed" title={`Failed proteins (${count(run.failed.length)})`}>
-          <p>Failed searches are tried again by itself up to three times. <HelpIcon page="library" anchor="failed" label="Help on failed proteins" /></p>
+          <p>These searches failed and are not tried again by themselves. Use Resume to search them again. <HelpIcon page="library" anchor="failed" label="Help on failed proteins" /></p>
           <ul className={own.warnList}>
-            {run.failed.slice(0, 200).map(f => <li key={f.name} className={own.warnItem}><span className={shared.mono}>{f.name}</span>{` (${count(f.length)} residues): ${f.error ? f.error.slice(-300) : f.status === 'oom' ? 'out of memory' : `exit code ${f.exit}`}`}{f.gaveUp ? ` Failed ${f.attempts} times; it is not tried again by itself.` : ''}</li>)}
+            {run.failed.slice(0, 200).map(f => <li key={f.name} className={own.warnItem}><span className={shared.mono}>{f.name}</span>{` (${count(f.length)} residues): ${f.error ? f.error.slice(-300) : f.status === 'oom' ? 'out of memory' : `exit code ${f.exit}`}`}</li>)}
           </ul>
         </Section>
       )}
