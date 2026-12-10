@@ -61,7 +61,7 @@ function warningsFor(card) {
     }
     const dup = percent(card.busco.duplicated, card.busco.total);
     if (card.busco.total > 0 && dup > HIGH_BUSCO_DUPLICATION_PERCENT) {
-      out.push({ code: 'high_duplication', text: `High BUSCO duplication (${dup.toFixed(1)}% of the expected single-copy genes appear more than once): the proteome may hold duplicated or merged sequences.` });
+      out.push({ code: 'high_duplication', text: `Many duplicate genes: a high share of BUSCO marker genes is present in 2 or more copies in this proteome (${card.busco.duplicated} of ${card.busco.total}, ${dup.toFixed(1)}%).` });
     }
   }
   if (total >= VERY_LARGE_PROTEINS) {

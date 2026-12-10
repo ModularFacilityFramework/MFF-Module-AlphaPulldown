@@ -8,7 +8,7 @@ export const WARNING_TAGS = {
   no_reviewed: { label: 'No reviewed', note: 'No reviewed (Swiss-Prot) entries: every annotation (function, location) is automatic, so the Candidates filters on them are less reliable.' },
   few_reviewed: { label: 'Few reviewed', note: 'Few reviewed (Swiss-Prot) entries: most annotations are automatic.' },
   low_busco: { label: 'Low BUSCO', note: 'Low BUSCO completeness: the genome or its annotation may be incomplete.' },
-  high_duplication: { label: 'Duplicated', note: 'High BUSCO duplication: the proteome may hold duplicated or merged sequences.' },
+  high_duplication: { label: 'Many duplicate genes', note: 'A high share of BUSCO marker genes is present in 2 or more copies in this proteome.' },
   very_large: { label: 'Very large', note: 'A very large proteome: building all its features takes a long time on the cluster.' }
 };
 
