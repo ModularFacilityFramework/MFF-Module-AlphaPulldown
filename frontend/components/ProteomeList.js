@@ -38,9 +38,6 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
   }, { rememberAs: 'alphapulldown.library.list2', defaultSort: { column: 'kind', direction: 'asc' } });
   const open = upid => event => { if (opensCard(event)) onOpen(upid); };
   const legend = legendFor(rows);
-  // Two proteomes of one species have the same name: each says which it is.
-  const sameName = new Map();
-  rows.forEach(p => sameName.set(nameOf(p), (sameName.get(nameOf(p)) || 0) + 1));
   return (
     <div className={styles.tableWrapper}>
       {legend.length > 0 && (
@@ -75,10 +72,7 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
                   <td>
                     <button type="button" className={own.nameButton} onClick={() => onOpen(p.upid)} aria-haspopup="dialog">{nameOf(p)}</button>
                     {p.emblFeatures && <>{' '}<span className={own.emblMark} title={EMBL_NOTE}>EMBL</span></>}
-                    {(!p.suggestedName || sameName.get(nameOf(p)) > 1) && p.strain ? <div className={styles.muted}>{`strain ${p.strain}`}</div> : null}
-                    {sameName.get(nameOf(p)) > 1 && (
-                      <div className={styles.muted}>{`one of ${sameName.get(nameOf(p))} proteomes of this species${p.proteinCount ? `, ${p.proteinCount} proteins` : ''}`}</div>
-                    )}
+                    {!p.suggestedName && p.strain ? <div className={styles.muted}>{`strain ${p.strain}`}</div> : null}
                     {tags.length > 0 && (
                       <div className={own.warnTags}>
                         {tags.map(t => <span key={t.code} className={own.warnTag} title={t.text}>{t.label}</span>)}
