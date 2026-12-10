@@ -5,6 +5,7 @@
 // checks take them.
 const { DEFAULT_SETTINGS, normalizeSettings } = require('../routes/settingsRoutes');
 const siteConfig = require('./siteConfig');
+const identity = require('./featureSetIdentity');
 
 // The service's jobs always go to this partition: the lowest in priority, where
 // any other job goes first and takes a running one's place. Slurm then puts
@@ -41,6 +42,7 @@ async function load(conn, templateDate) {
     slurm_mail_type: '',
     msa_array_throttle: 1,
     data_dir: dataDir,
+    key_dir: await identity.ensure(conn),
     pdb_seqres_path: siteConfig.pdbSeqresPath(dataDir)
   };
 }

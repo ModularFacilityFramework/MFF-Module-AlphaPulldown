@@ -75,10 +75,12 @@ async function findProteome(conn, id) {
 }
 
 // The name of the feature set of one proteome version built with `settings`.
+// settings.key_dir (featureSetIdentity) stands for the database folder in the
+// name, so a set keeps its name when the folder moves.
 function setKeyOf(config, proteome, settings) {
   return paths.featureSetKey({
     ...versionOf(proteome), tag: config.featureSetTag, format: paths.FEATURE_FORMAT,
-    maxTemplateDate: settings.max_template_date, dataDir: settings.data_dir, envName: settings.env_name
+    maxTemplateDate: settings.max_template_date, dataDir: settings.key_dir || settings.data_dir, envName: settings.env_name
   });
 }
 

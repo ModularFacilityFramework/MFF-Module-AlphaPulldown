@@ -8,6 +8,7 @@ const createPool = require('./config/database');
 const scienceMove = require('./services/scienceMove');
 const dates = require('./services/dates');
 const siteConfig = require('./services/siteConfig');
+const featureSetIdentity = require('./services/featureSetIdentity');
 const { offeredRoutes } = require('./services/offeredRoutes');
 const buildSettingsRouter = require('./routes/settingsRoutes');
 const buildProjectRouter = require('./routes/projectRoutes');
@@ -52,6 +53,9 @@ module.exports = function register(coreApi) {
   router.use(buildSpeedRouter(moduleApi));
   router.use(buildAdminRouter(moduleApi));
   router.use(buildGeneticDbRouter(moduleApi));
+  // Fix what names a feature set and record the database folder now in force
+  // (the folder can move without renaming any set).
+  featureSetIdentity.ensure(moduleApi.pool).catch(err => console.error('[alphapulldown] feature set identity:', err.message));
   // Old projects of this module are moved into Science in the background.
   scienceMove.start(moduleApi);
   return {
