@@ -42,13 +42,14 @@ function chooseProteins(entries, { scope, sample }) {
 }
 
 // A few proteins get a job each; many are shared out so there are never more
-// than MAX_JOBS jobs. Neighbours in the list go to different jobs.
+// than MAX_JOBS jobs. The shortest proteins are in the first jobs, the longest
+// in the last, and each job's proteins are in the same order: the jobs are made
+// and sent in that order, so the short ones are searched first.
 function batches(proteins) {
   if (proteins.length === 0) return [];
   const size = proteins.length <= SMALL_RUN ? 1 : Math.max(MIN_BATCH, Math.ceil(proteins.length / MAX_JOBS));
-  const out = Array.from({ length: Math.ceil(proteins.length / size) }, () => []);
-  proteins.forEach((p, i) => out[i % out.length].push(p));
-  return out;
+  const sorted = proteins.slice().sort((a, b) => a.length - b.length || String(a.name).localeCompare(String(b.name)));
+  return Array.from({ length: Math.ceil(sorted.length / size) }, (_, i) => sorted.slice(i * size, (i + 1) * size));
 }
 
 // One protein at a time in each job, so the scheduler fills whatever cores

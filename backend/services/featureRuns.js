@@ -341,7 +341,8 @@ module.exports = function createFeatureRuns(coreApi, db) {
     const adopted = new Set();
     // an earlier version took 'preempted' for the end: those are asked about again
     const takenForEnded = j => j.state === 'PREEMPTED' && !Number(j.preempted_since);
-    const stray = j => !!j.ingested && !!j.slurm_job_id && j.state !== 'COMPLETED' && strangers.length > 0;
+    // (when Slurm's queue cannot be read, the job ids a batch's own files name are asked about one by one)
+    const stray = j => !!j.ingested && !!j.slurm_job_id && NOT_FINISHED.includes(j.state) && (strangers.length > 0 || !queue);
     // an ended job that was never written down as an attempt
     const unwritten = j => !!j.ingested && !!j.slurm_job_id && NOT_FINISHED.includes(j.state) && !attemptOf(j, String(j.slurm_job_id));
     for (const row of all.filter(j => !j.ingested || takenForEnded(j) || stray(j) || unwritten(j))) {
@@ -359,8 +360,20 @@ module.exports = function createFeatureRuns(coreApi, db) {
       let taken = false;
       if (stray(job) && root) {
         const seenIds = plan.parseAttempts(await read()).map(a => String(a.jobId));
-        const found = strangers.find(q => seenIds.includes(q.jobId) && !adopted.has(q.jobId))
+        let found = strangers.find(q => seenIds.includes(q.jobId) && !adopted.has(q.jobId))
           || seenIds.map(seen => inQueue.get(seen)).find(q => q && q.jobId !== id && !adopted.has(q.jobId) && !recorded.has(q.jobId));
+        if (!found && !queue) {
+          for (const seen of seenIds.filter(x => x !== id && !adopted.has(x) && !recorded.has(x))) {
+            const known = attemptOf(job, seen);
+            if (known && plan.isTerminalState(known.state)) continue;
+            const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'GET', `/external/job-state/${seen}`);
+            const word = answer.ok && answer.data ? runPlan.stateWord(answer.data.state) : '';
+            if ([...runPlan.WAITING_AGAIN, ...runPlan.RUNNING_STATES].includes(word)) {
+              found = { jobId: seen, state: word, partition: '', node: '' };
+              break;
+            }
+          }
+        }
         if (found) {
           adopted.add(found.jobId);
           // the job this module sent stays on record, as sent by it
@@ -425,10 +438,20 @@ module.exports = function createFeatureRuns(coreApi, db) {
       if (state !== job.state && state !== 'COMPLETED' && ended && root) {
         message = (await tail(root, path.join(root, job.run_dir, 'slurm.err'))) || message;
       }
+      // Slurm took the job off the cluster for other work (or its node failed):
+      // that is not the proteins' fault and nothing was lost but the protein it
+      // was on, so the batch is sent again, as a new Slurm job (what it had
+      // finished is skipped). Only when this look is the first to see it end,
+      // the run is not stopped and no job of the run is waiting that no batch
+      // has yet (somebody may have sent this very batch again by hand).
+      const again = ended && !row.ingested && !taken && !!queue && byModule
+        && runPlan.PREEMPTED_STATES.includes(runPlan.stateWord(state)) && !!run && run.status !== 'stopped'
+        && strangers.every(q => adopted.has(q.jobId));
       await db(conn => conn.query(
         'UPDATE alphapulldown_feature_jobs SET state = ?, message = ?, ingested = ?, requeues = ?, preempted_since = ? WHERE id = ?',
-        [state, message.slice(-600), ended ? 1 : 0, requeues, preemptedSince, job.id]
+        [again ? 'WAITING' : state, again ? '' : message.slice(-600), ended && !again ? 1 : 0, requeues, preemptedSince, job.id]
       ));
+      if (again) await addEvent(runId, job.user_id, 'sent again', `batch ${job.id}: Slurm stopped job ${id} for other work (${state.toLowerCase()})`);
       // Which Slurm jobs worked on the batch, and how each ended
       if (root && id) await writeAttempts({ job, id, state, byModule, live: inQueue, times: slurmTimes, text: await read(), known: attempts, asking: job.user_id });
     }

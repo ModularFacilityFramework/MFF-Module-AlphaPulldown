@@ -113,3 +113,44 @@ test('stopping a run does not try to cancel a job somebody sent by hand', async 
     fs.rmSync(library, { recursive: true, force: true });
   }
 });
+
+test('a job Slurm stopped for other work is sent again as a new job, its batch kept; a failure is not', async () => {
+  for (const [slurmState, expected] of [['PREEMPTED', 'WAITING'], ['NODE_FAIL', 'WAITING'], ['FAILED', 'FAILED'], ['CANCELLED', 'CANCELLED']]) {
+    const { library, row, attempts, conn } = setup();
+    Object.assign(row, { slurm_job_id: '14869', state: 'RUNNING', ingested: 0 });
+    attempts.push({ run_id: 1, job_id: 5, slurm_job_id: '14869', by_module: 1, state: 'RUNNING', lost_seconds: 0 });
+    const events = [];
+    const inner = conn.query;
+    conn.query = async (sql, values) => {
+      if (sql.includes('INTO alphapulldown_feature_events')) events.push(values);
+      return inner(sql, values);
+    };
+    const coreApi = {
+      featureRefreshMs: 0,
+      callModuleAsUser: async (user, moduleId, method, route) => {
+        if (route === '/external/queue') return { ok: true, data: { jobs: [] } };
+        return { ok: true, data: { state: slurmState, startedAt: 900, endedAt: 4000 } };
+      }
+    };
+    try {
+      await createFeatureRuns(coreApi, fn => fn(conn)).refresh(1, { now: true });
+      assert.deepStrictEqual([slurmState, row.state, row.ingested], [slurmState, expected, expected === 'WAITING' ? 0 : 1]);
+      assert.strictEqual(events.length, expected === 'WAITING' ? 1 : 0);
+      assert.strictEqual(attempts.find(a => a.slurm_job_id === '14869').state, slurmState);
+    } finally {
+      siteConfig.init({});
+      fs.rmSync(library, { recursive: true, force: true });
+    }
+  }
+});
+
+test('the jobs are made, and so sent, shortest proteins first', () => {
+  const proteins = Array.from({ length: 120 }, (_, i) => ({ name: `P${i}`, length: 1000 - ((i * 37) % 997) }));
+  const made = runPlan.batches(proteins);
+  const flat = made.flat().map(p => p.length);
+  assert.deepStrictEqual(flat, flat.slice().sort((a, b) => a - b));
+  assert.strictEqual(made.length, 12);
+  assert.ok(made[0].every(p => p.length <= made[1][0].length));
+  // a few proteins: one job each, still shortest first
+  assert.deepStrictEqual(runPlan.batches([{ name: 'B', length: 500 }, { name: 'A', length: 20 }]).map(b => b[0].name), ['A', 'B']);
+});
