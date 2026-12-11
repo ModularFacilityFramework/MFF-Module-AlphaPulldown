@@ -67,6 +67,7 @@ test('the date columns of this module are the ones expected, so a new one cannot
     'components/ProjectRuns.js#created',
     'components/candidates/SavedLists.js#saved',
     'components/features/FeatureDetail.js#end',
+    'components/features/FeatureDetail.js#since',
     'components/features/FeatureDetail.js#start'
   ]);
 });

@@ -106,7 +106,10 @@ module.exports = function buildRouter(coreApi) {
     const liveIds = new Set(jobs.filter(runPlan.isLive).map(j => Number(j.id)));
     const { counts, failed } = runPlan.counts(proteins.map(p => p.name), done, results, liveIds);
     if (runPlan.neverStarted(run, jobs, results, runs.isSending(Number(run.id)))) return null;
-    const state = runPlan.runState(run, jobs, counts, runs.isSending(Number(run.id)));
+    const unassigned = refreshed.unassigned || [];
+    const inMode = new Set(jobs.map(j => Number(j.id)));
+    const attempts = (refreshed.attempts || []).filter(a => inMode.has(Number(a.job_id)));
+    const state = runPlan.runState(run, jobs, counts, runs.isSending(Number(run.id)), unassigned.length);
     const troubled = jobs.filter(j => j.message && ['REFUSED', 'UNKNOWN', 'FAILED', 'TIMEOUT', 'NODE_FAIL', 'OUT_OF_MEMORY'].includes(j.state));
     const summary = {
       id: Number(run.id),
@@ -120,14 +123,14 @@ module.exports = function buildRouter(coreApi) {
       mode,
       state,
       counts,
-      jobs: runPlan.jobCounts(jobs),
+      jobs: runPlan.jobCounts(jobs, { attempts, unassigned }),
       problem: troubled.length ? troubled[troubled.length - 1].message : (statusError || ''),
       updatedAt: run.updated_at
     };
     if (!detail) return summary;
     const cpus = new Map(jobs.map(j => [Number(j.id), j.cpus]));
     const size = await runs.sizeOf(config.libraryDir, run.set_key, proteins.filter(p => done.has(p.name)).map(p => p.name));
-    return { run, jobs, results, summary, failed, proteins, done, stats: { ...runPlan.stats(results, cpus), bytes: size.bytes } };
+    return { run, jobs, results, summary, failed, proteins, done, attempts, unassigned, queueScope: refreshed.queue ? refreshed.queue.scope : null, stats: { ...runPlan.stats(results, cpus), bytes: size.bytes } };
   }
 
   // Seconds a protein took in earlier runs here with these job settings; null
@@ -142,6 +145,14 @@ module.exports = function buildRouter(coreApi) {
       complexes: { count: sorted.length, min: sorted[0], max: sorted[sorted.length - 1], atMost: x => sorted.filter(l => l <= x).length }
     });
     return found.available ? Math.round(found.workSeconds.typical / sorted.length) : null;
+  }
+
+  // What a protein of the shortest, a middle and the longest of the open ones
+  // takes, and from how many done ones of what lengths that is taken.
+  function lengthsEstimate(open, forLength) {
+    const sorted = open.slice().sort((a, b) => a - b);
+    const picks = [...new Set([sorted[0], sorted[Math.floor(sorted.length / 2)], sorted[sorted.length - 1]])];
+    return picks.map(length => ({ length, ...forLength(length) }));
   }
 
   // For a run that is going: how long since it was last started or resumed,
@@ -171,8 +182,8 @@ module.exports = function buildRouter(coreApi) {
     }
     const atOnce = runPlan.jobsAtOnce(work, job.cpus, free);
     const leftSeconds = runPlan.timeLeft(work, atOnce, times.secondsFor);
-    const { secondsFor, ...basis } = times;
-    out.estimate = { ...basis, atOnce, leftSeconds, endsAt: new Date(Date.now() + leftSeconds * 1000).toISOString() };
+    const { secondsFor, forLength, ...basis } = times;
+    out.estimate = { ...basis, atOnce, leftSeconds, endsAt: new Date(Date.now() + leftSeconds * 1000).toISOString(), byLength: lengthsEstimate(open, forLength) };
     return out;
   }
 
@@ -476,9 +487,22 @@ module.exports = function buildRouter(coreApi) {
     const staff = isStaff(req.user);
     const owners = new Map(found.jobs.map(j => [Number(j.id), Number(j.user_id)]));
     const slurmIds = new Map(found.jobs.map(j => [Number(j.id), j.slurm_job_id]));
+    const lengths = new Map(found.proteins.map(p => [p.name, p.length]));
+    const open = found.jobs.flatMap(j => JSON.parse(j.names_json || '[]')).filter(n => lengths.has(n) && !found.done.has(n)).map(n => lengths.get(n));
+    const times = found.run.mode === 'templates'
+      ? runPlan.expectedTimes(found.results, null, runPlan.GUESS_TEMPLATE_SECONDS)
+      : runPlan.expectedTimes(found.results, open.length ? await earlierSeconds({ method: (found.jobs[0] || {}).method, hardware: (found.jobs[0] || {}).hardware }, open) : null);
     res.json({
       ...found.summary,
       stats: found.stats,
+      slurm: {
+        // 'all': every job of the run in Slurm; 'own': only those this account can see
+        scope: found.queueScope,
+        batches: runPlan.openBatches({ jobs: found.jobs, attempts: found.attempts, done: found.done, results: found.results, lengths, forLength: times.forLength }).slice(0, 200)
+          .map(b => ({ ...b, node: staff || owners.get(b.id) === Number(req.user.id) ? b.node : '' })),
+        unassigned: found.unassigned.map(u => ({ jobId: u.jobId, state: u.state, partition: u.partition, node: staff ? u.node : '' })),
+        basis: times.basis
+      },
       timing: await timing(req, found),
       failed: found.failed,
       events: (await db(conn => conn.query('SELECT * FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 200', [found.run.id])))

@@ -17,17 +17,30 @@ export function proteinsLine(run) {
   return `Proteins: ${count(c.done)} done, ${inProgress}${count(open - busy)} ${run.state === 'running' ? 'waiting' : 'left'}, ${count(c.failed)} failed`;
 }
 
-// How often other work took the place of one of the run's jobs.
+// What earlier versions recorded when Slurm put a job of the run back in the queue.
 export const timesRequeued = n => `put back in the queue ${count(n)} ${n === 1 ? 'time' : 'times'}`;
 
-// The Slurm jobs of a run that is going; '' otherwise.
+// How often Slurm stopped one of the run's jobs for other work. Such a job is not
+// sent again by itself: its batch waits for Resume.
+export const timesPreempted = n => `preempted by other work ${count(n)} ${n === 1 ? 'time' : 'times'}`;
+
+// What Slurm says about a job, in words.
+const SLURM_WORDS = {
+  PENDING: 'queued', REQUEUED: 'queued again', RUNNING: 'running', CONFIGURING: 'starting', COMPLETING: 'ending', COMPLETED: 'ended well',
+  PREEMPTED: 'preempted by other work', NODE_FAIL: 'stopped: its node failed', CANCELLED: 'cancelled', FAILED: 'failed', TIMEOUT: 'stopped: out of time',
+  OUT_OF_MEMORY: 'stopped: out of memory', WAITING: 'not sent yet', NOT_SENT: 'not sent', REFUSED: 'refused', UNKNOWN: 'not known'
+};
+export const slurmWord = state => SLURM_WORDS[String(state || '').split(/[\s+]/)[0].toUpperCase()] || String(state || '').toLowerCase();
+
+// The Slurm jobs of a run: every one Slurm has for it counts, whoever sent it.
 export function jobsLine(run) {
-  if (!isGoing(run)) return '';
   const j = run.jobs;
+  const lost = j.preempted ? `, ${timesPreempted(j.preempted)}` : '';
+  if (!isGoing(run)) return run.state === 'interrupted' && j.preempted ? `SLURM jobs: none running or queued${lost}` : '';
   const unsent = j.waiting ? `, ${count(j.waiting)} still to send` : '';
+  const hand = j.byHand ? `, ${count(j.byHand)} of them sent by hand` : '';
   const each = j.perJob ? ` (each job does ${j.perJob === 1 ? '1 protein' : `about ${count(j.perJob)} proteins`})` : '';
-  const back = j.requeued ? `, ${timesRequeued(j.requeued)}` : '';
-  return `SLURM jobs: ${count(j.running)} running, ${count(j.queued)} queued${unsent}${each}${back}`;
+  return `SLURM jobs: ${count(j.running)} running, ${count(j.queued)} queued${unsent}${hand}${each}${lost}`;
 }
 
 export function progressText(run) {
@@ -45,11 +58,17 @@ export function hoursMinutes(seconds) {
   return hours > 0 ? `${hours} h ${minutes % 60} min` : `${minutes} min`;
 }
 
+// "(1,300 residues: about 52 min, from 30 done between 1,100 and 1,500 residues)"
+function lengthNote(byLength) {
+  if (!byLength || byLength.length === 0) return '';
+  return ` (${byLength.map(b => `${count(b.length)} residues: about ${duration(b.seconds)}${b.from ? `, from ${count(b.from)} done between ${count(b.low)} and ${count(b.high)} residues` : ''}`).join('; ')})`;
+}
+
 // What an estimated end rests on, and says when it is still the first guess.
 export function estimateNote(e) {
   const later = `This run's own times are used once ${count(e.needed)} proteins are done (${count(e.measured)} so far).`;
   const basis = {
-    run: `From the times of the ${count(e.measured)} proteins searched in this run (median ${duration(e.perProtein)}, by length).`,
+    run: `From the times of the ${count(e.measured)} proteins searched in this run: a protein is timed from the done ones nearest its length${lengthNote(e.byLength)}.`,
     earlier: `Still the initial estimate, from searches measured here before (about ${duration(e.perProtein)} per protein). ${later}`,
     guess: `Still the initial guess (${duration(e.perProtein)} per protein, nothing measured yet). ${later}`
   }[e.basis];

@@ -34,7 +34,13 @@ const ERROR_TAIL = 500;
 // A preempted job (or one on a node that failed) is put back in the queue, but
 // Slurm may call it preempted for a while first. Only after this long is it
 // taken to have ended.
+// (Used only when the cluster's queue cannot be read: with it, a job that is not
+// in the queue and that Slurm calls preempted has ended.)
 const PREEMPTED_GRACE_SECONDS = 30 * 60;
+// A batch that ended without finishing its work.
+const NOT_FINISHED = ['PREEMPTED', 'CANCELLED', 'NODE_FAIL', 'TIMEOUT', 'FAILED', 'OUT_OF_MEMORY', 'BOOT_FAIL', 'DEADLINE', 'REVOKED'];
+// an attempt whose end was not found out: it is not asked about again
+const NOT_ASKED_AGAIN = ['UNKNOWN'];
 
 // The end of a file a job wrote, '' when it is not there or must not be read.
 async function tail(root, file, length = ERROR_TAIL) {
@@ -190,6 +196,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
         });
         if (answer.ok) {
           await setState(job.id, 'PENDING', '', String(answer.data.jobId));
+          await saveAttempt({ runId, jobId: job.id, slurmJobId: String(answer.data.jobId), byModule: true, state: 'PENDING', partition: '', node: '', startedAt: null, endedAt: null, lostSeconds: 0 }).catch(() => {});
           room -= 1;
           tell('');
         } else {
@@ -220,17 +227,21 @@ module.exports = function createFeatureRuns(coreApi, db) {
     });
   }
 
+  // What a batch's job wrote (timings.tsv); '' when it has written nothing.
+  async function timingsOf(job, root) {
+    try {
+      return await files.readFile(root, path.join(root, job.run_dir, 'timings.tsv'), 'utf8', { maxBytes: MAX_TIMINGS_BYTES });
+    } catch (err) {
+      if (err.code !== 'ENOENT' && !err.outsideWorkspace) throw err;
+      return '';
+    }
+  }
+
   // Reads what a job wrote about its proteins into the database.
   // waiting: the job is in the queue, so a protein it had started was cut off.
   // Returns whether it had started any.
-  async function readJob(job, root, ended, waiting) {
+  async function readJob(job, root, ended, waiting, text) {
     const dir = path.join(root, job.run_dir);
-    let text = '';
-    try {
-      text = await files.readFile(root, path.join(dir, 'timings.tsv'), 'utf8', { maxBytes: MAX_TIMINGS_BYTES });
-    } catch (err) {
-      if (err.code !== 'ENOENT' && !err.outsideWorkspace) throw err;
-    }
     const names = JSON.parse(job.names_json);
     const rows = plan.parseTimings(text, { keepRunning: true }).filter(t => t.index <= names.length);
     const known = await db(conn => conn.query('SELECT name, status FROM alphapulldown_feature_results WHERE job_id = ?', [job.id]));
@@ -270,8 +281,38 @@ module.exports = function createFeatureRuns(coreApi, db) {
     }
   }
 
-  // Brings a run's jobs up to date. Returns { jobs, statusError }. One look
-  // at a time per run; `now` asks again however recent the last one was.
+  const attemptsOf = runId => db(conn => conn.query('SELECT * FROM alphapulldown_feature_attempts WHERE run_id = ? ORDER BY id', [runId]));
+
+  const saveAttempt = a => db(conn => conn.query(
+    `INSERT INTO alphapulldown_feature_attempts (run_id, job_id, slurm_job_id, by_module, state, partition_name, node, started_at, ended_at, lost_seconds)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE state = VALUES(state), partition_name = VALUES(partition_name), node = VALUES(node), started_at = VALUES(started_at), ended_at = VALUES(ended_at), lost_seconds = VALUES(lost_seconds)`,
+    [a.runId, a.jobId, a.slurmJobId, a.byModule ? 1 : 0, String(a.state || '').slice(0, 30), String(a.partition || '').slice(0, 60), String(a.node || '').slice(0, 100), a.startedAt || null, a.endedAt || null, Math.max(0, Math.round(a.lostSeconds || 0))]
+  ));
+
+  // Every job Slurm has now, not only those this module sent: a person may
+  // have sent a batch's submit.sh again. null when Slurm cannot be asked.
+  async function queueOf(userId) {
+    let scope = 'all';
+    let answer = await coreApi.callModuleAsUser(userId, 'slurm', 'GET', '/external/queue', { params: { scope } });
+    if (!answer.ok && answer.status === 403) {
+      scope = 'own';
+      answer = await coreApi.callModuleAsUser(userId, 'slurm', 'GET', '/external/queue', { params: { scope } });
+    }
+    const list = answer.ok && answer.data && Array.isArray(answer.data.jobs) ? answer.data.jobs : null;
+    if (!list) return null;
+    const when = seconds => (Number(seconds) > 0 ? new Date(Number(seconds) * 1000) : null);
+    return {
+      scope,
+      jobs: list.filter(q => q && q.jobId !== undefined && q.jobId !== null).map(q => ({
+        jobId: String(q.jobId), name: String(q.name || ''), state: runPlan.stateWord(q.state), partition: String(q.partition || ''), node: String(q.nodes || ''), startedAt: when(q.startedAt)
+      }))
+    };
+  }
+
+  // Brings a run's jobs up to date. Returns { jobs, statusError, attempts,
+  // queue, unassigned }. One look at a time per run; `now` asks again however
+  // recent the last one was.
   async function refresh(runId, { now = false } = {}) {
     const key = Number(runId);
     let last = looked.get(key);
@@ -280,30 +321,83 @@ module.exports = function createFeatureRuns(coreApi, db) {
       last.promise = look(key).finally(() => { last.pending = false; last.at = Date.now(); });
       looked.set(key, last);
     }
-    const { statusError } = await last.promise;
-    return { jobs: await jobsOf(key), statusError };
+    const seen = await last.promise;
+    return { ...seen, jobs: await jobsOf(key), attempts: await attemptsOf(key) };
   }
 
   async function look(runId) {
     let statusError = null;
     const libraryDir = siteConfig.libraryDir();
     const [run] = await db(conn => conn.query('SELECT status FROM alphapulldown_feature_runs WHERE id = ?', [runId]));
+    const all = await jobsOf(runId);
+    const attempts = new Map((await attemptsOf(runId)).map(a => [`${a.job_id}/${a.slurm_job_id}`, a]));
+    const attemptOf = (job, id) => attempts.get(`${job.id}/${id}`);
+    // Slurm's own list of what is there now: the truth for any job in it
+    const queue = all.some(j => j.slurm_job_id && j.state !== 'COMPLETED') ? await queueOf(all[all.length - 1].user_id) : null;
+    const inQueue = new Map((queue ? queue.jobs : []).map(q => [q.jobId, q]));
+    const recorded = new Set(all.map(j => String(j.slurm_job_id || '')));
+    // jobs of this run that no batch has recorded: somebody sent one again by hand
+    const strangers = queue ? queue.jobs.filter(q => q.name === `ap-features-${runId}` && !recorded.has(q.jobId)) : [];
+    const adopted = new Set();
     // an earlier version took 'preempted' for the end: those are asked about again
     const takenForEnded = j => j.state === 'PREEMPTED' && !Number(j.preempted_since);
-    for (const job of (await jobsOf(runId)).filter(j => !j.ingested || takenForEnded(j))) {
-      if (job.state === 'WAITING') continue;
+    const stray = j => !!j.ingested && !!j.slurm_job_id && j.state !== 'COMPLETED' && strangers.length > 0;
+    // an ended job that was never written down as an attempt
+    const unwritten = j => !!j.ingested && !!j.slurm_job_id && NOT_FINISHED.includes(j.state) && !attemptOf(j, String(j.slurm_job_id));
+    for (const row of all.filter(j => !j.ingested || takenForEnded(j) || stray(j) || unwritten(j))) {
+      if (row.state === 'WAITING') continue;
+      let job = row;
       const root = await rootOf(job, libraryDir);
       let { state } = job;
-      let restartedBySlurm = 0;
-      if (job.slurm_job_id && (!plan.isTerminalState(state) || takenForEnded(job))) {
-        const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'GET', `/external/jobs/${job.slurm_job_id}`);
-        if (answer.ok) {
-          state = String(answer.data.state || state).slice(0, 30);
-          restartedBySlurm = Number(answer.data.restarts) || 0;
-        } else statusError = `The Slurm module could not say how the jobs are doing: ${answer.error}`;
+      let id = job.slurm_job_id ? String(job.slurm_job_id) : '';
+      let text = null;
+      const read = async () => {
+        if (text === null) text = root ? await timingsOf(job, root) : '';
+        return text;
+      };
+      // a job somebody sent again for this batch: the batch is theirs now
+      let taken = false;
+      if (stray(job) && root) {
+        const seenIds = plan.parseAttempts(await read()).map(a => String(a.jobId));
+        const found = strangers.find(q => seenIds.includes(q.jobId) && !adopted.has(q.jobId))
+          || seenIds.map(seen => inQueue.get(seen)).find(q => q && q.jobId !== id && !adopted.has(q.jobId) && !recorded.has(q.jobId));
+        if (found) {
+          adopted.add(found.jobId);
+          // the job this module sent stays on record, as sent by it
+          if (id && !attemptOf(job, id)) {
+            const old = { runId: job.run_id, jobId: job.id, slurmJobId: id, byModule: true, state, partition: '', node: '', startedAt: null, endedAt: null, lostSeconds: 0 };
+            await saveAttempt(old);
+            attempts.set(`${job.id}/${id}`, { ...old, by_module: 1, partition_name: '', started_at: null, ended_at: null, lost_seconds: 0 });
+          }
+          job = { ...job, slurm_job_id: found.jobId, state: found.state, ingested: 0 };
+          ({ state } = job);
+          id = found.jobId;
+          taken = true;
+          await db(conn => conn.query('UPDATE alphapulldown_feature_jobs SET slurm_job_id = ?, state = ?, ingested = 0 WHERE id = ?', [id, state, job.id]));
+        }
       }
+      const mine = id ? attemptOf(job, id) : null;
+      const byModule = taken ? false : !mine || !!Number(mine.by_module);
+      let slurmTimes = { startedAt: null, endedAt: null };
+      const asked = () => !plan.isTerminalState(state) || takenForEnded(job) || taken || unwritten(job);
+      if (id && asked()) {
+        const live = inQueue.get(id);
+        if (live) {
+          state = live.state;
+        } else {
+          const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'GET', byModule ? `/external/jobs/${id}` : `/external/job-state/${id}`);
+          if (answer.ok) {
+            state = String(answer.data.state || state).slice(0, 30);
+            slurmTimes = { startedAt: Number(answer.data.startedAt) > 0 ? new Date(Number(answer.data.startedAt) * 1000) : null, endedAt: Number(answer.data.endedAt) > 0 ? new Date(Number(answer.data.endedAt) * 1000) : null };
+            job = { ...job, restartedBySlurm: Number(answer.data.restarts) || 0 };
+          } else statusError = `The Slurm module could not say how the jobs are doing: ${answer.error}`;
+        }
+      }
+      const restartedBySlurm = Number(job.restartedBySlurm) || 0;
       let preemptedSince = 0;
-      if (job.slurm_job_id && /^(PREEMPTED|REQUEUED|NODE_FAIL)/.test(state)) {
+      // Only when the cluster's queue could not be read: Slurm may call a job
+      // preempted a while before the new start of one it put back in the queue.
+      if (!queue && job.slurm_job_id && /^(PREEMPTED|REQUEUED|NODE_FAIL)/.test(state)) {
         const now = Math.floor(Date.now() / 1000);
         preemptedSince = Number(job.preempted_since) || now;
         if (now - preemptedSince < PREEMPTED_GRACE_SECONDS) state = 'REQUEUED';
@@ -313,7 +407,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
       let started = false;
       let restarts = null;
       if (root && state !== 'NOT_SENT') {
-        started = await readJob(job, root, ended, waiting);
+        started = await readJob(job, root, ended, waiting, await read());
         restarts = await restartsOf(job, root);
       }
       // in the queue after having started means it was put back there
@@ -324,7 +418,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
         state === 'REQUEUED' ? 1 : 0
       );
       // a job put back in the queue as the run was stopped is cancelled again
-      if (run && run.status === 'stopped' && waiting && requeues > 0) {
+      if (run && run.status === 'stopped' && waiting && requeues > 0 && byModule) {
         await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`);
       }
       let { message } = job;
@@ -335,8 +429,57 @@ module.exports = function createFeatureRuns(coreApi, db) {
         'UPDATE alphapulldown_feature_jobs SET state = ?, message = ?, ingested = ?, requeues = ?, preempted_since = ? WHERE id = ?',
         [state, message.slice(-600), ended ? 1 : 0, requeues, preemptedSince, job.id]
       ));
+      // Which Slurm jobs worked on the batch, and how each ended
+      if (root && id) await writeAttempts({ job, id, state, byModule, live: inQueue, times: slurmTimes, text: await read(), known: attempts, asking: job.user_id });
     }
-    return { statusError };
+    const unassigned = strangers.filter(q => !adopted.has(q.jobId)).map(q => ({ jobId: q.jobId, state: q.state, partition: q.partition, node: q.node }));
+    return { statusError, queue: queue ? { scope: queue.scope } : null, unassigned };
+  }
+
+  // Writes down every Slurm job the batch's own files name, with how it stands.
+  async function writeAttempts({ job, id, state, byModule, live, times, text, known, asking }) {
+    const seen = plan.parseAttempts(text);
+    const ids = new Set([id, ...seen.map(a => String(a.jobId))]);
+    for (const one of ids) {
+      const before = known.get(`${job.id}/${one}`);
+      const fromFile = seen.find(a => String(a.jobId) === one);
+      let there = one === id ? state : before ? before.state : '';
+      let ends = one === id ? times.endedAt : before ? before.ended_at : null;
+      let starts = one === id ? times.startedAt : before ? before.started_at : null;
+      const queued = live.get(one);
+      // one nothing has said how it ended (or when): ask Slurm
+      const missingEnd = !!before && plan.isTerminalState(before.state) && !before.ended_at && !/^COMPLETED/.test(before.state);
+      if (one !== id && !queued && (!before || !plan.isTerminalState(before.state) || missingEnd) && !NOT_ASKED_AGAIN.includes(there)) {
+        const answer = await coreApi.callModuleAsUser(asking, 'slurm', 'GET', before && Number(before.by_module) ? `/external/jobs/${one}` : `/external/job-state/${one}`);
+        if (answer.ok && answer.data && answer.data.state) {
+          there = String(answer.data.state).slice(0, 30);
+          starts = Number(answer.data.startedAt) > 0 ? new Date(Number(answer.data.startedAt) * 1000) : starts;
+          ends = Number(answer.data.endedAt) > 0 ? new Date(Number(answer.data.endedAt) * 1000) : ends;
+        } else there = 'UNKNOWN';
+      }
+      if (queued) {
+        there = queued.state;
+        starts = queued.startedAt || starts;
+      }
+      if (!there) continue;
+      const finished = plan.isTerminalState(there);
+      if (!starts && fromFile && fromFile.start) starts = new Date(fromFile.start * 1000);
+      const end = ends ? ends.getTime() / 1000 : fromFile ? fromFile.last : 0;
+      // the searching a stop from outside cut off
+      const cut = finished && !/^COMPLETED/.test(there) && fromFile && end
+        ? fromFile.open.reduce((n, o) => n + (o.began ? Math.max(0, end - o.began) : 0), 0)
+        : (before ? Number(before.lost_seconds) || 0 : 0);
+      const row = {
+        runId: job.run_id, jobId: job.id, slurmJobId: one, byModule: before ? !!Number(before.by_module) : one === id && byModule,
+        state: there, partition: queued ? queued.partition : before ? before.partition_name : '', node: (queued && queued.node) || (fromFile && fromFile.node) || (before ? before.node : ''),
+        startedAt: starts, endedAt: finished ? ends : null, lostSeconds: cut
+      };
+      const same = before && before.state === row.state && Number(before.lost_seconds) === Math.round(row.lostSeconds) && before.node === row.node && before.partition_name === row.partition;
+      if (!same) {
+        await saveAttempt(row);
+        known.set(`${job.id}/${one}`, { ...row, ...{ by_module: row.byModule ? 1 : 0, partition_name: row.partition, started_at: row.startedAt, ended_at: row.endedAt, lost_seconds: row.lostSeconds } });
+      }
+    }
   }
 
   // Jobs prepared earlier and never sent are not sent by a later start.
@@ -344,9 +487,16 @@ module.exports = function createFeatureRuns(coreApi, db) {
 
   async function cancel(runId) {
     const failures = [];
+    const sent = new Map((await attemptsOf(runId)).map(a => [`${a.job_id}/${a.slurm_job_id}`, a]));
     for (const job of await jobsOf(runId)) {
       if (job.state === 'WAITING' && !sending.has(runId)) await setState(job.id, 'NOT_SENT');
       if (!job.slurm_job_id || plan.isTerminalState(job.state)) continue;
+      const attempt = sent.get(`${job.id}/${job.slurm_job_id}`);
+      if (attempt && !Number(attempt.by_module)) {
+        // not sent by this module: Slurm would not take its word for it
+        failures.push(`job ${job.slurm_job_id} was sent by hand, so it has to be stopped in Slurm`);
+        continue;
+      }
       const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`);
       if (!answer.ok && answer.status !== 409) failures.push(`job ${job.slurm_job_id}: ${answer.error}`);
     }
@@ -379,5 +529,5 @@ module.exports = function createFeatureRuns(coreApi, db) {
     }
   }
 
-  return { topUp, exclusive, dropWaiting, addEvent, jobsOf, resultsOf, prepareJobs, discard, send, launch, refresh, cancel, sizeOf, isSending: id => sending.has(id), provenance };
+  return { topUp, exclusive, dropWaiting, addEvent, jobsOf, attemptsOf, resultsOf, prepareJobs, discard, send, launch, refresh, cancel, sizeOf, isSending: id => sending.has(id), provenance };
 };

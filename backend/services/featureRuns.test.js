@@ -136,7 +136,7 @@ test('the progress line counts each protein once, and the jobs apart', () => {
     state: i < 41 ? 'RUNNING' : 'PENDING', slurm_job_id: String(i + 1), names_json: JSON.stringify(Array(28).fill('P'))
   }));
   const jobs = runPlan.jobCounts([...live, { state: 'NOT_SENT', slurm_job_id: null, names_json: '["P"]' }]);
-  assert.deepStrictEqual(jobs, { total: 197, waiting: 0, running: 41, queued: 155, requeued: 0, perJob: 28 });
+  assert.deepStrictEqual(jobs, { total: 197, waiting: 0, running: 41, queued: 155, unassigned: 0, byHand: 0, preempted: 0, lastPreemptedAt: null, lostSeconds: 0, requeued: 0, perJob: 28 });
   // 16 jobs have named their protein, the other running ones are starting up
   const run = { state: 'running', counts: { total: 5462, done: 0, running: 16, failed: 0, left: 5446 }, jobs };
   assert.strictEqual(progressText(run),
@@ -151,10 +151,16 @@ test('the end of a run follows the jobs, their proteins and the measured times',
   const nine = Array.from({ length: 9 }, (_, i) => ok(`D${i}`, 100, 60));
   assert.deepStrictEqual([runPlan.expectedTimes(nine, null).basis, runPlan.expectedTimes(nine, null).secondsFor(100)], ['guess', 900]);
   assert.deepStrictEqual([runPlan.expectedTimes(nine, 300).basis, runPlan.expectedTimes(nine, 300).secondsFor(100)], ['earlier', 300]);
-  // enough done: the median of the length band, the nearest band for one without
+  // enough done: the middle time of the done proteins nearest that length (and nobody else's)
   const many = [...nine, ok('E', 100, 60), ...[400, 500, 9000].map((s, i) => ok(`L${i}`, 700, s))];
   const times = runPlan.expectedTimes(many, 300);
-  assert.deepStrictEqual([times.basis, times.measured, times.secondsFor(200), times.secondsFor(800), times.secondsFor(5000)], ['run', 13, 60, 500, 500]);
+  assert.deepStrictEqual([times.basis, times.measured, times.secondsFor(200), times.secondsFor(800)], ['run', 13, 60, 400]);
+  // a long protein is not timed from the many short ones: 1300 residues take what the longest done ones took
+  const spreadOut = [...Array.from({ length: 40 }, (_, i) => ok(`S${i}`, 100 + i, 600)), ...Array.from({ length: 12 }, (_, i) => ok(`T${i}`, 1100 + 20 * i, 3000 + 60 * i))];
+  const byLength = runPlan.expectedTimes(spreadOut, null);
+  assert.strictEqual(byLength.perProtein, 600); // the middle of all of them says nothing about a long one
+  assert.deepStrictEqual([byLength.secondsFor(150), byLength.secondsFor(1300) > 3000, byLength.secondsFor(1300) < 3800], [600, true, true]);
+  assert.deepStrictEqual(byLength.forLength(1300), { seconds: byLength.secondsFor(1300), from: 6, low: 1220, high: 1320 });
 
   const jobs = [
     { id: 1, state: 'RUNNING', slurm_job_id: '1', names_json: '["A","B","DONE"]' },
@@ -182,7 +188,8 @@ test('elapsed time and the estimate are written in words', () => {
   assert.deepStrictEqual([30, 840, 8040, 97200].map(hoursMinutes), ['less than 1 min', '14 min', '2 h 14 min', '1 d 3 h']);
   const base = { perProtein: 900, needed: 10, measured: 3, atOnce: 41 };
   assert.match(estimateNote({ ...base, basis: 'guess' }), /^Still the initial guess \(15 min per protein.*once 10 proteins are done \(3 so far\)\. Assumes 41 jobs run at once\.$/);
-  assert.match(estimateNote({ ...base, basis: 'run', measured: 120 }), /^From the times of the 120 proteins searched in this run/);
+  assert.match(estimateNote({ ...base, basis: 'run', measured: 120, byLength: [{ length: 1300, seconds: 3000, from: 30, low: 1100, high: 1500 }] }),
+    /^From the times of the 120 proteins searched in this run: a protein is timed from the done ones nearest its length \(1300 residues: about 50 min, from 30 done between 1100 and 1500 residues\)\./);
 });
 
 test('the service and users\' jobs fill the same set', () => {
@@ -249,7 +256,7 @@ test('a job put back in the queue counts as requeued, not failed', async () => {
     assert.deepStrictEqual([row.state, row.ingested, row.requeues], ['REQUEUED', 0, 1]);
     assert.deepStrictEqual([...results], [['P1', 'ok'], ['P2', 'requeued']]);
     assert.deepStrictEqual(counted(), { total: 2, done: 1, running: 0, failed: 0, left: 1 });
-    assert.deepStrictEqual(runPlan.jobCounts([row]), { total: 1, waiting: 0, running: 0, queued: 1, requeued: 1, perJob: 2 });
+    assert.deepStrictEqual(runPlan.jobCounts([row]), { total: 1, waiting: 0, running: 0, queued: 1, unassigned: 0, byHand: 0, preempted: 0, lastPreemptedAt: null, lostSeconds: 0, requeued: 1, perJob: 2 });
 
     // started again: the finished protein is skipped, its search still counts
     answer = { state: 'RUNNING', restarts: 1 };

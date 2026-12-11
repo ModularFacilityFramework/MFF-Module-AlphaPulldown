@@ -513,6 +513,26 @@ CREATE TABLE IF NOT EXISTS alphapulldown_feature_jobs (
   KEY idx_feature_job_run (run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Every Slurm job that worked on a batch, whoever sent it (the module, or a
+-- person who sent the batch's submit.sh again by hand), with how it ended.
+CREATE TABLE IF NOT EXISTS alphapulldown_feature_attempts (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  job_id BIGINT NOT NULL,
+  slurm_job_id VARCHAR(20) NOT NULL,
+  -- 1 when the module sent it (its own cancel reaches it)
+  by_module TINYINT(1) NOT NULL DEFAULT 0,
+  state VARCHAR(30) NOT NULL DEFAULT '',
+  partition_name VARCHAR(60) NOT NULL DEFAULT '',
+  node VARCHAR(100) NOT NULL DEFAULT '',
+  started_at DATETIME NULL,
+  ended_at DATETIME NULL,
+  -- seconds of searching that were cut off when it was stopped from outside
+  lost_seconds INT NOT NULL DEFAULT 0,
+  UNIQUE KEY uniq_feature_attempt (job_id, slurm_job_id),
+  KEY idx_feature_attempt_run (run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- What happened to each protein in each job that took it up.
 CREATE TABLE IF NOT EXISTS alphapulldown_feature_results (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,

@@ -157,6 +157,31 @@ function parseTimings(text, { keepRunning = false } = {}) {
   return [...byIndex.values()].sort((a, b) => a.index - b.index);
 }
 
+// Every Slurm job that worked on a batch, whoever sent it: each line of
+// timings.tsv says which job wrote it. [{ jobId, node, start, last, open }]:
+// open lists the proteins this job began and never ended (it was cut off
+// there) with the second each began, start the first second the job wrote
+// anything, last the latest.
+function parseAttempts(text) {
+  const byJob = new Map();
+  String(text || '').split('\n').forEach(line => {
+    const [index, length, , exit, status, start, end, node, job] = line.split('\t');
+    const whole = value => (/^\d{1,12}$/.test(value || '') ? Number(value) : 0);
+    const jobId = whole(job);
+    if (!jobId || !/^\d+$/.test(index || '') || !/^\d+$/.test(length || '') || !/^\d+$/.test(exit || '') || !['ok', 'skipped', 'failed', 'oom', 'running'].includes(status)) return;
+    const got = byJob.get(jobId) || { jobId, node: '', start: 0, last: 0, running: new Map() };
+    byJob.set(jobId, got);
+    if (/^[\w.-]{1,100}$/.test(node || '')) got.node = node;
+    const began = whole(start);
+    const ended = whole(end);
+    if (began && (!got.start || began < got.start)) got.start = began;
+    got.last = Math.max(got.last, began, ended);
+    if (status === 'running') got.running.set(Number(index), began);
+    else got.running.delete(Number(index));
+  });
+  return [...byJob.values()].map(({ running, ...rest }) => ({ ...rest, open: [...running].map(([index, began]) => ({ index, began })) }));
+}
+
 function progressOf(timings) {
   const count = status => timings.filter(t => t.status === status).length;
   return { searched: count('ok'), skipped: count('skipped'), failed: count('failed') + count('oom') };
@@ -617,6 +642,7 @@ module.exports = {
   msaProblems,
   uniqueProteins,
   parseTimings,
+  parseAttempts,
   progressOf,
   samplesFromTimings,
   featureNameOf,

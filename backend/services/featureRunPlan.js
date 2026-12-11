@@ -17,11 +17,14 @@ const GUESS_SECONDS = 15 * 60;
 const GUESS_BYTES = 2 * 1024 * 1024;
 // the same for redoing the templates of one protein
 const GUESS_TEMPLATE_SECONDS = 60;
-// A run's own times are used once this many of its proteins are done, and a
-// length band's own once it has this many.
+// A run's own times are used once this many of its proteins are done. A
+// protein of a length is timed from the done proteins nearest that length: this
+// many of them at most.
 const ENOUGH_PROTEINS = 10;
-const ENOUGH_IN_BAND = 3;
+const NEAREST = 30;
 const RUNNING_STATES = ['CONFIGURING', 'RUNNING', 'COMPLETING'];
+// Slurm took the job off the cluster for other work (or the node failed)
+const PREEMPTED_STATES = ['PREEMPTED', 'NODE_FAIL'];
 // in the queue; REQUEUED: put back there after other work took its place
 const WAITING_AGAIN = ['PENDING', 'REQUEUED'];
 const BANDS = [[0, 250], [250, 500], [500, 1000], [1000, 2000], [2000, null]];
@@ -59,16 +62,32 @@ function batchResources(settings, count) {
 
 const isLive = job => job.state === 'WAITING' || (!!job.slurm_job_id && !plan.isTerminalState(job.state));
 
+// The word of a Slurm state ("CANCELLED by 12" is CANCELLED).
+const stateWord = state => String(state || '').trim().split(/[\s+]/)[0].toUpperCase();
+
 // The run's Slurm jobs: how many run, are queued or are still to be sent, and
-// about how many proteins each of the live ones holds.
-function jobCounts(jobs) {
+// about how many proteins each of the live ones holds. attempts: every Slurm
+// job that worked on a batch (the module's or a person's); unassigned: jobs of
+// the run that Slurm has and no batch is tied to yet ({ jobId, state }).
+function jobCounts(jobs, { attempts = [], unassigned = [] } = {}) {
   const live = jobs.filter(isLive);
   const proteins = live.reduce((n, job) => n + JSON.parse(job.names_json || '[]').length, 0);
+  const lone = state => unassigned.filter(u => (state === 'running' ? RUNNING_STATES : WAITING_AGAIN).includes(stateWord(u.state))).length;
+  const preempted = attempts.filter(a => PREEMPTED_STATES.includes(stateWord(a.state)));
   return {
     total: jobs.length,
     waiting: jobs.filter(j => j.state === 'WAITING').length,
-    running: live.filter(j => RUNNING_STATES.includes(j.state)).length,
-    queued: live.filter(j => WAITING_AGAIN.includes(j.state)).length,
+    running: live.filter(j => RUNNING_STATES.includes(j.state)).length + lone('running'),
+    queued: live.filter(j => WAITING_AGAIN.includes(j.state)).length + lone('queued'),
+    // of the live ones, those no batch is tied to yet
+    unassigned: unassigned.length,
+    // jobs a person sent by hand that are still in Slurm
+    byHand: new Set([...attempts.filter(a => !Number(a.by_module) && !plan.isTerminalState(a.state)).map(a => String(a.slurm_job_id)), ...unassigned.map(u => String(u.jobId))]).size,
+    // jobs Slurm stopped for other work; none is sent again by itself
+    preempted: preempted.length,
+    lastPreemptedAt: preempted.reduce((last, a) => (a.ended_at && (!last || new Date(a.ended_at) > new Date(last)) ? a.ended_at : last), null),
+    lostSeconds: attempts.reduce((n, a) => n + (Number(a.lost_seconds) || 0), 0),
+    // what earlier versions recorded when Slurm put a job back in the queue
     requeued: jobs.reduce((n, j) => n + (Number(j.requeues) || 0), 0),
     perJob: live.length ? Math.round(proteins / live.length) : 0
   };
@@ -82,9 +101,9 @@ function queueRoom(jobs, window = QUEUE_WINDOW) {
 
 // What the run is doing: 'running', 'stopping', 'stopped', 'finished' or
 // 'interrupted' (nothing is going on and proteins are left).
-function runState(run, jobs, counts, submitting) {
+function runState(run, jobs, counts, submitting, elsewhere = 0) {
   // a job not sent yet is sent as the queue has room (it is not lost when the backend restarts)
-  const live = jobs.some(j => (j.state === 'WAITING' ? (submitting || run.status !== 'stopped') : isLive(j)));
+  const live = elsewhere > 0 || jobs.some(j => (j.state === 'WAITING' ? (submitting || run.status !== 'stopped') : isLive(j)));
   if (run.status === 'stopped') return live ? 'stopping' : 'stopped';
   if (live) return 'running';
   return counts.left === 0 && counts.failed === 0 ? 'finished' : 'interrupted';
@@ -145,30 +164,27 @@ function stats(results, cpusByJob) {
   return { ...all, bands: bands.filter(b => b.proteins > 0), cpuHours: Math.round(cpuHours * 10) / 10 };
 }
 
-// How long a protein of a length should take: the median of this run's own
-// searches in that length band (of the nearest band that has a few, else), once
-// enough proteins are done. Until then `earlier`, the seconds per protein of
-// earlier runs here, or the guess.
+// How long a protein of a length should take: the middle time of the done
+// proteins of this run nearest that length (the NEAREST closest, fewer in a
+// small run), once enough proteins are done. Until then `earlier`, the seconds
+// per protein of earlier runs here, or the guess. forLength(length) says how
+// long, and from how many done proteins of which lengths.
 function expectedTimes(results, earlier, guess = GUESS_SECONDS) {
-  const ok = results.filter(r => r.status === 'ok');
+  const ok = results.filter(r => r.status === 'ok' && r.length > 0);
   if (ok.length < ENOUGH_PROTEINS) {
     const seconds = earlier || guess;
-    return { basis: earlier ? 'earlier' : 'guess', measured: ok.length, needed: ENOUGH_PROTEINS, perProtein: seconds, secondsFor: () => seconds };
+    return {
+      basis: earlier ? 'earlier' : 'guess', measured: ok.length, needed: ENOUGH_PROTEINS, perProtein: seconds,
+      secondsFor: () => seconds, forLength: () => ({ seconds, from: 0, low: 0, high: 0 })
+    };
   }
-  const overall = spread(ok).median;
-  const medians = BANDS.map((band, i) => {
-    const found = spread(ok.filter(r => bandOf(r.length) === i));
-    return found.proteins >= ENOUGH_IN_BAND ? found.median : null;
-  });
-  const secondsFor = length => {
-    const at = bandOf(length);
-    for (let away = 0; away < BANDS.length; away += 1) {
-      const near = [medians[at - away], medians[at + away]].find(m => m !== null && m !== undefined);
-      if (near !== undefined) return near;
-    }
-    return overall;
+  const k = Math.min(NEAREST, Math.max(5, Math.ceil(ok.length / 10)));
+  const forLength = length => {
+    const near = ok.slice().sort((a, b) => Math.abs(a.length - length) - Math.abs(b.length - length) || a.length - b.length).slice(0, k);
+    const lengths = near.map(r => r.length);
+    return { seconds: median(near.map(r => r.seconds).sort((a, b) => a - b)), from: near.length, low: Math.min(...lengths), high: Math.max(...lengths) };
   };
-  return { basis: 'run', measured: ok.length, needed: ENOUGH_PROTEINS, perProtein: overall, secondsFor };
+  return { basis: 'run', measured: ok.length, needed: ENOUGH_PROTEINS, perProtein: spread(ok).median, secondsFor: length => forLength(length).seconds, forLength };
 }
 
 // What each live job still has to search. names: its proteins less those with
@@ -186,6 +202,43 @@ function openWork(jobs, done, results, lengths, now) {
       return [{ length: lengths.get(name), spent }];
     })
   }));
+}
+
+// The batches that still have proteins to search and where each stands in
+// Slurm, whoever sent the Slurm job it is in. attempts: the rows of every Slurm
+// job that worked on a batch; lengths: name -> residues; forLength: seconds a
+// protein of a length takes ({ seconds }). Running ones first, then the queued,
+// then those no job is working on.
+function openBatches({ jobs, attempts, done, results, lengths, forLength }) {
+  const rank = job => (RUNNING_STATES.includes(job.state) ? 0 : isLive(job) ? 1 : 2);
+  return jobs.flatMap(job => {
+    const left = JSON.parse(job.names_json || '[]').filter(name => lengths.has(name) && !done.has(name));
+    if (left.length === 0) return [];
+    const mine = attempts.filter(a => Number(a.job_id) === Number(job.id));
+    const current = results.filter(r => Number(r.job_id) === Number(job.id) && r.status === 'running' && isLive(job)).pop();
+    const longest = Math.max(...left.map(name => lengths.get(name)));
+    const lost = mine.filter(a => PREEMPTED_STATES.includes(stateWord(a.state)));
+    const slurmId = job.slurm_job_id ? String(job.slurm_job_id) : '';
+    const sending = mine.find(a => String(a.slurm_job_id) === slurmId);
+    return [{
+      id: Number(job.id),
+      state: job.state,
+      slurmJobId: slurmId,
+      byHand: !!sending && !Number(sending.by_module),
+      partition: sending ? sending.partition_name : '',
+      node: sending ? sending.node : '',
+      startedAt: sending ? sending.started_at : null,
+      left: left.length,
+      longest,
+      expectedSeconds: forLength(longest).seconds,
+      current: current ? { name: current.name, length: current.length, startedAt: current.started_at } : null,
+      preempted: lost.length,
+      lostSeconds: mine.reduce((n, a) => n + (Number(a.lost_seconds) || 0), 0),
+      lastPreemptedAt: lost.reduce((last, a) => (a.ended_at && (!last || new Date(a.ended_at) > new Date(last)) ? a.ended_at : last), null),
+      jobsTried: mine.length || (slurmId ? 1 : 0),
+      rank: rank(job)
+    }];
+  }).sort((a, b) => a.rank - b.rank || b.longest - a.longest || a.id - b.id).map(({ rank, ...rest }) => rest);
 }
 
 // Seconds until the last job ends. Each job searches its proteins one after
@@ -254,5 +307,5 @@ function logCsv({ events, results, jobs, who, showNodes }) {
 
 module.exports = {
   MAX_JOBS, QUEUE_WINDOW, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
-  chooseProteins, batches, batchResources, queueRoom, isLive, jobCounts, runState, neverStarted, counts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, timeLeft, jobsAtOnce, estimate, logCsv
+  chooseProteins, batches, batchResources, queueRoom, isLive, jobCounts, runState, neverStarted, counts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, openBatches, stateWord, PREEMPTED_STATES, RUNNING_STATES, timeLeft, jobsAtOnce, estimate, logCsv
 };

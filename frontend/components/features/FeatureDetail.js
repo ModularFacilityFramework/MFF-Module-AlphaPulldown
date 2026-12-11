@@ -5,7 +5,7 @@ import own from '../../styles/LibraryTab.module.css';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { count, formatBytes } from '../../utils/libraryFormat';
 import { formatDateTime } from '../../utils/dates';
-import { duration, estimateNote, hoursMinutes, jobsLine, proteinsLine, timesRequeued } from '../../utils/featureRuns';
+import { duration, estimateNote, hoursMinutes, jobsLine, proteinsLine, slurmWord, timesPreempted, timesRequeued } from '../../utils/featureRuns';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 
@@ -81,6 +81,58 @@ function Proteins({ proteins, attempts }) {
   );
 }
 
+// Where each batch that still has proteins to search stands in Slurm: which job
+// is on it (whoever sent it), how long its proteins should take for their
+// length, and what stopping from outside has cost it.
+function Batches({ slurm }) {
+  const table = useSortedRows(slurm.batches, {
+    batch: { value: b => b.id, type: 'number' },
+    left: { value: b => b.left, type: 'number' },
+    longest: { value: b => b.longest, type: 'number' },
+    expected: { value: b => b.expectedSeconds, type: 'number' },
+    state: b => slurmWord(b.state),
+    job: { value: b => (b.slurmJobId ? Number(b.slurmJobId) : null), type: 'number' },
+    node: b => b.node,
+    since: { value: b => b.startedAt, type: 'date' },
+    preempted: { value: b => b.preempted, type: 'number' },
+    lost: { value: b => b.lostSeconds, type: 'number' }
+  }, { rememberAs: 'alphapulldown.features.batches' });
+  const columns = [['batch', 'Batch'], ['left', 'Proteins left'], ['longest', 'Longest (residues)'], ['expected', 'Expected for the longest'], ['state', 'Slurm'], ['job', 'Job id'], ['node', 'Node'], ['since', 'Started'], ['preempted', 'Preempted'], ['lost', 'Searching lost']];
+  return (
+    <>
+      <p className={shared.muted}>
+        {`Every Slurm job of this run counts, whoever sent it.${slurm.scope === 'own' ? ' Only the jobs your account can see are listed.' : ''} A batch whose job was preempted waits for Resume.`}
+      </p>
+      {slurm.unassigned.length > 0 && (
+        <p className={shared.muted}>
+          {`In Slurm for this run, not tied to a batch yet (it ties itself to one when it starts its first protein): ${slurm.unassigned.map(u => `${u.jobId} (${slurmWord(u.state)}${u.partition ? `, ${u.partition}` : ''})`).join(', ')}.`}
+        </p>
+      )}
+      <div className={shared.tableWrapper}>
+        <table className={shared.table}>
+          <thead><tr>{columns.map(([key, label]) => <SortHeader key={key} table={table} column={key} label={label}>{label}</SortHeader>)}</tr></thead>
+          <tbody>
+            {table.rows.map(b => (
+              <tr key={b.id} data-batch={b.id}>
+                <td>{b.id}</td>
+                <td>{count(b.left)}</td>
+                <td>{count(b.longest)}</td>
+                <td>{duration(b.expectedSeconds)}</td>
+                <td>{slurmWord(b.state)}{b.byHand ? ' (sent by hand)' : ''}{b.partition ? `, ${b.partition}` : ''}{b.current ? <div className={shared.muted}>{`${b.current.name}, ${count(b.current.length)} residues`}</div> : null}</td>
+                <td>{b.slurmJobId}</td>
+                <td>{b.node}</td>
+                <td>{formatDateTime(b.startedAt)}</td>
+                <td>{b.preempted ? `${timesPreempted(b.preempted)}${b.lastPreemptedAt ? `, last ${formatDateTime(b.lastPreemptedAt)}` : ''}` : ''}</td>
+                <td>{b.lostSeconds ? duration(b.lostSeconds) : ''}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
 // How long a run has been going and when it should end.
 function Timing({ timing }) {
   const e = timing.estimate;
@@ -122,16 +174,27 @@ function FeatureDetail({ run, onDownload }) {
       <progress className={own.progress} max={c.total || 1} value={c.done} />
       {run.timing && <Timing timing={run.timing} />}
       {run.problem && <div className={shared.warningBanner}>{run.problem}</div>}
+      {run.slurm && run.slurm.batches.length > 0 && (
+        <Section id="batches" title={`Slurm jobs of the ${count(run.slurm.batches.length)} batches still open`}>
+          <Batches slurm={run.slurm} />
+        </Section>
+      )}
       <Section id="stats" title="Statistics">
         <div className={own.cardGrid}>
           <span className={own.cardLabel}>Time per protein</span>
           <span>{s.average === null ? 'none searched yet' : `average ${duration(s.average)}, median ${duration(s.median)}, slowest ${duration(s.slowest)} (${count(s.proteins)} searched)`}</span>
           <span className={own.cardLabel}>CPU-hours used</span><span>{count(s.cpuHours)}</span>
           <span className={own.cardLabel}>Disk used</span><span>{formatBytes(s.bytes)}</span>
+          {run.jobs.preempted > 0 && (
+            <>
+              <span className={own.cardLabel}>Preempted</span>
+              <span>{`Slurm stopped jobs of this run for other work ${count(run.jobs.preempted)} ${run.jobs.preempted === 1 ? 'time' : 'times'}${run.jobs.lostSeconds ? `, which cost about ${duration(run.jobs.lostSeconds)} of searching` : ''}. A stopped job is not sent again by itself; its protein starts again from the beginning on Resume. This is not a failure of the protein.`}</span>
+            </>
+          )}
           {run.jobs.requeued > 0 && (
             <>
-              <span className={own.cardLabel}>Gave way</span>
-              <span>{`Jobs were ${timesRequeued(run.jobs.requeued)} for other work. This is not a failure.`}</span>
+              <span className={own.cardLabel}>Put back in the queue</span>
+              <span>{`Before this version, jobs were ${timesRequeued(run.jobs.requeued)} (by Slurm after other work took their place, or by the job itself). This is not a failure.`}</span>
             </>
           )}
         </div>
