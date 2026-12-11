@@ -101,7 +101,7 @@ function Batches({ slurm }) {
   return (
     <>
       <p className={shared.muted}>
-        {`Every Slurm job of this run counts, whoever sent it.${slurm.scope === 'own' ? ' Only the jobs your account can see are listed.' : ''} A batch whose job was preempted waits for Resume.`}
+        {`Every Slurm job of this run counts, whoever sent it.${slurm.scope === 'own' ? ' Only the jobs your account can see are listed.' : ''} A batch whose job Slurm preempted is sent again by itself (one sent by hand waits for Resume).`}
       </p>
       {slurm.unassigned.length > 0 && (
         <p className={shared.muted}>
@@ -188,7 +188,7 @@ function FeatureDetail({ run, onDownload }) {
           {run.jobs.preempted > 0 && (
             <>
               <span className={own.cardLabel}>Preempted</span>
-              <span>{`Slurm stopped jobs of this run for other work ${count(run.jobs.preempted)} ${run.jobs.preempted === 1 ? 'time' : 'times'}${run.jobs.lostSeconds ? `, which cost about ${duration(run.jobs.lostSeconds)} of searching` : ''}. A stopped job is not sent again by itself; its protein starts again from the beginning on Resume. This is not a failure of the protein.`}</span>
+              <span>{`Slurm stopped jobs of this run for other work ${count(run.jobs.preempted)} ${run.jobs.preempted === 1 ? 'time' : 'times'}${run.jobs.lostSeconds ? `, which cost about ${duration(run.jobs.lostSeconds)} of searching` : ''}. Such a batch is sent again by itself (one sent by hand waits for Resume) and the protein it was on starts again from the beginning. This is not a failure of the protein.`}</span>
             </>
           )}
           {run.jobs.requeued > 0 && (
