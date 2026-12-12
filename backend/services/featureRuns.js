@@ -111,7 +111,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
     const runsDir = path.join(libraryDir, store.RUNS_DIRNAME);
     for (const made of [libraryDir, runsDir]) await store.keepToBackend(libraryDir, made);
     for (const batch of runPlan.batches(proteins)) {
-      const resources = runPlan.batchResources(settings, batch.length);
+      const resources = runPlan.batchResources(settings, batch.length, templatesSince ? 0 : Math.max(...batch.map(p => Number(p.length) || 0)));
       const insert = await db(conn => conn.query(
         'INSERT INTO alphapulldown_feature_jobs (run_id, user_id, names_json, cpus, method, hardware, mode) VALUES (?, ?, ?, ?, ?, ?, ?)',
         [run.id, user.id, JSON.stringify(batch.map(p => p.name)), resources.cpus, method, hardware, templatesSince ? 'templates' : 'features']
@@ -255,7 +255,13 @@ module.exports = function createFeatureRuns(coreApi, db) {
       // a running one may have started again since the last look
       if (before.get(name) === status && status !== 'running') continue;
       const failed = status === 'failed' || status === 'oom';
-      const error = failed ? (t.exit === 124 ? 'It ran longer than the time limit for one protein.' : await tail(root, path.join(dir, 'logs', `${t.index}.log`))) : '';
+      let error = '';
+      if (status === 'oom') {
+        const written = await tail(root, path.join(dir, 'logs', `${t.index}.log`), 2000);
+        error = written.split('\n').filter(line => line.startsWith('Out of memory:')).pop() || 'Out of memory: Slurm stopped the search because it needed more than the memory this job asked for.';
+      } else if (failed) {
+        error = t.exit === 124 ? 'It ran longer than the time limit for one protein.' : await tail(root, path.join(dir, 'logs', `${t.index}.log`));
+      }
       const when = t.when || {};
       await db(conn => conn.query(
         `INSERT INTO alphapulldown_feature_results (run_id, job_id, name, length, status, seconds, exit_code, node, started_at, ended_at, error)

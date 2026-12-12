@@ -334,7 +334,7 @@ function WeightsSettings({ api, locked }) {
 // ask for. They run as the facility's service account, for everyone.
 const SERVICE_FIELDS = [
   { key: 'msa_cpus_per_task', label: 'CPUs per protein', type: 'number' },
-  { key: 'msa_mem', label: 'Memory per protein (e.g. 64G)', type: 'text' },
+  { key: 'msa_mem', label: 'Memory per protein (e.g. 64G; a job asks for more when its longest protein has 1,000 residues or more)', type: 'text' },
   { key: 'msa_time', label: 'Wall time per protein (e.g. 10:00:00)', type: 'text' },
   { key: 'env_name', label: 'Environment name', type: 'text' }
 ];

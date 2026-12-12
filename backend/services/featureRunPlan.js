@@ -42,22 +42,32 @@ function chooseProteins(entries, { scope, sample }) {
 }
 
 // A few proteins get a job each; many are shared out so there are never more
-// than MAX_JOBS jobs. The shortest proteins are in the first jobs, the longest
-// in the last, and each job's proteins are in the same order: the jobs are made
+// than MAX_JOBS jobs (a job never holds proteins of two memory steps, so a few
+// more at most). The shortest proteins are in the first jobs, the longest in
+// the last, and each job's proteins are in the same order: the jobs are made
 // and sent in that order, so the short ones are searched first.
 function batches(proteins) {
   if (proteins.length === 0) return [];
   const size = proteins.length <= SMALL_RUN ? 1 : Math.max(MIN_BATCH, Math.ceil(proteins.length / MAX_JOBS));
   const sorted = proteins.slice().sort((a, b) => a.length - b.length || String(a.name).localeCompare(String(b.name)));
-  return Array.from({ length: Math.ceil(sorted.length / size) }, (_, i) => sorted.slice(i * size, (i + 1) * size));
+  const out = [];
+  let from = 0;
+  for (let i = 1; i <= sorted.length; i += 1) {
+    if (i < sorted.length && plan.memoryStep(sorted[i].length) === plan.memoryStep(sorted[from].length)) continue;
+    for (let at = from; at < i; at += size) out.push(sorted.slice(at, Math.min(at + size, i)));
+    from = i;
+  }
+  return out;
 }
 
 // One protein at a time in each job, so the scheduler fills whatever cores
-// are free with as many jobs as fit.
-function batchResources(settings, count) {
+// are free with as many jobs as fit. The memory is for the longest protein of
+// the job (the Setup value for a short one): `longest` residues, 0 when the
+// job does not search (templates only).
+function batchResources(settings, count, longest = 0) {
   const perProtein = plan.parseSlurmTime(settings.msa_time);
   const seconds = Math.max(perProtein, Math.min(perProtein * count, MAX_JOB_SECONDS));
-  const memMB = plan.parseMemMB(settings.msa_mem);
+  const memMB = plan.memoryMBFor(settings.msa_mem, longest);
   return { parallel: 1, rounds: count, cpus: settings.msa_cpus_per_task, memMB, mem: `${memMB}M`, timeSeconds: seconds, time: plan.formatSlurmTime(seconds) };
 }
 

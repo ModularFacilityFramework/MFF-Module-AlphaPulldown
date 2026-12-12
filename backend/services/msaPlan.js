@@ -73,6 +73,24 @@ function parseMemMB(text) {
   return Math.ceil(Number(match[1]) * MEM_UNITS_TO_MB[(match[2] || 'M').toUpperCase()]);
 }
 
+// Long proteins need far more memory than the Setup value (a 1,340 residue
+// protein used 66 to 77 GB in jackhmmer). From each length (residues) the job
+// asks for at least this much (GB); Slurm then only starts it on a node that
+// has it. The Setup value is the floor for shorter proteins.
+const MEMORY_BY_LENGTH = [[1000, 160], [2000, 256], [3000, 384]];
+
+// Which memory step a protein of this length is in (0 = the Setup value).
+function memoryStep(length) {
+  return MEMORY_BY_LENGTH.filter(([from]) => Number(length) >= from).length;
+}
+
+// Megabytes a job asks for when its longest protein has `longest` residues.
+function memoryMBFor(setupMem, longest) {
+  const base = parseMemMB(setupMem);
+  const step = memoryStep(longest);
+  return step === 0 ? base : Math.max(base, MEMORY_BY_LENGTH[step - 1][1] * 1024);
+}
+
 // settings: the caller's Setup values. toDo: proteins that will really be
 // searched (the rest are skipped at once). The allocation holds `parallel`
 // per-protein slots; its time limit is the per-protein limit times the number
@@ -284,6 +302,39 @@ function featuresArgs(settings, { redo }) {
   return args;
 }
 
+// Shell lines that tell whether Slurm's memory limit killed something in this
+// job: the job's own cgroup (v2 or v1) counts the kills. Nothing is counted
+// when the job is not in a Slurm cgroup.
+const OOM_HELPERS = [
+  'jobcg() {',
+  '  local rel',
+  '  rel=$(sed -n \'s/^0:://p\' /proc/self/cgroup 2> /dev/null | head -n 1)',
+  '  while [ -n "$rel" ] && [ "$rel" != "/" ]; do',
+  '    case "${rel##*/}" in job_*) echo "/sys/fs/cgroup$rel"; return ;; esac',
+  '    rel=${rel%/*}',
+  '  done',
+  '  rel=$(sed -n \'s/^[0-9]*:[^:]*memory[^:]*:\\(.*\\)$/\\1/p\' /proc/self/cgroup 2> /dev/null | head -n 1)',
+  '  while [ -n "$rel" ] && [ "$rel" != "/" ]; do',
+  '    case "${rel##*/}" in job_*) echo "/sys/fs/cgroup/memory$rel"; return ;; esac',
+  '    rel=${rel%/*}',
+  '  done',
+  '}',
+  'oom_kills() {',
+  '  local dir n',
+  '  dir=$(jobcg)',
+  '  [ -n "$dir" ] || { echo 0; return; }',
+  '  n=$(sed -n \'s/^oom_kill //p\' "$dir/memory.events" "$dir/memory.oom_control" 2> /dev/null | head -n 1)',
+  '  echo "${n:-0}"',
+  '}',
+  // what to write in the protein's log when memory ran out
+  'oom_note() {',
+  '  local dir peak',
+  '  dir=$(jobcg)',
+  '  peak=$(cat "$dir/memory.peak" "$dir/memory.max_usage_in_bytes" 2> /dev/null | head -n 1)',
+  '  printf \'Out of memory: Slurm stopped the search because it needed more than the %s MB this job asked for%s.\\n\' "${SLURM_MEM_PER_NODE:-?}" "$([ -n "$peak" ] && echo " (the job used up to $((peak / 1048576)) MB)")"',
+  '}'
+];
+
 // The script xargs calls once per protein ($1 = position in msa_input.fasta).
 // It skips a protein whose features already exist (recorded as 'skipped'),
 // times the search and appends one line to timings.tsv. A protein built into
@@ -393,6 +444,8 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '  mkdir -p "$dest"',
     'fi',
     '',
+    ...OOM_HELPERS,
+    'kills=$(oom_kills)',
     'start=$(date +%s)',
     'note 0 0 running "$start" 0',
     `if [ "$limit" -gt 0 ]; then run=(timeout "$limit"); else run=(); fi`,
@@ -402,6 +455,9 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     // nor failed
     '[ "$code" -ne 143 ] || exit 143',
     'end=$(date +%s)',
+    // a search program that Slurm's memory limit killed ends with an error of its own
+    'if [ "$code" -ne 0 ] && [ "$code" -ne 137 ] && [ "$(oom_kills)" -gt "$kills" ]; then code=137; fi',
+    'if [ "$code" -eq 137 ]; then oom_note >> "logs/$i.log"; fi',
     'if [ "$code" -eq 0 ] && [ "$dest" != "$out" ] && ! mine "$out"; then',
     '  echo "The shared folder is no longer the one the search started with, so nothing was put there." >> "logs/$i.log"',
     '  code=1',
@@ -494,6 +550,8 @@ function buildTemplatesOneScript(settings, { since }) {
     'mkdir -p "$dest"',
     'cp -- "$out/$file" "$dest/$file" || fail "The old features could not be read."',
     'before=$(sha256sum < "$dest/$file")',
+    ...OOM_HELPERS,
+    'kills=$(oom_kills)',
     'note 0 0 running "$start" 0',
     `if [ "$limit" -gt 0 ]; then run=(timeout "$limit"); else run=(); fi`,
     // --skip_existing: should the stored file not be reusable, nothing is
@@ -504,6 +562,8 @@ function buildTemplatesOneScript(settings, { since }) {
     // nor failed
     '[ "$code" -ne 143 ] || exit 143',
     'end=$(date +%s)',
+    'if [ "$code" -ne 0 ] && [ "$code" -ne 137 ] && [ "$(oom_kills)" -gt "$kills" ]; then code=137; fi',
+    'if [ "$code" -eq 137 ]; then oom_note >> "logs/$i.log"; fi',
     'if [ "$code" -eq 0 ] && { [ ! -f "$dest/$file" ] || [ "$(sha256sum < "$dest/$file")" = "$before" ]; }; then',
     '  echo "The templates were not redone: the old features were kept." >> "logs/$i.log"',
     '  code=1',
@@ -638,6 +698,9 @@ module.exports = {
   parseSlurmTime,
   formatSlurmTime,
   parseMemMB,
+  memoryMBFor,
+  memoryStep,
+  MEMORY_BY_LENGTH,
   msaResources,
   msaProblems,
   uniqueProteins,

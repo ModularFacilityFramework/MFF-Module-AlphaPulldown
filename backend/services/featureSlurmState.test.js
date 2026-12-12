@@ -145,7 +145,7 @@ test('a job Slurm stopped for other work is sent again as a new job, its batch k
 });
 
 test('the jobs are made, and so sent, shortest proteins first', () => {
-  const proteins = Array.from({ length: 120 }, (_, i) => ({ name: `P${i}`, length: 1000 - ((i * 37) % 997) }));
+  const proteins = Array.from({ length: 120 }, (_, i) => ({ name: `P${i}`, length: 999 - ((i * 37) % 997) }));
   const made = runPlan.batches(proteins);
   const flat = made.flat().map(p => p.length);
   assert.deepStrictEqual(flat, flat.slice().sort((a, b) => a - b));
