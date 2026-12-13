@@ -400,7 +400,27 @@ module.exports = function createFeatureRuns(coreApi, db) {
     const stray = j => !!j.ingested && !!j.slurm_job_id && NOT_FINISHED.includes(j.state) && (strangers.length > 0 || !queue);
     // an ended job that was never written down as an attempt
     const unwritten = j => !!j.ingested && !!j.slurm_job_id && NOT_FINISHED.includes(j.state) && !attemptOf(j, String(j.slurm_job_id));
-    for (const row of all.filter(j => !j.ingested || takenForEnded(j) || stray(j) || unwritten(j))) {
+    // A batch Slurm stopped for other work that was read to its end without
+    // being sent again (before the module did that, or while it could not be
+    // sure): its unanswered proteins are in no later batch, so nothing else
+    // will search them.
+    const mode = j => j.mode || 'features';
+    const held = new Set();
+    const uncovered = new Set();
+    for (const j of all.slice().sort((a, b) => Number(b.id) - Number(a.id))) {
+      if (['NOT_SENT', 'REFUSED'].includes(j.state)) continue;
+      const names = JSON.parse(j.names_json || '[]').map(n => `${mode(j)}/${n}`);
+      if (j.ingested && runPlan.PREEMPTED_STATES.includes(runPlan.stateWord(j.state)) && names.every(n => !held.has(n))) uncovered.add(Number(j.id));
+      names.forEach(n => held.add(n));
+    }
+    let answered = null;
+    if (uncovered.size > 0) {
+      const rows = await db(conn => conn.query('SELECT job_id, name, status FROM alphapulldown_feature_results WHERE run_id = ?', [runId]));
+      answered = new Set(rows.filter(r => ['ok', 'skipped', 'failed', 'oom'].includes(r.status)).map(r => `${r.job_id}/${r.name}`));
+    }
+    const leftBehind = j => uncovered.has(Number(j.id)) && !!run && run.status !== 'stopped' && !!queue
+      && JSON.parse(j.names_json || '[]').some(n => !answered.has(`${j.id}/${n}`));
+    for (const row of all.filter(j => !j.ingested || takenForEnded(j) || stray(j) || unwritten(j) || leftBehind(j))) {
       if (row.state === 'WAITING') continue;
       let job = row;
       const root = await rootOf(job, libraryDir);
@@ -501,7 +521,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
       // finished is skipped). Only when this look is the first to see it end,
       // the run is not stopped and no job of the run is waiting that no batch
       // has yet (somebody may have sent this very batch again by hand).
-      const again = ended && !row.ingested && !taken && !!queue && byModule
+      const again = ended && (!row.ingested || leftBehind(row)) && !taken && !!queue && byModule
         && runPlan.PREEMPTED_STATES.includes(runPlan.stateWord(state)) && !!run && run.status !== 'stopped'
         && strangers.every(q => adopted.has(q.jobId));
       await db(conn => conn.query(

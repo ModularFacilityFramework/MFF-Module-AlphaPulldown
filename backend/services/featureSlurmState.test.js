@@ -154,3 +154,25 @@ test('the jobs are made, and so sent, shortest proteins first', () => {
   // a few proteins: one job each, still shortest first
   assert.deepStrictEqual(runPlan.batches([{ name: 'B', length: 500 }, { name: 'A', length: 20 }]).map(b => b[0].name), ['A', 'B']);
 });
+
+test('a preempted batch read to its end and never sent again is sent when no later batch holds its proteins', async () => {
+  for (const later of [false, true]) {
+    const { library, row, attempts, conn } = setup();
+    Object.assign(row, { slurm_job_id: '14869', state: 'PREEMPTED', ingested: 1, preempted_since: 1 });
+    attempts.push({ run_id: 1, job_id: 5, slurm_job_id: '14869', by_module: 1, state: 'PREEMPTED', lost_seconds: 0, ended_at: new Date(4000000) });
+    const inner = conn.query;
+    conn.query = async (sql, values) => {
+      // a Resume since then made a batch of the same proteins
+      if (later && sql.startsWith('SELECT * FROM alphapulldown_feature_jobs')) return [{ ...row }, { ...row, id: 9, state: 'WAITING', slurm_job_id: null, ingested: 0, run_dir: 'precompute-runs/run-1-batch-9' }];
+      return inner(sql, values);
+    };
+    const coreApi = { featureRefreshMs: 0, callModuleAsUser: async (user, moduleId, method, route) => (route === '/external/queue' ? { ok: true, data: { jobs: [] } } : { ok: true, data: { state: 'PREEMPTED' } }) };
+    try {
+      await createFeatureRuns(coreApi, fn => fn(conn)).refresh(1, { now: true });
+      assert.deepStrictEqual([later, row.state], [later, later ? 'PREEMPTED' : 'WAITING']);
+    } finally {
+      siteConfig.init({});
+      fs.rmSync(library, { recursive: true, force: true });
+    }
+  }
+});
