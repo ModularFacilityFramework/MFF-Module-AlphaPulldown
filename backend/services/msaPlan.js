@@ -326,13 +326,33 @@ const OOM_HELPERS = [
   '  n=$(sed -n \'s/^oom_kill //p\' "$dir/memory.events" "$dir/memory.oom_control" 2> /dev/null | head -n 1)',
   '  echo "${n:-0}"',
   '}',
-  // what to write in the protein's log when memory ran out
-  'oom_note() {',
-  '  local dir peak',
+  // what to write in the protein's log when it failed: with what exit, the
+  // memory asked for and used, and how each search program that failed ended
+  // (137: killed, which is what running out of memory does). The node is in
+  // timings.tsv.
+  'facts() {',
+  '  local dir peak ran',
   '  dir=$(jobcg)',
   '  peak=$(cat "$dir/memory.peak" "$dir/memory.max_usage_in_bytes" 2> /dev/null | head -n 1)',
-  '  printf \'Out of memory: Slurm stopped the search because it needed more than the %s MB this job asked for%s.\\n\' "${SLURM_MEM_PER_NODE:-?}" "$([ -n "$peak" ] && echo " (the job used up to $((peak / 1048576)) MB)")"',
-  '}'
+  '  ran=$(sort -u "logs/$i.exit" 2> /dev/null | tr \'\\n\' \';\')',
+  '  printf \'%s MB asked for%s.%s\' "${SLURM_MEM_PER_NODE:-?}" "$([ -n "$peak" ] && echo ", the job used up to $((peak / 1048576)) MB")" "${ran:+ Search programs: $ran}"',
+  '}',
+  'oom_note() {',
+  '  printf \'Out of memory: the search was killed for lack of memory, at the %s MB this job asked for or because the node ran out first. %s\\n\' "${SLURM_MEM_PER_NODE:-?}" "$(facts)"',
+  '}',
+  'fail_note() {',
+  '  printf \'Failed: exit %s, %s\\n\' "$code" "$(facts)"',
+  '}',
+  // a jackhmmer of this protein's own on the PATH, which says how it ended:
+  // AlphaFold 3 reports a failed search without its exit status
+  'mkdir -p logs && : > "logs/$i.exit"',
+  'if real=$(command -v jackhmmer); then',
+  '  mkdir -p "work/bin-$i" &&',
+  '    printf \'%s\\n\' \'#!/bin/bash\' \'"$AP_JACKHMMER" "$@"\' \'c=$?\' \'db=${@: -1}\' \'[ "$c" -eq 0 ] || echo "jackhmmer exit $c on ${db##*/}" >> "$AP_EXITS"\' \'exit "$c"\' > "work/bin-$i/jackhmmer" &&',
+  '    chmod 755 "work/bin-$i/jackhmmer" &&',
+  '    export AP_JACKHMMER="$real" AP_EXITS="$PWD/logs/$i.exit" &&',
+  '    PATH="$PWD/work/bin-$i:$PATH"',
+  'fi'
 ];
 
 // The script xargs calls once per protein ($1 = position in msa_input.fasta).
@@ -456,7 +476,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '[ "$code" -ne 143 ] || exit 143',
     'end=$(date +%s)',
     // a search program that Slurm's memory limit killed ends with an error of its own
-    'if [ "$code" -ne 0 ] && [ "$code" -ne 137 ] && [ "$(oom_kills)" -gt "$kills" ]; then code=137; fi',
+    'if [ "$code" -ne 0 ] && [ "$code" -ne 137 ] && { [ "$(oom_kills)" -gt "$kills" ] || grep -qs "^jackhmmer exit 137 " "logs/$i.exit"; }; then code=137; fi',
     'if [ "$code" -eq 137 ]; then oom_note >> "logs/$i.log"; fi',
     'if [ "$code" -eq 0 ] && [ "$dest" != "$out" ] && ! mine "$out"; then',
     '  echo "The shared folder is no longer the one the search started with, so nothing was put there." >> "logs/$i.log"',
@@ -479,6 +499,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '  fi',
     '  [ "$code" -eq 0 ] && rm -rf -- "$dest"',
     'fi',
+    'if [ "$code" -ne 0 ] && [ "$code" -ne 137 ]; then fail_note >> "logs/$i.log"; fi',
     'status=ok',
     'if [ "$code" -eq 137 ]; then status=oom; elif [ "$code" -ne 0 ]; then status=failed; fi',
     '[ "$code" -eq 0 ] && link_features',
@@ -562,7 +583,7 @@ function buildTemplatesOneScript(settings, { since }) {
     // nor failed
     '[ "$code" -ne 143 ] || exit 143',
     'end=$(date +%s)',
-    'if [ "$code" -ne 0 ] && [ "$code" -ne 137 ] && [ "$(oom_kills)" -gt "$kills" ]; then code=137; fi',
+    'if [ "$code" -ne 0 ] && [ "$code" -ne 137 ] && { [ "$(oom_kills)" -gt "$kills" ] || grep -qs "^jackhmmer exit 137 " "logs/$i.exit"; }; then code=137; fi',
     'if [ "$code" -eq 137 ]; then oom_note >> "logs/$i.log"; fi',
     'if [ "$code" -eq 0 ] && { [ ! -f "$dest/$file" ] || [ "$(sha256sum < "$dest/$file")" = "$before" ]; }; then',
     '  echo "The templates were not redone: the old features were kept." >> "logs/$i.log"',
@@ -577,6 +598,7 @@ function buildTemplatesOneScript(settings, { since }) {
     '    code=1',
     '  fi',
     'fi',
+    'if [ "$code" -ne 0 ] && [ "$code" -ne 137 ]; then fail_note >> "logs/$i.log"; fi',
     'status=ok',
     'if [ "$code" -eq 137 ]; then status=oom; elif [ "$code" -ne 0 ]; then status=failed; fi',
     'note "$((end - start))" "$code" "$status" "$start" "$end"',
@@ -652,7 +674,9 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
     'code=$?',
     'if [ "$code" -ne 0 ]; then echo "Stopped before searching: environment check failed (exit $code)." >&2; exit "$code"; fi',
     `echo "Searching ${count} proteins, ${resources.parallel} at a time"`,
-    `seq 1 ${count} | xargs -P ${resources.parallel} -n 1 bash ./run_one.sh`,
+    // (a run_one.sh killed by a signal would otherwise stop xargs, and with it
+    // every protein still to be searched)
+    `seq 1 ${count} | xargs -P ${resources.parallel} -n 1 bash -c 'bash ./run_one.sh "$1" || exit 1' run_one`,
     ...(service ? [
       '# xargs ends with 123 when some protein failed. Every one is recorded in',
       '# timings.tsv with its reason, and the others were searched all the same:',

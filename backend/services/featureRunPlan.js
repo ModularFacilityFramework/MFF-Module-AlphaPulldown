@@ -94,7 +94,7 @@ function jobCounts(jobs, { attempts = [], unassigned = [] } = {}) {
     unassigned: unassigned.length,
     // jobs a person sent by hand that are still in Slurm
     byHand: new Set([...attempts.filter(a => !Number(a.by_module) && !plan.isTerminalState(a.state)).map(a => String(a.slurm_job_id)), ...unassigned.map(u => String(u.jobId))]).size,
-    // jobs Slurm stopped for other work; none is sent again by itself
+    // jobs Slurm stopped for other work
     preempted: preempted.length,
     lastPreemptedAt: preempted.reduce((last, a) => (a.ended_at && (!last || new Date(a.ended_at) > new Date(last)) ? a.ended_at : last), null),
     lostSeconds: attempts.reduce((n, a) => n + (Number(a.lost_seconds) || 0), 0),
@@ -129,21 +129,29 @@ function neverStarted(run, jobs, results, submitting) {
 
 // results: rows { name, status, ... } oldest first. done: Set of names with a
 // feature file. Each protein of `names` counts once.
-function counts(names, done, results, liveJobIds) {
+// retries: the run's further tries ({ job_id, name }). A failed protein whose
+// try is still to come or going on is not counted as failed yet.
+function counts(names, done, results, liveJobIds, retries = []) {
   const latest = new Map();
   results.forEach(r => latest.set(r.name, r));
+  const tries = new Set(retries.map(t => `${t.job_id}/${t.name}`));
+  const waiting = new Set(retries.filter(t => liveJobIds.has(Number(t.job_id))).map(t => t.name));
   const out = { total: names.length, done: 0, running: 0, failed: 0, left: 0 };
   const failed = [];
+  let retrying = 0;
   names.forEach(name => {
     const r = latest.get(name);
     if (done.has(name)) out.done += 1;
     else if (r && r.status === 'running' && liveJobIds.has(Number(r.job_id))) out.running += 1;
-    else if (r && (r.status === 'failed' || r.status === 'oom')) {
+    else if (r && (r.status === 'failed' || r.status === 'oom') && !waiting.has(name)) {
       out.failed += 1;
-      failed.push({ name, length: r.length, status: r.status, exit: r.exit_code, error: r.error });
-    } else out.left += 1;
+      failed.push({ name, length: r.length, status: r.status, exit: r.exit_code, error: r.error, jobId: Number(r.job_id), node: r.node || '', triedAgain: tries.has(`${r.job_id}/${name}`) });
+    } else {
+      out.left += 1;
+      if (waiting.has(name)) retrying += 1;
+    }
   });
-  return { counts: out, failed };
+  return { counts: out, failed, retrying };
 }
 
 function median(sorted) {

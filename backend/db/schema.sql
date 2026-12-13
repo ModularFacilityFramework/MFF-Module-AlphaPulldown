@@ -551,6 +551,21 @@ CREATE TABLE IF NOT EXISTS alphapulldown_feature_results (
   KEY idx_feature_result_run (run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- A protein a batch failed on is tried once more in a job of its own (job_id):
+-- one try per failure, and a job that is such a try is not tried again.
+CREATE TABLE IF NOT EXISTS alphapulldown_feature_retries (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  from_job_id BIGINT NOT NULL,
+  job_id BIGINT NOT NULL DEFAULT 0,
+  name VARCHAR(120) NOT NULL,
+  memory_mb INT NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uniq_feature_retry (from_job_id, name),
+  KEY idx_feature_retry_run (run_id),
+  KEY idx_feature_retry_job (job_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Who started, stopped or resumed a run, and when.
 CREATE TABLE IF NOT EXISTS alphapulldown_feature_events (
   id BIGINT AUTO_INCREMENT PRIMARY KEY,

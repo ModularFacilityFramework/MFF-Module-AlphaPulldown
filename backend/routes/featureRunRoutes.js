@@ -104,7 +104,8 @@ module.exports = function buildRouter(coreApi) {
     const { proteins, done } = await workOf(config, run, proteome);
     const results = await runs.resultsOf(run.id);
     const liveIds = new Set(jobs.filter(runPlan.isLive).map(j => Number(j.id)));
-    const { counts, failed } = runPlan.counts(proteins.map(p => p.name), done, results, liveIds);
+    const retries = await runs.retriesOf(run.id);
+    const { counts, failed, retrying } = runPlan.counts(proteins.map(p => p.name), done, results, liveIds, retries);
     if (runPlan.neverStarted(run, jobs, results, runs.isSending(Number(run.id)))) return null;
     const unassigned = refreshed.unassigned || [];
     const inMode = new Set(jobs.map(j => Number(j.id)));
@@ -130,7 +131,7 @@ module.exports = function buildRouter(coreApi) {
     if (!detail) return summary;
     const cpus = new Map(jobs.map(j => [Number(j.id), j.cpus]));
     const size = await runs.sizeOf(config.libraryDir, run.set_key, proteins.filter(p => done.has(p.name)).map(p => p.name));
-    return { run, jobs, results, summary, failed, proteins, done, attempts, unassigned, queueScope: refreshed.queue ? refreshed.queue.scope : null, stats: { ...runPlan.stats(results, cpus), bytes: size.bytes } };
+    return { run, jobs, results, summary, failed, retrying, proteins, done, attempts, unassigned, queueScope: refreshed.queue ? refreshed.queue.scope : null, stats: { ...runPlan.stats(results, cpus), bytes: size.bytes } };
   }
 
   // Seconds a protein took in earlier runs here with these job settings; null
@@ -304,6 +305,7 @@ module.exports = function buildRouter(coreApi) {
     await runs.discard((await runs.jobsOf(id)).map(job => Number(job.id)));
     await db(async conn => {
       await conn.query('DELETE FROM alphapulldown_feature_events WHERE run_id = ?', [id]);
+      await conn.query('DELETE FROM alphapulldown_feature_retries WHERE run_id = ?', [id]);
       await conn.query('DELETE FROM alphapulldown_feature_runs WHERE id = ?', [id]);
     });
   }
@@ -504,7 +506,8 @@ module.exports = function buildRouter(coreApi) {
         basis: times.basis
       },
       timing: await timing(req, found),
-      failed: found.failed,
+      failed: found.failed.map(({ jobId, ...f }) => ({ ...f, node: staff || owners.get(jobId) === Number(req.user.id) ? f.node : '' })),
+      retrying: found.retrying,
       events: (await db(conn => conn.query('SELECT * FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 200', [found.run.id])))
         .map(e => ({ id: Number(e.id), at: e.created_at, by: who(e.user_id), action: e.action, detail: e.detail })),
       // newest first; the whole of it is in the download

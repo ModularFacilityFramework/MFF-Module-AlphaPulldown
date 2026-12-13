@@ -130,7 +130,7 @@ test('the submit script carries the resources, the activation and the xargs loop
   assert.match(script, /micromamba activate alphafold3_alphapulldown/);
   assert.match(script, /python capture_env\.py environment\.json '\/data\/db' '\/data\/db\/pdb_seqres\/pdb_seqres\.txt' \$\(cat sets\.txt\)/);
   assert.ok(script.indexOf('capture_env.py') < script.indexOf('xargs'), 'the environment is checked before anything is searched');
-  assert.match(script, /seq 1 10 \| xargs -P 4 -n 1 bash \.\/run_one\.sh/);
+  assert.match(script, /seq 1 10 \| xargs -P 4 -n 1 bash -c 'bash \.\/run_one\.sh "\$1" \|\| exit 1' run_one/);
   assert.ok(!/set -e/.test(script));
   const bare = plan.buildSubmitScript({ slug: 's', settings: { ...SETTINGS, msa_partition: '', env_manager: 'conda' }, resources, count: 10 });
   assert.ok(!bare.includes('--partition') && !bare.includes('--mail-user'));

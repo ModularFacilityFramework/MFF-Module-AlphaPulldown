@@ -60,5 +60,5 @@ test('a search that was killed is recorded as out of memory with what it asked f
   const result = spawnSync('bash', ['run_one.sh', '1'], { cwd: run, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, SLURM_MEM_PER_NODE: '65536' } });
   assert.notStrictEqual(result.status, 0);
   assert.deepStrictEqual(plan.parseTimings(fs.readFileSync(path.join(run, 'timings.tsv'), 'utf8')).map(r => r.status), ['oom']);
-  assert.match(fs.readFileSync(path.join(run, 'logs', '1.log'), 'utf8'), /^Out of memory: .*more than the 65536 MB this job asked for/m);
+  assert.match(fs.readFileSync(path.join(run, 'logs', '1.log'), 'utf8'), /^Out of memory: .*at the 65536 MB this job asked for/m);
 });

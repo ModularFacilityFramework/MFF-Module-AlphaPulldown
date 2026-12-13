@@ -18,6 +18,9 @@ const provenance = require('./provenance');
 const paths = require('./libraryPaths');
 const store = require('./libraryStore');
 const siteConfig = require('./siteConfig');
+const serviceSettings = require('./serviceSettings');
+const { parseFasta } = require('./fastaTools');
+const retryRule = require('./featureRetry');
 const { recordSamples } = require('./speedRecorder');
 const manifest = require('../../module.manifest.json');
 const { httpError } = require('./httpError');
@@ -31,6 +34,8 @@ const EARLIER_IN_LIBRARY = `features${path.sep}`;
 const EARLIER_IN_WORKSPACE = `module-AlphaPulldown${path.sep}`;
 const MAX_TIMINGS_BYTES = 8 * 1024 * 1024;
 const ERROR_TAIL = 500;
+// how much of a protein's log is looked through for why it failed
+const LOG_TAIL = 20000;
 // A preempted job (or one on a node that failed) is put back in the queue, but
 // Slurm may call it preempted for a while first. Only after this long is it
 // taken to have ended.
@@ -205,8 +210,11 @@ module.exports = function createFeatureRuns(coreApi, db) {
           // it may be queued all the same: then the run is real and is kept
           const maybe = slurm.mayBeQueued(answer);
           await setState(job.id, maybe ? 'UNKNOWN' : 'REFUSED', text);
-          refused = text;
           await addEvent(runId, job.user_id, 'not sent', text);
+          // a protein tried again on its own may ask for more memory than any
+          // node has: its refusal says nothing about the other jobs
+          if (await retryOfJob(job.id)) continue;
+          refused = text;
           tell(maybe ? '' : text);
         }
       }
@@ -239,7 +247,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
 
   // Reads what a job wrote about its proteins into the database.
   // waiting: the job is in the queue, so a protein it had started was cut off.
-  // Returns whether it had started any.
+  // Returns whether it had started any, and the proteins it has newly failed on.
   async function readJob(job, root, ended, waiting, text) {
     const dir = path.join(root, job.run_dir);
     const names = JSON.parse(job.names_json);
@@ -248,6 +256,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
     const before = new Map(known.map(r => [r.name, r.status]));
     const at = seconds => (seconds ? new Date(seconds * 1000) : null);
     const samples = [];
+    const failures = [];
     for (const t of rows) {
       const name = names[t.index - 1];
       let { status } = t;
@@ -256,11 +265,10 @@ module.exports = function createFeatureRuns(coreApi, db) {
       if (before.get(name) === status && status !== 'running') continue;
       const failed = status === 'failed' || status === 'oom';
       let error = '';
-      if (status === 'oom') {
-        const written = await tail(root, path.join(dir, 'logs', `${t.index}.log`), 2000);
-        error = written.split('\n').filter(line => line.startsWith('Out of memory:')).pop() || 'Out of memory: Slurm stopped the search because it needed more than the memory this job asked for.';
-      } else if (failed) {
-        error = t.exit === 124 ? 'It ran longer than the time limit for one protein.' : await tail(root, path.join(dir, 'logs', `${t.index}.log`));
+      if (failed) {
+        const written = await tail(root, path.join(dir, 'logs', `${t.index}.log`), LOG_TAIL);
+        error = retryRule.reason({ status, exit: t.exit, log: written });
+        failures.push({ name, status, exit: t.exit, outOfMemory: retryRule.outOfMemory(status, written) });
       }
       const when = t.when || {};
       await db(conn => conn.query(
@@ -273,7 +281,48 @@ module.exports = function createFeatureRuns(coreApi, db) {
       if (job.mode !== 'templates' && ['ok', 'oom', 'failed'].includes(status)) samples.push({ stage: 'msa', lenA: t.length, method: job.method, hardware: job.hardware, outcome: status, runSeconds: t.seconds });
     }
     if (samples.length > 0) await db(conn => recordSamples(conn, samples));
-    return rows.length > 0;
+    return { started: rows.length > 0, failures };
+  }
+
+  const retryOfJob = async jobId => (await db(conn => conn.query('SELECT id FROM alphapulldown_feature_retries WHERE job_id = ?', [jobId]))).length > 0;
+  const retriesOf = runId => db(conn => conn.query('SELECT * FROM alphapulldown_feature_retries WHERE run_id = ? ORDER BY id', [runId]));
+
+  // A protein a batch failed on is tried once more, in a job of its own (with
+  // more memory when memory is what it ran out of). The batch goes on with the
+  // rest meanwhile. A job that was such a try is not tried again.
+  async function retryOnce(runId, job, failures) {
+    const wanted = failures.filter(f => f.exit !== retryRule.TIME_LIMIT_EXIT);
+    if (wanted.length === 0 || !String(job.run_dir).startsWith(runsPrefix) || await retryOfJob(job.id)) return;
+    const libraryDir = siteConfig.libraryDir();
+    const [run] = await db(conn => conn.query('SELECT set_key FROM alphapulldown_feature_runs WHERE id = ?', [runId]));
+    if (!libraryDir || !run) return;
+    for (const failure of wanted) {
+      // reserved first, so two looks at once make one try
+      const made = await db(conn => conn.query(
+        'INSERT IGNORE INTO alphapulldown_feature_retries (run_id, from_job_id, name) VALUES (?, ?, ?)',
+        [runId, job.id, failure.name]
+      ));
+      if (!made || !Number(made.affectedRows)) continue;
+      try {
+        const own = file => files.readFile(libraryDir, path.join(libraryDir, job.run_dir, file), 'utf8', { maxBytes: MAX_TIMINGS_BYTES });
+        const record = parseFasta(await own('msa_input.fasta')).find(r => r.header === failure.name);
+        if (!record) throw new Error('its sequence is not in the batch folder');
+        const [set] = await db(conn => conn.query('SELECT max_template_date FROM alphapulldown_library_feature_sets WHERE set_key = ?', [run.set_key]));
+        const settings = await db(conn => serviceSettings.load(conn, (set && set.max_template_date) || new Date().toISOString().slice(0, 10)));
+        const asked = retryRule.memoryOf(await own('submit.sh'));
+        const memMB = retryRule.memoryMB({ asked, outOfMemory: failure.outOfMemory, setup: settings.msa_mem });
+        const [id] = await prepareJobs({
+          run: { id: runId }, proteins: [{ name: failure.name, length: record.sequence.length, sequence: record.sequence }],
+          libraryDir, setDir: paths.featureSetDir(libraryDir, run.set_key), settings: { ...settings, msa_mem: `${memMB}M` },
+          user: { id: job.user_id }, method: job.method, hardware: job.hardware
+        });
+        await db(conn => conn.query('UPDATE alphapulldown_feature_retries SET job_id = ?, memory_mb = ? WHERE from_job_id = ? AND name = ?', [id, memMB, job.id, failure.name]));
+        await addEvent(runId, job.user_id, 'tried again', `${failure.name} on its own after batch ${job.id} failed on it${failure.outOfMemory ? ', which ran out of memory' : ''} (${Math.round(memMB / 1024)} GB)`);
+      } catch (err) {
+        console.error(`[alphapulldown] ${failure.name} of feature run ${runId} could not be set up to be tried again:`, err.message);
+        await db(conn => conn.query('DELETE FROM alphapulldown_feature_retries WHERE from_job_id = ? AND name = ?', [job.id, failure.name]));
+      }
+    }
   }
 
   // How often the job says Slurm has started it again; null before it has said.
@@ -426,8 +475,10 @@ module.exports = function createFeatureRuns(coreApi, db) {
       let started = false;
       let restarts = null;
       if (root && state !== 'NOT_SENT') {
-        started = await readJob(job, root, ended, waiting, await read());
+        const found = await readJob(job, root, ended, waiting, await read());
+        ({ started } = found);
         restarts = await restartsOf(job, root);
+        if (run && run.status !== 'stopped' && job.mode !== 'templates') await retryOnce(runId, job, found.failures);
       }
       // in the queue after having started means it was put back there
       const requeues = Math.max(
@@ -550,7 +601,9 @@ module.exports = function createFeatureRuns(coreApi, db) {
   // Sends what the queue has room for of every run's waiting jobs: called every
   // minute, so a run's jobs follow as its earlier ones start.
   async function topUp() {
-    const rows = await db(conn => conn.query("SELECT DISTINCT j.run_id FROM alphapulldown_feature_jobs j JOIN alphapulldown_feature_runs r ON r.id = j.run_id WHERE j.state = 'WAITING' AND r.status <> 'stopped'"));
+    // runs with jobs waiting to be sent, or with jobs not read to their end (a
+    // failed protein is then tried again with nobody looking at the page)
+    const rows = await db(conn => conn.query("SELECT DISTINCT j.run_id FROM alphapulldown_feature_jobs j JOIN alphapulldown_feature_runs r ON r.id = j.run_id WHERE (j.state = 'WAITING' OR (j.slurm_job_id IS NOT NULL AND j.ingested = 0)) AND r.status <> 'stopped'"));
     for (const { run_id: runId } of rows) {
       if (sending.has(Number(runId))) continue;
       await refresh(Number(runId));
@@ -558,5 +611,5 @@ module.exports = function createFeatureRuns(coreApi, db) {
     }
   }
 
-  return { topUp, exclusive, dropWaiting, addEvent, jobsOf, attemptsOf, resultsOf, prepareJobs, discard, send, launch, refresh, cancel, sizeOf, isSending: id => sending.has(id), provenance };
+  return { topUp, exclusive, dropWaiting, addEvent, jobsOf, attemptsOf, retriesOf, resultsOf, prepareJobs, discard, send, launch, refresh, cancel, sizeOf, isSending: id => sending.has(id), provenance };
 };

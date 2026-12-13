@@ -200,11 +200,12 @@ function FeatureDetail({ run, onDownload }) {
         </div>
         {s.bands.length > 0 && <Bands bands={s.bands} />}
       </Section>
+      {run.retrying > 0 && <p>{`${count(run.retrying)} ${run.retrying === 1 ? 'protein that failed is' : 'proteins that failed are'} being tried once more, each in a job of its own.`}</p>}
       {run.failed.length > 0 && (
         <Section id="failed" title={`Failed proteins (${count(run.failed.length)})`}>
-          <p>These searches failed and are not tried again by themselves. Use Resume to search them again. <HelpIcon page="library" anchor="failed" label="Help on failed proteins" /></p>
+          <p>A failed protein is tried once more by itself (with more memory if it ran out), and its batch carries on meanwhile. These still failed, or were not tried again (over the time limit). Use Resume to search them again. <HelpIcon page="library" anchor="failed" label="Help on failed proteins" /></p>
           <ul className={own.warnList}>
-            {run.failed.slice(0, 200).map(f => <li key={f.name} className={own.warnItem}><span className={shared.mono}>{f.name}</span>{` (${count(f.length)} residues): ${f.error ? f.error.slice(-300) : f.status === 'oom' ? 'out of memory' : `exit code ${f.exit}`}`}</li>)}
+            {run.failed.slice(0, 200).map(f => <li key={f.name} className={own.warnItem}><span className={shared.mono}>{f.name}</span>{` (${count(f.length)} residues${f.node ? `, on ${f.node}` : ''}${f.triedAgain ? ', tried twice' : ''}): ${f.error ? f.error.slice(0, 600) : f.status === 'oom' ? 'out of memory' : `exit code ${f.exit}`}`}</li>)}
           </ul>
         </Section>
       )}
