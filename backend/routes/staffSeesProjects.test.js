@@ -58,7 +58,7 @@ async function start(t, workspaces) {
     .then(async res => ({ status: res.status, text: await res.text() })).then(r => ({ status: r.status, body: (() => { try { return JSON.parse(r.text); } catch (e) { return r.text; } })() }));
 }
 
-test('staff see every user\'s sequences, files and figures of a project; others only their own', async t => {
+test('everybody who reads a project sees every user\'s sequences, files and figures in it', async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'staff-proj-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const workspaces = { 1: path.join(root, 'one'), [JOHAN]: path.join(root, 'johan'), 3: path.join(root, 'three') };
@@ -72,21 +72,21 @@ test('staff see every user\'s sequences, files and figures of a project; others 
   const staff = await call('/projects/7/sequences', { role: 'administrator' });
   assert.deepStrictEqual(staff.body.items.map(i => [i.name, i.ownerName || '']), [['mine', ''], ["Johan's", 'Johan Berg (jo)']]);
   assert.strictEqual(staff.body.total, 2);
-  assert.deepStrictEqual((await call('/projects/7/sequences', { user: 1 })).body.items.map(i => i.name), ['mine']);
-  assert.deepStrictEqual((await call('/projects/7/sequences', { user: 3 })).body.items, []);
+  assert.deepStrictEqual((await call('/projects/7/sequences', { user: 1 })).body.items.map(i => i.name), ['mine', "Johan's"]);
+  assert.deepStrictEqual((await call('/projects/7/sequences', { user: 3 })).body.items.map(i => i.name), ['mine', "Johan's"]);
 
   const files = await call('/projects/7/files', { role: 'developer' });
   assert.strictEqual(files.status, 200);
   assert.deepStrictEqual(files.body.others.map(o => [o.ownerName, o.files.filter(f => f.exists).map(f => f.name)]), [['Johan Berg (jo)', ['baits.fasta']]]);
-  assert.strictEqual((await call('/projects/7/files', { user: 1 })).body.others, undefined);
+  assert.deepStrictEqual((await call('/projects/7/files', { user: 1 })).body.others.map(o => o.ownerName), ['Johan Berg (jo)']);
 
   const download = await call(`/projects/7/files/baits.fasta?owner=${JOHAN}`, { role: 'administrator' });
   assert.strictEqual(download.status, 200);
   assert.match(download.body, />x/);
-  assert.strictEqual((await call(`/projects/7/files/baits.fasta?owner=${JOHAN}`, { user: 3 })).status, 404);
+  assert.strictEqual((await call(`/projects/7/files/baits.fasta?owner=${JOHAN}`, { user: 3 })).status, 200);
 
   const stats = await call('/projects/7/stats', { role: 'administrator' });
   assert.strictEqual(stats.status, 200);
   assert.deepStrictEqual(stats.body.others.map(o => [o.ownerId, o.ownerName]), [[JOHAN, 'Johan Berg (jo)']]);
-  assert.strictEqual((await call('/projects/7/stats', { user: 3 })).body.others, undefined);
+  assert.deepStrictEqual((await call('/projects/7/stats', { user: 3 })).body.others.map(o => o.ownerId), [1, JOHAN]);
 });

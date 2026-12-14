@@ -56,6 +56,12 @@ async function workspaceOfLink(coreApi, user, link, { write = false } = {}) {
     return coreApi.getUserWorkspacePathForUserId(Number(link.storage_user_id));
   }
   if (sameUser(link.owner_id, user.id)) return coreApi.getUserWorkspacePath(user);
+  // another user's own folders in a project the caller reads: core hands over the
+  // project owner's workspace to those who may read the project
+  if (link.science_project_id) {
+    const found = await storageOf(coreApi, user, link.science_project_id, { write });
+    if (found && found.workspace.active && sameUser(found.ownerId, link.owner_id)) return found.workspace;
+  }
   return coreApi.getUserWorkspacePathForUserId(Number(link.owner_id));
 }
 

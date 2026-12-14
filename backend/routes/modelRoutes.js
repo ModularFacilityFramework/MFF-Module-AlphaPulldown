@@ -15,7 +15,7 @@ const makeScreenAccess = require('../services/screenAccess');
 const shortlist = require('../services/screenShortlist');
 const model = require('../services/modelPlan');
 const siteConfig = require('../services/siteConfig');
-const { seesAll, mayRead, mustBeOwner } = require('../services/staffView');
+const { mayRead, mustBeOwner } = require('../services/staffView');
 const storage = require('../services/projectStorage');
 const { nameLookup } = require('../services/people');
 const { buildSummary } = require('../services/summaryRows');
@@ -194,8 +194,8 @@ module.exports = function buildRouter(coreApi) {
     res.status(201).json({ id: runId });
   }));
 
-  // The run named by :rid and its screen: the caller's own, or anybody's for
-  // administrators and developers (who may read, not change it).
+  // The run named by :rid and its screen: anybody's in a project the caller
+  // reads (only its owner changes it).
   async function runOf(conn, req, { write = false } = {}) {
     const rows = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE id = ?', [Number(req.params.rid)]);
     if (!rows[0] || !mayRead(req, rows[0])) throw httpError(404, 'Run not found');
@@ -339,8 +339,7 @@ module.exports = function buildRouter(coreApi) {
     const { screen, link, access } = await screenOf(conn, req);
     const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
     if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
-    const own = seesAll(req.user) ? { sql: '', params: [] } : { sql: ' AND owner_id = ?', params: [req.user.id] };
-    const runs = await conn.query(`SELECT * FROM alphapulldown_model_runs WHERE screen_id = ?${own.sql} ORDER BY created_at DESC, id DESC LIMIT 30`, [screen.id, ...own.params]);
+    const runs = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE screen_id = ? ORDER BY created_at DESC, id DESC LIMIT 30', [screen.id]);
     const out = [];
     for (const run of runs) {
       // somebody else's run is shown as last stored: only its owner's request sends or follows its jobs
@@ -423,11 +422,10 @@ module.exports = function buildRouter(coreApi) {
     const saved = await savedShortlist(conn, screen);
     const { rule } = shortlist.cleanRule(saved ? parseJson(saved.rule_json, {}) : {});
     const members = saved ? parseJson(saved.members_json, []) : shortlist.membersOf(folds, rule);
-    const own = seesAll(req.user) ? { sql: '', params: [] } : { sql: ' AND r.owner_id = ?', params: [req.user.id] };
     const rows = await conn.query(
       `SELECT j.fold_ord, j.state, j.scores_json, r.id AS run_id, r.engines_json
        FROM alphapulldown_model_jobs j JOIN alphapulldown_model_runs r ON r.id = j.run_id
-       WHERE r.screen_id = ?${own.sql} ORDER BY r.id, j.id`, [screen.id, ...own.params]);
+       WHERE r.screen_id = ? ORDER BY r.id, j.id`, [screen.id]);
     const jobs = new Map();
     const engineKeys = new Set();
     rows.forEach(r => {

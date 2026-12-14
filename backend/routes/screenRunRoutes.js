@@ -11,7 +11,8 @@ const workspaceFiles = require('../services/workspaceFiles');
 const { getRequestContext } = require('../services/requestContext');
 const { loadSettings } = require('../services/settingsStore');
 const slurm = require('../services/slurmClient');
-const { seesAll, tokenFor } = require('../services/staffView');
+const { tokenFor } = require('../services/staffView');
+const makeAccessTarget = require('../services/targetAccess');
 const { nameLookup } = require('../services/people');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const science = require('../services/scienceProjects');
@@ -468,11 +469,11 @@ module.exports = function buildRouter(coreApi) {
     };
   }
 
-  // GET /targets/:tid/screens - the caller's screens of this bait, newest first
-  // (administrators and developers: everybody's, each with its owner's name)
+  // GET /targets/:tid/screens - every screen of this bait, whoever made it,
+  // newest first, each with its owner's name; for anybody who reads the bait's project
   router.get('/targets/:tid/screens', ...guard, withConn('Failed to list the screens', async (req, res, conn) => {
-    const own = seesAll(req.user) ? { sql: '', params: [] } : { sql: ' AND owner_id = ?', params: [req.user.id] };
-    const rows = await conn.query(`SELECT * FROM alphapulldown_screens WHERE target_id = ?${own.sql} ORDER BY created_at DESC, id DESC LIMIT ?`, [Number(req.params.tid), ...own.params, MAX_LISTED_SCREENS]);
+    const { row: bait } = await makeAccessTarget(coreApi)(conn, req);
+    const rows = await conn.query('SELECT * FROM alphapulldown_screens WHERE target_id = ? ORDER BY created_at DESC, id DESC LIMIT ?', [Number(bait.id), MAX_LISTED_SCREENS]);
     const workspaces = new Map();
     const screens = [];
     for (const row of rows) {

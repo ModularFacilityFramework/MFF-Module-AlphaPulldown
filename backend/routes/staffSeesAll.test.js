@@ -1,4 +1,4 @@
-// Administrators and developers see every user's work; everybody else only their own.
+// Everybody who may read a project sees every user's work in it (user's order 14/12/2026); only the maker changes it.
 // The routes run for real over a small fake database of two users' screens.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -23,13 +23,14 @@ function database(log) {
       query: async (sql, params = []) => {
         log.push([sql, params]);
         if (/FROM alphapulldown_screens WHERE id = \?/.test(sql)) return params[0] === 5 ? [screen] : [];
+        if (/FROM alphapulldown_targets WHERE id = \?/.test(sql)) return [{ id: 1, project_id: 10, owner_id: JOHAN, status: 'confirmed' }];
         if (/FROM alphapulldown_screens WHERE target_id = \?/.test(sql)) {
-          // an ordinary user's query names the owner, staff's does not
-          return /owner_id = \?/.test(sql) && !params.includes(JOHAN) ? [] : [screen];
+          assert.ok(!/owner_id/.test(sql), 'reading is not filtered by who made it');
+          return [screen];
         }
         if (/FROM alphapulldown_projects WHERE id = \?/.test(sql)) return [{ id: 10, owner_id: JOHAN, science_project_id: 7, project_number: 1 }];
         if (/FROM alphapulldown_model_runs WHERE id = \?/.test(sql)) return [modelRun];
-        if (/FROM alphapulldown_model_runs WHERE screen_id = \?/.test(sql)) return /owner_id = \?/.test(sql) && !params.includes(JOHAN) ? [] : [modelRun];
+        if (/FROM alphapulldown_model_runs WHERE screen_id = \?/.test(sql)) return [modelRun];
         return [];
       }
     })
@@ -69,7 +70,7 @@ function appFor(t, workspace) {
   })));
 }
 
-test('an administrator or developer reads another user\'s screen; another ordinary user gets a 404', async t => {
+test('anybody who reads the project reads another user\'s screen, as theirs to look at, not to change', async t => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'staff-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const { call, asked } = await appFor(t, workspace);
@@ -83,23 +84,25 @@ test('an administrator or developer reads another user\'s screen; another ordina
   }
   assert.ok(asked.includes('owner 2'), "the files are looked for in the owner's workspace");
   assert.ok(!asked.includes('own 1'));
+  // a member of the project, or anyone else core lets read it
   const other = await call('GET', '/screens/5', { role: 'user', user: 3 });
-  assert.strictEqual(other.status, 404);
-  // facility staff are not administrators: they do not see everything
-  assert.strictEqual((await call('GET', '/screens/5', { role: 'facility_manager', user: 3 })).status, 404);
+  assert.strictEqual(other.status, 200);
+  assert.deepStrictEqual([other.body.mine, other.body.ownerName], [false, 'Johan Berg (jo)']);
+  assert.strictEqual((await call('GET', '/screens/5/folds', { user: 3 })).status, 200);
+  assert.strictEqual((await call('POST', '/screens/5/cancel', { user: 3 })).status, 403);
   // the owner sees it as theirs, with no owner named
   const owner = await call('GET', '/screens/5', { user: JOHAN });
   assert.strictEqual(owner.status, 200);
   assert.deepStrictEqual([owner.body.mine, owner.body.ownerName], [true, '']);
 });
 
-test('the list of a bait\'s screens holds everybody\'s for staff and only one\'s own for others', async t => {
+test('the list of a bait\'s screens holds everybody\'s for everybody who reads the project', async t => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'staff-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const { call } = await appFor(t, workspace);
   const staff = await call('GET', '/targets/1/screens', { role: 'administrator' });
   assert.deepStrictEqual(staff.body.screens.map(s => [s.name, s.ownerName]), [["Johan's screen", 'Johan Berg (jo)']]);
-  assert.deepStrictEqual((await call('GET', '/targets/1/screens', { user: 3 })).body.screens, []);
+  assert.deepStrictEqual((await call('GET', '/targets/1/screens', { user: 3 })).body.screens.map(s => s.name), ["Johan's screen"]);
   assert.strictEqual((await call('GET', '/targets/1/screens', { user: JOHAN })).body.screens.length, 1);
 });
 
@@ -114,7 +117,7 @@ test('staff may look but not change: cancel, resume and delete stay with the own
   }
 });
 
-test('staff read the modelling runs of another user\'s screen too', async t => {
+test('the modelling runs of another user\'s screen are read by everybody who reads the project', async t => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'staff-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const { call } = await appFor(t, workspace);
@@ -122,5 +125,5 @@ test('staff read the modelling runs of another user\'s screen too', async t => {
   assert.strictEqual(list.status, 200);
   assert.deepStrictEqual(list.body.runs.map(r => r.name), ['Johan models']);
   assert.strictEqual((await call('GET', '/models/9', { role: 'developer' })).status, 200);
-  assert.deepStrictEqual((await call('GET', '/screens/5/models', { user: 3 })).status, 404);
+  assert.deepStrictEqual((await call('GET', '/screens/5/models', { user: 3 })).body.runs.map(r => r.name), ['Johan models']);
 });

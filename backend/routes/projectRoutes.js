@@ -12,7 +12,6 @@ const { collectItems } = require('../services/scienceMove');
 const { ITEM_TYPES } = require('../services/projectItems');
 const { nameLookup } = require('../services/people');
 const { loadSettings } = require('../services/settingsStore');
-const { seesAll } = require('../services/staffView');
 const { newestFirst } = require('../services/newestFirst');
 
 module.exports = function buildRouter(coreApi) {
@@ -60,8 +59,7 @@ module.exports = function buildRouter(coreApi) {
     try {
       const project = await science.openOwnLink(coreApi, conn, req);
       const own = await statsFor(conn, project, req.user.id);
-      if (!seesAll(req.user)) return res.json(own);
-      // administrators and developers also get the figures of every other user's work in the project
+      // everybody who reads the project also gets the figures of every other user's work in it
       const name = await nameLookup(coreApi);
       const others = [];
       for (const link of await science.linksFor(conn, project.science.id)) {

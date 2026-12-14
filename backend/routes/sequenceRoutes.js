@@ -10,7 +10,6 @@ const { rolesForMode } = require('../services/sequenceStats');
 const storage = require('../services/projectStorage');
 const workspaceFiles = require('../services/workspaceFiles');
 const { openOwnLink, linksFor } = require('../services/scienceProjects');
-const { seesAll } = require('../services/staffView');
 const { nameLookup } = require('../services/people');
 const fasta = require('../services/fastaTools');
 const uniprot = require('../services/uniprotClient');
@@ -180,9 +179,10 @@ module.exports = function buildRouter(coreApi) {
   // every user's (each with its owner's name), read-only.
   router.get('/projects/:id/sequences', auth, page('alphapulldown'), withConn('Failed to list sequences', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const everyone = seesAll(req.user);
-    const links = everyone ? await linksFor(conn, project.science.id) : [];
-    const ids = everyone && links.length ? links.map(l => l.id) : [project.id];
+    // everybody who reads the project reads all its sequences, with their makers' names
+    const everyone = true;
+    const links = await linksFor(conn, project.science.id);
+    const ids = links.length ? links.map(l => l.id) : [project.id];
     const where = [`s.project_id IN (${ids.map(() => '?').join(', ')})`];
     const params = [...ids];
     if (req.query.role) {
@@ -390,8 +390,7 @@ module.exports = function buildRouter(coreApi) {
   router.get('/projects/:id/files', auth, page('alphapulldown'), withConn('Failed to list project files', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const own = await describeFiles(req, project);
-    if (!seesAll(req.user)) return res.json(own);
-    // administrators and developers also get every other user's folder of the project, to read
+    // everybody who reads the project also gets every other user's folder of it, to read
     const name = await nameLookup(coreApi);
     const others = [];
     for (const link of await linksFor(conn, project.science.id)) {
@@ -434,7 +433,6 @@ module.exports = function buildRouter(coreApi) {
     let workspace;
     const owner = Number(req.query.owner);
     if (req.query.owner !== undefined && owner !== Number(req.user.id)) {
-      if (!seesAll(req.user)) throw httpError(404, 'File not found');
       const link = (await linksFor(conn, project.science.id)).find(l => Number(l.owner_id) === owner);
       if (!link) throw httpError(404, 'File not found');
       project = link;
