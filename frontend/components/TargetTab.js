@@ -39,7 +39,7 @@ function TargetTab({ coreApi, project, targetId, selection, canEdit, onChanged, 
 
   return (
     <div>
-      {project.isTemplate && <p className={shared.hint}>Older AlphaPulldown work that is not in a project: your own (administrators and developers see everyone&apos;s). It can be read, not changed.</p>}
+      {project.isTemplate && <p className={shared.hint}>Older AlphaPulldown work that is not in a project: your own. It can be read, not changed.</p>}
       {body}
       <ProjectRuns api={coreApi.api} projectId={project.id} />
     </div>

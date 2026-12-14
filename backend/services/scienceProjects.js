@@ -65,10 +65,11 @@ async function requireAccess(coreApi, user, id, { write = false } = {}) {
 
 // The rows (a condition on project_id and owner_id) of work that has no
 // Science project: its old project has not been moved, or is gone. It is shown
-// under the Project template, to its owner and to staff only.
+// under the Project template, to its owner only: nobody's list pools other
+// users' work, staff included (the work of a project is reached by opening that project).
 function oldWork(user) {
   const where = '(project_id NOT IN (SELECT id FROM alphapulldown_projects WHERE science_project_id IS NOT NULL))';
-  return isStaff(user) ? { where, params: [] } : { where: `${where} AND owner_id = ?`, params: [user.id] };
+  return { where: `${where} AND owner_id = ?`, params: [user.id] };
 }
 
 async function linksFor(conn, scienceId) {

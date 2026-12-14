@@ -30,11 +30,13 @@ test('nothing is changed in the Project template, even by an administrator', asy
   await assert.rejects(science.requireAccess(core, USER, 1, { write: true }), err => err.status === 403 && /older work/.test(err.message));
 });
 
-test('work without a Science project is limited to its owner, except for staff', () => {
+test('work without a Science project is limited to its owner, staff included', () => {
   const mine = science.oldWork(USER);
   assert.match(mine.where, /AND owner_id = \?$/);
   assert.deepStrictEqual(mine.params, [7]);
-  assert.deepStrictEqual(science.oldWork({ id: 1, roles: ['developer'] }).params, []);
+  const staff = science.oldWork({ id: 1, roles: ['developer'] });
+  assert.match(staff.where, /AND owner_id = \?$/);
+  assert.deepStrictEqual(staff.params, [1]);
 });
 
 test('read-only access reads but cannot change, and says why', async () => {

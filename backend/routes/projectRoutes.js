@@ -77,7 +77,7 @@ module.exports = function buildRouter(coreApi) {
   // GET /api/alphapulldown/projects/:id/runs - the feature and co-folding
   // runs of a Science project, whoever started them, as last seen (nothing is
   // refreshed or started here). Under the Project template: the caller's runs
-  // that have no project (staff see everyone's).
+  // that have no project (never other users', staff included).
   router.get('/projects/:id/runs', coreApi.authenticateToken, coreApi.requirePage('alphapulldown'), async (req, res) => {
     let conn;
     try {

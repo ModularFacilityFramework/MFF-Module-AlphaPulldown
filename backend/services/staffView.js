@@ -49,8 +49,8 @@ function callWithToken(coreApi, token, moduleId, method, path, opts) {
   return coreApi.callModule(token, moduleId, method, path, opts);
 }
 
-// Ids of the link rows whose runs the caller may list in a Science project:
-// their own, or every user's for staff.
+// Ids of the link rows of the work in the open Science project (every member's
+// link in it: the project's work, whoever made it, never another project's).
 async function linkIdsFor(conn, req, project) {
   const links = await science.linksFor(conn, project.science.id);
   return links.length ? links.map(l => l.id) : [project.id];
