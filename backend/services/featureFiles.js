@@ -38,4 +38,15 @@ async function featureTimes(root, dir) {
   return times;
 }
 
-module.exports = { namesWithFeatures, featureTimes };
+// The folders of the list that are there, in their order. AlphaPulldown stops
+// with an error on a features folder that does not exist, so none is passed.
+async function existingFolders(dirs) {
+  const found = [];
+  for (const dir of dirs) {
+    const info = await fs.stat(dir).catch(() => null);
+    if (info && info.isDirectory()) found.push(dir);
+  }
+  return found;
+}
+
+module.exports = { namesWithFeatures, featureTimes, existingFolders };

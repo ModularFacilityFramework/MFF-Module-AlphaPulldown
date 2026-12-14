@@ -18,7 +18,7 @@ const { httpError, makeHelpers } = require('../services/routeHelpers');
 const science = require('../services/scienceProjects');
 const library = require('../services/libraryService');
 const libraryPaths = require('../services/libraryPaths');
-const { namesWithFeatures } = require('../services/featureFiles');
+const { namesWithFeatures, existingFolders } = require('../services/featureFiles');
 const msaStore = require('../services/msaStore');
 const reuse = require('../services/featureReuse');
 const siteConfig = require('../services/siteConfig');
@@ -53,11 +53,7 @@ const FINAL_FOLD_STATES = ['done', 'failed', 'oom', 'too_big'];
 const MAX_PROBLEMS_SHOWN = 5;
 const REASON_TAIL_BYTES = 8 * 1024;
 
-function toDate(value) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
+const toDate = slurm.toDate;
 
 async function readTextIfExists(root, file, maxBytes = MAX_RUN_FILE_BYTES) {
   try {
@@ -158,7 +154,8 @@ module.exports = function buildRouter(coreApi) {
         missing = [...used].filter(name => (inProteome.get(name) ? !shared.has(name) : !own.has(name)));
         if (sharedDir) featureDirs.push(sharedDir);
       }
-      if (featuresDir) featureDirs.push(featuresDir);
+      // only a folder that is there: AlphaPulldown stops on one that is not (what the store holds is linked into the screen's own folder)
+      if (featuresDir) featureDirs.push(...await existingFolders([featuresDir]));
       if (missing.length > 0) {
         problems.push(`${missing.length} of the proteins have no features yet. Make them first with the features section above.`);
       }
@@ -200,8 +197,11 @@ module.exports = function buildRouter(coreApi) {
   // refuseFirst: a definite refusal of the first job (before anything was
   // sent) is an error; any other refusal leaves that batch NOT_SUBMITTED.
   // Returns whether any job was (or may have been) queued.
-  async function launch(conn, req, { screenId, dir, rootPath, batches, firstSeq, settings, site, email, options, predictor, featureDirs, refuseFirst, projectId }) {
+  async function launch(conn, req, { screenId, dir, rootPath, batches, firstSeq, settings, site, email, options, predictor, featureDirs: listed, refuseFirst, projectId }) {
     const mamba = siteConfig.mambaSettings();
+    // never hand AlphaPulldown a features folder that does not exist (a screen made before this was checked lists one)
+    const featureDirs = await existingFolders(listed);
+    if (featureDirs.length === 0) throw httpError(409, 'None of the folders holding this screen\'s features exists any more.');
     let submittedAny = false;
     for (let b = 0; b < batches.length; b += 1) {
       const seq = firstSeq + b;
@@ -578,7 +578,8 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /screens/:sid/resume - folds that were stopped (a job ran out of time
   // or was cancelled) or whose job was never sent are put into new jobs. Folds
-  // that are whole are never made again.
+  // that are whole are never made again. { failed: true } also takes the folds
+  // that failed (the user's "run the failed folds again").
   router.post('/screens/:sid/resume', ...guard, withConn('Failed to resume the screen', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req, { write: true });
     const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: true });
@@ -586,8 +587,9 @@ module.exports = function buildRouter(coreApi) {
     const parts = await refresh(conn, req, screen, link, workspace);
     if (parts.batches.some(b => !msaPlan.isTerminalState(b.state) && b.state !== NOT_SUBMITTED)) throw httpError(409, 'This screen is still going.');
     const notSent = new Set(parts.batches.filter(b => b.state === NOT_SUBMITTED).map(b => Number(b.id)));
-    const left = parts.folds.filter(f => f.state === 'stopped' || (f.state === 'pending' && notSent.has(Number(f.batch_id))));
-    if (left.length === 0) throw httpError(409, 'Nothing is left to resume: every fold is done or failed.');
+    const again = !!(req.body && req.body.failed);
+    const left = parts.folds.filter(f => f.state === 'stopped' || (again && f.state === 'failed') || (f.state === 'pending' && notSent.has(Number(f.batch_id))));
+    if (left.length === 0) throw httpError(409, again ? 'Nothing is left to run again.' : 'Nothing is left to resume: every fold is done or failed.');
     const settings = await loadSettings(conn, req.user.id);
     await siteSettings.ensure(conn);
     const site = siteConfig.screenSettings();

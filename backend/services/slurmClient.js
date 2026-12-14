@@ -59,6 +59,15 @@ function refusalText(refusal) {
   return `The Slurm module did not accept the job: ${refusal.error}`;
 }
 
+// A time as the Slurm module reports it: seconds since 1970 (a number or a
+// numeric string), milliseconds, or a date text. null for none or nonsense.
+function toDate(value) {
+  if (value === null || value === undefined || value === '' || value === 0 || value === '0') return null;
+  const n = typeof value === 'number' || /^\d+(\.\d+)?$/.test(String(value)) ? Number(value) : NaN;
+  const date = Number.isNaN(n) ? new Date(value) : new Date(n < 1e11 ? n * 1000 : n);
+  return Number.isNaN(date.getTime()) || date.getTime() <= 0 ? null : date;
+}
+
 async function getJobStatus(coreApi, token, jobId) {
   const r = await callWithToken(coreApi, token, 'slurm', 'GET', `/external/jobs/${jobId}`);
   if (!r.ok) return { success: false, error: r.error, status: r.status };
@@ -79,4 +88,4 @@ async function cancelJob(coreApi, token, jobId) {
 // it can't serve them back). This module wrote workDir in the first place,
 // so it reads its own files straight off disk itself.
 
-module.exports = { listGpuPartitions, mayBeQueued, submitJob, refusalText, getJobStatus, cancelJob };
+module.exports = { toDate, listGpuPartitions, mayBeQueued, submitJob, refusalText, getJobStatus, cancelJob };

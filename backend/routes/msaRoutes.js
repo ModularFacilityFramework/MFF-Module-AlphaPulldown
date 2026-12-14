@@ -45,11 +45,7 @@ const MAX_RUN_FILE_BYTES = 8 * 1024 * 1024;
 const MAX_ENVIRONMENT_BYTES = 256 * 1024;
 const LOG_FILES = ['slurm.out', 'slurm.err'];
 
-function toDate(value) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
+const toDate = slurm.toDate;
 
 // '' for a file that is not there, or that must not be read (a link out of the
 // workspace), so one bad file does not stop the list of runs.

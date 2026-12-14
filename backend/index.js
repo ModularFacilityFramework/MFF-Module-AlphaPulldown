@@ -61,6 +61,10 @@ module.exports = function register(coreApi) {
   candidateLists.ensureAll(moduleApi.pool)
     .then(done => { if (done.adopted > 0) console.log(`[alphapulldown] candidate lists taken into their projects: ${done.adopted}, merged ${done.merged}, renamed ${done.renamed}`); })
     .catch(err => console.error('[alphapulldown] candidate lists of the projects:', err.message));
+  // Times of Slurm jobs that were stored as January 1970 are put right.
+  require('./services/timeRepair').repair(moduleApi.pool)
+    .then(fixed => { if (fixed > 0) console.log(`[alphapulldown] job times put right: ${fixed}`); })
+    .catch(err => console.error('[alphapulldown] job times:', err.message));
   // Old projects of this module are moved into Science in the background.
   scienceMove.start(moduleApi);
   return {

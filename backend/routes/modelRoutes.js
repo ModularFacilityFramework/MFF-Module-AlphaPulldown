@@ -35,10 +35,7 @@ const parseJson = (text, fallback) => {
     return fallback;
   }
 };
-const toDate = value => {
-  const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date : null;
-};
+const { toDate } = require('../services/slurmClient');
 const wholeList = value => (Array.isArray(value) ? value.filter(Number.isInteger).slice(0, 5000) : []);
 
 module.exports = function buildRouter(coreApi) {

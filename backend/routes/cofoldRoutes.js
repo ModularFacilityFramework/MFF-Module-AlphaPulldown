@@ -41,11 +41,7 @@ const UNKNOWN_SUBMISSION = 'It is not known whether this pair was submitted. Che
 const INSERT_CHUNK = 500;
 const PREVIEW_PAIRS = 10;
 
-function toDate(value) {
-  if (!value) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
+const toDate = slurm.toDate;
 
 function chunks(list, size) {
   const out = [];
