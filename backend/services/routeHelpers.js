@@ -3,6 +3,7 @@
 // project route starts with.
 const { httpError, sendFailure } = require('./httpError');
 const { openOwnLink } = require('./scienceProjects');
+const storage = require('./projectStorage');
 
 function makeHelpers(coreApi) {
   // A connection for as long as `fn` needs one. Nothing slow that does not
@@ -38,9 +39,10 @@ function makeHelpers(coreApi) {
     return openOwnLink(coreApi, conn, req);
   }
 
-  async function requireWorkspace(req) {
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+  // The storage the files of `link` are in (in a project, its owner's).
+  async function requireWorkspace(req, link, { write = true } = {}) {
+    const workspace = link ? await storage.workspaceOfLink(coreApi, req.user, link, { write }) : await coreApi.getUserWorkspacePath(req.user);
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !link || !storage.keepLinkInside(link) }));
     return workspace;
   }
 

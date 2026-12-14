@@ -6,12 +6,12 @@
 // process). Everything a job leaves is read through workspaceFiles.
 const express = require('express');
 const path = require('path');
-const { projectDir } = require('../services/projectPaths');
+const storage = require('../services/projectStorage');
 const workspaceFiles = require('../services/workspaceFiles');
 const { getRequestContext } = require('../services/requestContext');
 const { loadSettings } = require('../services/settingsStore');
 const slurm = require('../services/slurmClient');
-const { seesAll, tokenFor, workspaceFor } = require('../services/staffView');
+const { seesAll, tokenFor } = require('../services/staffView');
 const { nameLookup } = require('../services/people');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const science = require('../services/scienceProjects');
@@ -116,7 +116,9 @@ module.exports = function buildRouter(coreApi) {
     const settings = await loadSettings(conn, req.user.id);
     await siteSettings.ensure(conn);
     const site = siteConfig.screenSettings();
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    // in a project, the files go in the project owner's storage
+    const ownLink = await science.findLink(conn, input.access.id, req.user.id);
+    const workspace = await storage.workspaceForWork(coreApi, req.user, input.access, ownLink, { write: true });
     const options = screenPlan.cleanOptions((body || {}).options);
     const predictor = screenPlan.cleanPredictor((body || {}).predictor);
     const maxResidues = maxResiduesOf(body);
@@ -128,15 +130,14 @@ module.exports = function buildRouter(coreApi) {
       const weights = await siteSettings.checkAf2Weights(site.af2WeightsDir);
       if (!weights.ok) problems.push(weights.problem);
     }
-    if (!workspace.active) problems.push('Workspace storage is not available for your account, so there is nowhere to write the run.');
+    if (!workspace.active) problems.push(`${storage.unavailableText(workspace, { mine: !ownLink || !storage.keepLinkInside(ownLink) }).replace(/\.$/, '')}, so there is nowhere to write the run.`);
 
     // Where the features of each protein are, and which are missing.
     const featureDirs = [];
     let missing = [];
     let shelf = null; // the shared store, and what this screen takes from it
     if (workspace.active && built.folds.length > 0) {
-      const link = await science.findLink(conn, input.access.id, req.user.id);
-      const featuresDir = link ? path.join(projectDir(workspace.path, link.project_number), 'features') : null;
+      const featuresDir = ownLink ? path.join(storage.linkDir(workspace.path, storage.plannedLink(ownLink, workspace)), 'features') : null;
       const own = featuresDir ? await namesWithFeatures(workspace.path, featuresDir) : new Set();
       const inProteome = new Map(input.rows.map(r => [r.name, r.inProteome]));
       const used = new Set(built.folds.filter(f => !f.tooBig).flatMap(f => f.chains.map(c => c.name)));
@@ -198,7 +199,7 @@ module.exports = function buildRouter(coreApi) {
   // refuseFirst: a definite refusal of the first job (before anything was
   // sent) is an error; any other refusal leaves that batch NOT_SUBMITTED.
   // Returns whether any job was (or may have been) queued.
-  async function launch(conn, req, { screenId, dir, rootPath, batches, firstSeq, settings, site, email, options, predictor, featureDirs, refuseFirst }) {
+  async function launch(conn, req, { screenId, dir, rootPath, batches, firstSeq, settings, site, email, options, predictor, featureDirs, refuseFirst, projectId }) {
     const mamba = siteConfig.mambaSettings();
     let submittedAny = false;
     for (let b = 0; b < batches.length; b += 1) {
@@ -216,7 +217,7 @@ module.exports = function buildRouter(coreApi) {
         `UPDATE alphapulldown_screen_folds SET batch_id = ?, state = 'pending' WHERE screen_id = ? AND ord IN (${batches[b].folds.map(() => '?').join(', ')})`,
         [batchId, screenId, ...batches[b].folds.map(f => f.ord)]
       );
-      const sent = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: batchDir, jobName: `ap-scr-${screenId}-${seq}` });
+      const sent = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: batchDir, jobName: `ap-scr-${screenId}-${seq}`, projectId });
       if (sent.success) {
         submittedAny = true;
         await conn.query('UPDATE alphapulldown_screen_batches SET slurm_job_id = ?, state = ? WHERE id = ?', [String(sent.jobId), 'PENDING', batchId]);
@@ -236,7 +237,7 @@ module.exports = function buildRouter(coreApi) {
   router.post('/targets/:tid/screens', ...guard, withConn('Failed to start the screen', async (req, res, conn) => {
     const info = await evaluate(conn, req, req.body, { write: true });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
-    const link = await science.ensureLink(conn, info.input.access, req.user.id);
+    const link = await science.linkForWork(coreApi, conn, req.user, info.input.access);
     const { email } = await getRequestContext(coreApi, req);
     const name = String((req.body || {}).name || '').trim().slice(0, 100) || `${info.input.list.name} (${new Date().toISOString().slice(0, 10)})`;
     const created = await conn.query(
@@ -290,6 +291,7 @@ module.exports = function buildRouter(coreApi) {
       await conn.query('UPDATE alphapulldown_screens SET provenance_json = ?, run_dir = ? WHERE id = ?', [JSON.stringify(record), path.join(SCREEN_DIRNAME, `screen-${screenId}`), screenId]);
       await screenFiles.writeProvenance(rootPath, dir, record);
       submittedAny = await launch(conn, req, {
+        projectId: storage.keepLinkInside(link) ? link.science_project_id : null,
         screenId, dir, rootPath, batches, firstSeq: 1, settings: info.settings, site: info.site, email, options: info.options, predictor: info.predictor, featureDirs, refuseFirst: true
       });
     } catch (err) {
@@ -475,9 +477,11 @@ module.exports = function buildRouter(coreApi) {
     const screens = [];
     for (const row of rows) {
       const link = await science.linkById(conn, row.project_id);
-      if (!workspaces.has(Number(row.owner_id))) workspaces.set(Number(row.owner_id), await workspaceFor(coreApi, req, row.owner_id));
-      const workspace = workspaces.get(Number(row.owner_id));
-      if (!link || !workspace.active) continue;
+      if (!link) continue;
+      // the storage the screen's link keeps its files in (the project owner's, for a member)
+      if (!workspaces.has(Number(link.id))) workspaces.set(Number(link.id), await storage.workspaceOfLink(coreApi, req.user, link, { write: false }));
+      const workspace = workspaces.get(Number(link.id));
+      if (!workspace.active) continue;
       screens.push(await describedFor(conn, req, row, await refresh(conn, req, row, link, workspace)));
     }
     res.json({ screens });
@@ -486,16 +490,16 @@ module.exports = function buildRouter(coreApi) {
   // GET /screens/:sid - one screen
   router.get('/screens/:sid', ...guard, withConn('Failed to read the screen', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req);
-    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
     res.json(await describedFor(conn, req, screen, await refresh(conn, req, screen, link, workspace)));
   }));
 
   // GET /screens/:sid/folds - every fold with its state and numbers
   router.get('/screens/:sid/folds', ...guard, withConn('Failed to read the folds', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req);
-    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
     const parts = await refresh(conn, req, screen, link, workspace);
     const rows = await conn.query('SELECT * FROM alphapulldown_screen_folds WHERE screen_id = ? ORDER BY ord LIMIT ?', [screen.id, MAX_FOLDS_LISTED]);
     res.json({
@@ -516,8 +520,8 @@ module.exports = function buildRouter(coreApi) {
   // GET /screens/:sid/folds/:ord/model - the model file of one finished fold
   router.get('/screens/:sid/folds/:ord/model', ...guard, withConn('Failed to read the model', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req);
-    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
     const [fold] = await conn.query('SELECT batch_id, ord, scores_json FROM alphapulldown_screen_folds WHERE screen_id = ? AND ord = ?', [screen.id, Number(req.params.ord)]);
     const model = fold ? String((parseJson(fold.scores_json, {}) || {}).model || '') : '';
     const [batch] = fold ? await conn.query('SELECT seq FROM alphapulldown_screen_batches WHERE id = ?', [fold.batch_id]) : [];
@@ -538,8 +542,8 @@ module.exports = function buildRouter(coreApi) {
   // GET /screens/:sid/log?file=slurm.out|slurm.err|fold&batch=N&ord=N
   router.get('/screens/:sid/log', ...guard, withConn('Failed to read the log', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req);
-    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
     const dir = screenPath(workspace, link, screen);
     const seq = Number(req.query.batch);
     if (!Number.isInteger(seq) || seq < 1) throw httpError(400, 'batch is not a batch of this screen');
@@ -576,8 +580,8 @@ module.exports = function buildRouter(coreApi) {
   // that are whole are never made again.
   router.post('/screens/:sid/resume', ...guard, withConn('Failed to resume the screen', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req, { write: true });
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: true });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
     const parts = await refresh(conn, req, screen, link, workspace);
     if (parts.batches.some(b => !msaPlan.isTerminalState(b.state) && b.state !== NOT_SUBMITTED)) throw httpError(409, 'This screen is still going.');
     const notSent = new Set(parts.batches.filter(b => b.state === NOT_SUBMITTED).map(b => Number(b.id)));
@@ -602,6 +606,7 @@ module.exports = function buildRouter(coreApi) {
     const firstSeq = Math.max(0, ...parts.batches.map(b => b.seq)) + 1;
     const { email } = await getRequestContext(coreApi, req);
     await launch(conn, req, {
+      projectId: storage.keepLinkInside(link) ? link.science_project_id : null,
       screenId: screen.id, dir, rootPath: workspace.path, batches, firstSeq, settings, site, email,
       options: screenPlan.cleanOptions(parseJson(screen.options_json, {})), predictor: screenPlan.cleanPredictor(screen.predictor), featureDirs, refuseFirst: false
     });
@@ -627,7 +632,7 @@ module.exports = function buildRouter(coreApi) {
     const { screen, link } = await screenOf(conn, req, { write: true });
     const batches = await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ?', [screen.id]);
     if (batches.some(b => b.slurm_job_id && !msaPlan.isTerminalState(b.state))) throw httpError(409, 'Cancel the screen before deleting it.');
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: true });
     await conn.query('DELETE FROM alphapulldown_screen_folds WHERE screen_id = ?', [screen.id]);
     await conn.query('DELETE FROM alphapulldown_screen_batches WHERE screen_id = ?', [screen.id]);
     await conn.query('DELETE FROM alphapulldown_screens WHERE id = ?', [screen.id]);

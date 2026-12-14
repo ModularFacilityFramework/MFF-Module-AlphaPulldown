@@ -7,7 +7,7 @@
 const express = require('express');
 const path = require('path');
 const files = require('../services/workspaceFiles');
-const { projectDir } = require('../services/projectPaths');
+const storage = require('../services/projectStorage');
 const { makeHelpers, httpError } = require('../services/routeHelpers');
 const { isStaffUser } = require('../services/staffOnly');
 const serviceSettings = require('../services/serviceSettings');
@@ -349,7 +349,7 @@ module.exports = function buildRouter(coreApi) {
   async function absorbProjects(libraryDir, key) {
     const totals = { added: 0, duplicates: 0 };
     const rows = await db(conn => conn.query(
-      `SELECT DISTINCT r.owner_id, p.project_number, r.run_dir FROM alphapulldown_msa_runs r
+      `SELECT DISTINCT p.owner_id, p.project_number, p.storage_user_id, p.science_project_id, r.run_dir FROM alphapulldown_msa_runs r
          JOIN alphapulldown_projects p ON p.id = r.project_id WHERE r.run_dir <> ''`
     ));
     const set = await store.readJson(libraryDir, path.join(paths.featureSetDir(libraryDir, key), 'environment.json')).catch(() => null);
@@ -357,15 +357,16 @@ module.exports = function buildRouter(coreApi) {
     if (!any) return totals;
     const projects = new Map();
     for (const row of rows) {
-      const id = `${row.owner_id}/${row.project_number}`;
+      const id = `${row.owner_id}/${row.project_number}/${row.storage_user_id || ''}`;
       if (!projects.has(id)) projects.set(id, []);
       projects.get(id).push(row);
     }
     for (const list of projects.values()) {
       try {
-        const workspace = await coreApi.getUserWorkspacePathForUserId(list[0].owner_id);
+        // the storage the link's files are in (the project owner's, for a member)
+        const workspace = await coreApi.getUserWorkspacePathForUserId(list[0].storage_user_id || list[0].owner_id);
         if (!workspace || !workspace.active) continue;
-        const project = projectDir(workspace.path, list[0].project_number);
+        const project = storage.linkDir(workspace.path, list[0]);
         let same = false;
         for (const row of list) {
           const made = await files.readFile(workspace.path, path.join(project, row.run_dir, 'environment.json'), 'utf8', { maxBytes: 256 * 1024 }).then(JSON.parse).catch(() => null);

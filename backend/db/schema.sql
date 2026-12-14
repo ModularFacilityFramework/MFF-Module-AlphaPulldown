@@ -255,6 +255,10 @@ CREATE TABLE IF NOT EXISTS alphapulldown_projects (
   -- 1 while a moved project's targets and runs are not all listed on its
   -- Science project's page yet.
   items_pending TINYINT NOT NULL DEFAULT 0,
+  -- Whose storage this link's files are in when that is not the link's own
+  -- user (the project owner's, for a member who works in somebody else's
+  -- project). NULL: the link's own user's workspace, in P<project_number>.
+  storage_user_id BIGINT NULL,
   UNIQUE KEY uniq_owner_project_number (owner_id, project_number),
   KEY idx_science_project (science_project_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

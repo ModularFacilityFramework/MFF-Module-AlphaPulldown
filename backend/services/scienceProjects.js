@@ -10,6 +10,7 @@
 // projects moved to Science. A link with no science_project_id is a project
 // from before the move, still waiting to be moved.
 const { httpError } = require('./httpError');
+const storage = require('./projectStorage');
 
 const NOT_MOVED = 'This work belongs to an old AlphaPulldown project that has not been moved into a Science project yet.';
 
@@ -87,20 +88,41 @@ async function findLink(conn, scienceId, ownerId) {
 // The user's link to a Science project, made on first use. project_number is
 // the user's next workspace folder number; the unique key on (owner_id,
 // project_number) turns two simultaneous first uses into one retry.
-async function ensureLink(conn, access, ownerId) {
+// storageUserId: whose storage its files go in when not the user's own.
+async function ensureLink(conn, access, ownerId, storageUserId = null) {
   for (let attempt = 0; ; attempt += 1) {
     const existing = await findLink(conn, access.id, ownerId);
     if (existing) return existing;
     try {
       await conn.query(
-        `INSERT INTO alphapulldown_projects (owner_id, project_number, name, mode, science_project_id)
-         SELECT ?, COALESCE(MAX(project_number), 0) + 1, ?, 'pulldown', ? FROM alphapulldown_projects WHERE owner_id = ?`,
-        [ownerId, String(access.title).slice(0, 255), access.id, ownerId]
+        `INSERT INTO alphapulldown_projects (owner_id, project_number, name, mode, science_project_id, storage_user_id)
+         SELECT ?, COALESCE(MAX(project_number), 0) + 1, ?, 'pulldown', ?, ? FROM alphapulldown_projects WHERE owner_id = ?`,
+        [ownerId, String(access.title).slice(0, 255), access.id, storageUserId, ownerId]
       );
     } catch (err) {
       if (attempt >= 2 || err.code !== 'ER_DUP_ENTRY') throw err;
     }
   }
+}
+
+// The caller's link for work they are about to do (write) in the project: made
+// on first use. In somebody else's project, whose owner is known, a link made
+// now keeps its files in the owner's storage (the caller needs none of their
+// own); a link the caller made earlier moves there only when the caller has no
+// storage of their own, so nothing already kept is left behind.
+async function linkForWork(coreApi, conn, user, access) {
+  const found = await storage.storageOf(coreApi, user, access.id, { write: true });
+  const elsewhere = found && Number(found.ownerId) !== Number(user.id) ? found.ownerId : null;
+  const existing = await findLink(conn, access.id, user.id);
+  if (!existing) return ensureLink(conn, access, user.id, elsewhere);
+  if (elsewhere && !existing.storage_user_id) {
+    const own = await coreApi.getUserWorkspacePath(user);
+    if (!own.active) {
+      await conn.query('UPDATE alphapulldown_projects SET storage_user_id = ? WHERE id = ? AND storage_user_id IS NULL', [elsewhere, existing.id]);
+      return { ...existing, storage_user_id: elsewhere };
+    }
+  }
+  return existing;
 }
 
 // For the routes whose rows are the caller's own inside a project (sequences,
@@ -109,9 +131,9 @@ async function ensureLink(conn, access, ownerId) {
 // first write returns an empty stand-in (id 0 matches no row).
 async function openOwnLink(coreApi, conn, req, { write = req.method !== 'GET' } = {}) {
   const access = await requireAccess(coreApi, req.user, req.params.id, { write });
-  const link = write ? await ensureLink(conn, access, req.user.id) : await findLink(conn, access.id, req.user.id);
+  const link = write ? await linkForWork(coreApi, conn, req.user, access) : await findLink(conn, access.id, req.user.id);
   const row = link || { id: 0, owner_id: req.user.id, project_number: 0, mode: 'pulldown', updated_at: null };
   return { ...row, name: access.title, science: access };
 }
 
-module.exports = { NOT_MOVED, isStaff, projectAccess, requireAccess, oldWork, linksFor, linkById, findLink, ensureLink, openOwnLink };
+module.exports = { NOT_MOVED, isStaff, projectAccess, requireAccess, oldWork, linksFor, linkById, findLink, ensureLink, linkForWork, openOwnLink };

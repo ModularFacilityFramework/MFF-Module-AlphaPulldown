@@ -15,7 +15,8 @@ const makeScreenAccess = require('../services/screenAccess');
 const shortlist = require('../services/screenShortlist');
 const model = require('../services/modelPlan');
 const siteConfig = require('../services/siteConfig');
-const { seesAll, mayRead, mustBeOwner, workspaceFor } = require('../services/staffView');
+const { seesAll, mayRead, mustBeOwner } = require('../services/staffView');
+const storage = require('../services/projectStorage');
 const { nameLookup } = require('../services/people');
 const { buildSummary } = require('../services/summaryRows');
 
@@ -136,8 +137,8 @@ module.exports = function buildRouter(coreApi) {
 
   async function prepare(conn, req, body, { write }) {
     const found = await screenOf(conn, req, { write });
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, found.link, { write });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(found.link) }));
     const saved = await savedShortlist(conn, found.screen);
     const everyFold = await foldRows(conn, found.screen.id);
     // a shortlist nobody has changed is the default rule's
@@ -336,8 +337,8 @@ module.exports = function buildRouter(coreApi) {
   // GET /screens/:sid/models - the runs of this screen, each brought up to date
   router.get('/screens/:sid/models', ...guard, withConn('Failed to list the modelling runs', async (req, res, conn) => {
     const { screen, link, access } = await screenOf(conn, req);
-    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
     const own = seesAll(req.user) ? { sql: '', params: [] } : { sql: ' AND owner_id = ?', params: [req.user.id] };
     const runs = await conn.query(`SELECT * FROM alphapulldown_model_runs WHERE screen_id = ?${own.sql} ORDER BY created_at DESC, id DESC LIMIT 30`, [screen.id, ...own.params]);
     const out = [];
@@ -352,8 +353,8 @@ module.exports = function buildRouter(coreApi) {
   // GET /models/:rid - one run with its jobs and their scores
   router.get('/models/:rid', ...guard, withConn('Failed to read the modelling run', async (req, res, conn) => {
     const { run, screen, link, access } = await runOf(conn, req);
-    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
     const synced = Number(run.owner_id) === Number(req.user.id) ? await sync(conn, req, run, screen, link, access, workspace) : null;
     const jobs = await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? ORDER BY fold_ord', [run.id]);
     const folds = await foldRows(conn, screen.id);

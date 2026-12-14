@@ -9,7 +9,8 @@
 // its timings ingested, whenever its owner lists or opens it.
 const express = require('express');
 const path = require('path');
-const { projectDir, isInside } = require('../services/projectPaths');
+const { isInside } = require('../services/projectPaths');
+const storage = require('../services/projectStorage');
 const workspaceFiles = require('../services/workspaceFiles');
 const { getRequestContext } = require('../services/requestContext');
 const { loadSettings } = require('../services/settingsStore');
@@ -107,7 +108,7 @@ module.exports = function buildRouter(coreApi) {
 
   // Absolute folder of a run, only ever inside the user's own project folder.
   function runPath(workspace, project, run) {
-    const base = projectDir(workspace.path, project.project_number);
+    const base = storage.linkDir(workspace.path, project);
     const dir = path.join(base, run.run_dir);
     if (!isInside(path.join(base, 'msa'), dir) || dir === path.join(base, 'msa')) throw httpError(500, 'Run folder is outside the project');
     return dir;
@@ -131,7 +132,8 @@ module.exports = function buildRouter(coreApi) {
   // planned name and folder until the run really starts.
   async function evaluate(req, conn, project, { redo }) {
     let settings = await loadSettings(conn, req.user.id);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    // in a project, the files go in the project owner's storage
+    const workspace = await storage.workspaceForWork(coreApi, req.user, project.science, project.id ? project : null, { write: !!project.science.canWrite });
     const config = await library.loadConfig(conn);
     // the proteins of the screen (Bait and Candidates), never what an older screen left
     const rows = await conn.query(
@@ -141,7 +143,7 @@ module.exports = function buildRouter(coreApi) {
     const { proteins, conflicts } = plan.uniqueProteins(rows);
 
     const problems = plan.msaProblems(settings);
-    if (!workspace.active) problems.push('Workspace storage is not available for your account, so there is nowhere to write the run.');
+    if (!workspace.active) problems.push(`${storage.unavailableText(workspace, { mine: !storage.keepLinkInside(project) }).replace(/\.$/, '')}, so there is nowhere to write the run.`);
     if (proteins.length === 0) problems.push('Add sequences in the Sequences tab first.');
     if (conflicts.length > 0) {
       problems.push(`These names carry two different sequences (for example as bait and as candidate); rename one: ${conflicts.slice(0, 10).join(', ')}${conflicts.length > 10 ? ', ...' : ''}`);
@@ -195,11 +197,11 @@ module.exports = function buildRouter(coreApi) {
     let done = 0;
     let featuresDir = null;
     if (workspace.active && kept) {
-      featuresDir = path.join(projectDir(workspace.path, project.project_number), FEATURES_DIRNAME);
+      featuresDir = path.join(storage.linkDir(workspace.path, storage.plannedLink(project, workspace)), FEATURES_DIRNAME);
       const held = await msaStore.held(config.libraryDir, kept.key);
       done = proteins.filter(p => held.has(reuse.shaOf(p.sequence))).length;
     } else if (workspace.active) {
-      featuresDir = path.join(projectDir(workspace.path, project.project_number), FEATURES_DIRNAME);
+      featuresDir = path.join(storage.linkDir(workspace.path, storage.plannedLink(project, workspace)), FEATURES_DIRNAME);
       const own = await namesWithFeatures(workspace.path, featuresDir);
       const shared = new Map();
       for (const group of groups) shared.set(group.dir, await namesWithFeatures(config.libraryDir, group.dir));
@@ -320,7 +322,7 @@ module.exports = function buildRouter(coreApi) {
       for (const [name, content] of Object.entries(files)) {
         await workspaceFiles.writeFile(info.workspace.path, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644 });
       }
-      const submitted = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: dir, jobName: `ap-msa-P${project.project_number}` });
+      const submitted = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: dir, jobName: `ap-msa-P${project.project_number}`, projectId: storage.keepLinkInside(project) ? project.science.id : null });
       if (submitted.success) jobId = String(submitted.jobId);
       else if (submitted.mayBeQueued) unknown = slurm.refusalText(submitted);
       else throw httpError(502, slurm.refusalText(submitted));
@@ -537,13 +539,14 @@ module.exports = function buildRouter(coreApi) {
     const project = await requireProject(conn, req);
     const run = await requireRun(conn, req, project, { write: true });
     if (run.slurm_job_id && !plan.isTerminalState(run.state)) throw httpError(409, 'Cancel the run before deleting it.');
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const place = await placeOf(coreApi, conn, req, project, run);
+    const workspace = place.workspace;
     await conn.query('DELETE FROM alphapulldown_msa_runs WHERE id = ?', [run.id]);
     await projectItems.removeItem(coreApi, req, project.science.id, projectItems.ITEM_TYPES.msaRun, run.id);
     let folderRemoved = false;
     if (workspace.active && run.run_dir) {
       try {
-        await workspaceFiles.remove(workspace.path, runPath(workspace, project, run), { recursive: true, force: true });
+        await workspaceFiles.remove(workspace.path, runPath(workspace, place.project, run), { recursive: true, force: true });
         folderRemoved = true;
       } catch (err) {
         folderRemoved = false;

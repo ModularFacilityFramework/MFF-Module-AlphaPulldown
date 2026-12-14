@@ -1,7 +1,8 @@
 // Finding a screen of the caller and its folder: shared by the routes that run
 // a screen and those that go on from its results.
 const path = require('path');
-const { projectDir, isInside } = require('./projectPaths');
+const { isInside } = require('./projectPaths');
+const storage = require('./projectStorage');
 const science = require('./scienceProjects');
 const { httpError } = require('./httpError');
 const { mayRead, mustBeOwner, isOwner } = require('./staffView');
@@ -23,7 +24,7 @@ module.exports = function makeScreenAccess(coreApi) {
   }
 
   function screenPath(workspace, link, screen) {
-    const base = path.join(projectDir(workspace.path, link.project_number), SCREEN_DIRNAME);
+    const base = path.join(storage.linkDir(workspace.path, link), SCREEN_DIRNAME);
     const dir = path.join(base, `screen-${screen.id}`);
     if (!isInside(base, dir) || dir === base) throw httpError(500, 'Run folder is outside the project');
     return dir;

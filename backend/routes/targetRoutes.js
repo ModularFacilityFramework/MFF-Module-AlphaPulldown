@@ -18,7 +18,8 @@ const modelSources = require('../services/modelSources');
 const { readModel } = require('../services/modelReader');
 const rules = require('../services/targetRules');
 const service = require('../services/targetService');
-const { projectDir, isInside, MODULE_DIRNAME } = require('../services/projectPaths');
+const { isInside, MODULE_DIRNAME } = require('../services/projectPaths');
+const storage = require('../services/projectStorage');
 const workspaceFiles = require('../services/workspaceFiles');
 const science = require('../services/scienceProjects');
 const makeAccessTarget = require('../services/targetAccess');
@@ -160,9 +161,9 @@ module.exports = function buildRouter(coreApi) {
   // workspace of whoever loads them, under their folder number for the
   // project.
   async function workspaceDir(req, link, targetId) {
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
-    const dir = path.join(projectDir(workspace.path, link.project_number), TARGETS_DIRNAME, `T${Number(targetId)}`);
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: true });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
+    const dir = path.join(storage.linkDir(workspace.path, link), TARGETS_DIRNAME, `T${Number(targetId)}`);
     if (!isInside(path.join(workspace.path, MODULE_DIRNAME), dir)) throw httpError(500, 'Model folder is outside the workspace.');
     return { root: workspace.path, dir };
   }
@@ -383,7 +384,7 @@ module.exports = function buildRouter(coreApi) {
 
     return db(async conn => {
       // A new target is the caller's own, under their link to the project.
-      const link = existingRow ? null : await science.ensureLink(conn, access, req.user.id);
+      const link = existingRow ? null : await science.linkForWork(coreApi, conn, req.user, access);
       await conn.beginTransaction();
       let saved;
       try {
@@ -490,7 +491,7 @@ module.exports = function buildRouter(coreApi) {
       throw httpError(400, err.message);
     }
     const sha256 = crypto.createHash('sha256').update(text).digest('hex');
-    const link = await db(conn => science.ensureLink(conn, access, req.user.id));
+    const link = await db(conn => science.linkForWork(coreApi, conn, req.user, access));
     const { root, dir } = await workspaceDir(req, link, row.id);
     const file = `model.${model.format === 'pdb' ? 'pdb' : 'cif'}`;
     await workspaceFiles.mkdir(root, dir);

@@ -35,10 +35,13 @@ function mayBeQueued(r) {
 // (this module) before this is ever called. The Slurm module treats workDir
 // as an opaque string, passed straight to `sbatch --chdir` - it never
 // creates, writes into, or reads it itself (docs/MFF-Module-SLURM_slurm-config.md).
-async function submitJob(coreApi, token, { workDir, jobName }) {
+// projectId (the Science project id): given when workDir is in the project
+// owner's storage, which the Slurm module then allows for a member with write
+// access to the project.
+async function submitJob(coreApi, token, { workDir, jobName, projectId }) {
   // Longer than core's default: giving up early leaves the job's fate unknown.
   const r = await callWithToken(coreApi, token, 'slurm', 'POST', '/external/jobs', {
-    body: { workDir, jobName },
+    body: projectId ? { workDir, jobName, projectId: Number(projectId) } : { workDir, jobName },
     timeoutMs: SUBMIT_TIMEOUT_MS
   });
   if (!r.ok) {

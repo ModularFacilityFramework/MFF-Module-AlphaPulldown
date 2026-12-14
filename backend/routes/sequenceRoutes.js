@@ -7,10 +7,10 @@ const express = require('express');
 const { sendFailure } = require('../services/httpError');
 const path = require('path');
 const { rolesForMode } = require('../services/sequenceStats');
-const { projectDir } = require('../services/projectPaths');
+const storage = require('../services/projectStorage');
 const workspaceFiles = require('../services/workspaceFiles');
 const { openOwnLink, linksFor } = require('../services/scienceProjects');
-const { seesAll, workspaceFor } = require('../services/staffView');
+const { seesAll } = require('../services/staffView');
 const { nameLookup } = require('../services/people');
 const fasta = require('../services/fastaTools');
 const uniprot = require('../services/uniprotClient');
@@ -108,9 +108,10 @@ module.exports = function buildRouter(coreApi) {
     return openOwnLink(coreApi, conn, req);
   }
 
-  async function requireWorkspace(req) {
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
-    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+  // The storage the files of this link are in (in a project, its owner's).
+  async function requireWorkspace(req, link, { write = true } = {}) {
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write });
+    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
     return workspace;
   }
 
@@ -368,11 +369,11 @@ module.exports = function buildRouter(coreApi) {
   // workspace: whose files they are (the caller's own when left out).
   async function describeFiles(req, project, workspaceOf) {
     const names = fileNamesFor(project.mode);
-    const workspace = workspaceOf || await coreApi.getUserWorkspacePath(req.user);
+    const workspace = workspaceOf || await storage.workspaceOfLink(coreApi, req.user, project, { write: false });
     if (!workspace.active) {
       return { workspace: { active: false, reason: workspace.reason }, dir: null, files: names.map(name => ({ name, exists: false })), projectUpdatedAt: project.updated_at };
     }
-    const dir = projectDir(workspace.path, project.project_number);
+    const dir = storage.linkDir(workspace.path, project);
     const files = [];
     for (const name of names) {
       try {
@@ -395,7 +396,7 @@ module.exports = function buildRouter(coreApi) {
     const others = [];
     for (const link of await linksFor(conn, project.science.id)) {
       if (Number(link.owner_id) === Number(req.user.id)) continue;
-      others.push({ ownerId: Number(link.owner_id), ownerName: name(link.owner_id), ...(await describeFiles(req, link, await workspaceFor(coreApi, req, link.owner_id))) });
+      others.push({ ownerId: Number(link.owner_id), ownerName: name(link.owner_id), ...(await describeFiles(req, link, await storage.workspaceOfLink(coreApi, req.user, link, { write: false }))) });
     }
     return res.json({ ...own, others });
   }));
@@ -404,7 +405,7 @@ module.exports = function buildRouter(coreApi) {
   // the project's current sequences.
   router.post('/projects/:id/files', auth, page('alphapulldown'), withConn('Failed to write project files', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const workspace = await requireWorkspace(req);
+    const workspace = await requireWorkspace(req, project);
     const rows = await conn.query(
       'SELECT role, name, sequence, copies FROM alphapulldown_project_sequences WHERE project_id = ? ORDER BY id',
       [project.id]
@@ -417,7 +418,7 @@ module.exports = function buildRouter(coreApi) {
       throw httpError(400, 'Add at least one sequence first');
     }
 
-    const dir = projectDir(workspace.path, project.project_number);
+    const dir = storage.linkDir(workspace.path, project);
     await workspaceFiles.mkdir(workspace.path, dir);
     for (const file of renderFiles(project.mode, rows)) {
       await workspaceFiles.writeFile(workspace.path, path.join(dir, file.name), file.content);
@@ -437,14 +438,14 @@ module.exports = function buildRouter(coreApi) {
       const link = (await linksFor(conn, project.science.id)).find(l => Number(l.owner_id) === owner);
       if (!link) throw httpError(404, 'File not found');
       project = link;
-      workspace = await workspaceFor(coreApi, req, owner);
-      if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+      workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
+      if (!workspace.active) throw httpError(503, storage.OWN);
     }
     if (!fileNamesFor(project.mode).includes(req.params.name)) throw httpError(404, 'File not found');
-    if (!workspace) workspace = await requireWorkspace(req);
+    if (!workspace) workspace = await requireWorkspace(req, project, { write: false });
     let content;
     try {
-      content = await workspaceFiles.readFile(workspace.path, path.join(projectDir(workspace.path, project.project_number), req.params.name));
+      content = await workspaceFiles.readFile(workspace.path, path.join(storage.linkDir(workspace.path, project), req.params.name));
     } catch (err) {
       if (err.outsideWorkspace) throw err;
       throw httpError(404, 'File has not been written yet');

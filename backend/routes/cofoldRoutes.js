@@ -12,7 +12,8 @@
 // is open; the tab says so.
 const express = require('express');
 const path = require('path');
-const { projectDir, isSafeRelativePath } = require('../services/projectPaths');
+const { isSafeRelativePath } = require('../services/projectPaths');
+const storage = require('../services/projectStorage');
 const workspaceFiles = require('../services/workspaceFiles');
 const { loadSettings } = require('../services/settingsStore');
 const { estimateRun } = require('../services/speedEstimator');
@@ -146,7 +147,7 @@ module.exports = function buildRouter(coreApi) {
   async function a3mFiles(workspace, project, names) {
     const found = {};
     if (!workspace.active) return found;
-    const dir = path.join(projectDir(workspace.path, project.project_number), FEATURES_DIRNAME);
+    const dir = path.join(storage.linkDir(workspace.path, project), FEATURES_DIRNAME);
     for (const name of names) {
       const file = `${name}.a3m`;
       if (!isSafeRelativePath(file)) continue;
@@ -215,7 +216,7 @@ module.exports = function buildRouter(coreApi) {
     const project = await requireProject(conn, req);
     const options = parseQueryOptions(req.query);
     const info = await evaluate(req, conn, project, options);
-    const workspace = await coreApi.getUserWorkspacePath(req.user);
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, project, { write: false });
     const names = [...new Set(info.rows.map(r => r.name))];
     const a3m = await a3mFiles(workspace, project, names);
     const sel = info.selection;
@@ -271,12 +272,12 @@ module.exports = function buildRouter(coreApi) {
     try {
       // Which proteome versions and feature sets the folded proteins come from,
       // as the project's features folder links them right now.
-      const workspace = await coreApi.getUserWorkspacePath(req.user);
+      const workspace = await storage.workspaceOfLink(coreApi, req.user, project, { write: true });
       const used = new Set(pairs.flatMap(p => [p.bait.name, p.cand ? p.cand.name : null]).filter(Boolean));
       const { groups, localProteins } = await groupsFor(
         conn,
         await library.loadConfig(conn),
-        workspace.active ? path.join(projectDir(workspace.path, project.project_number), FEATURES_DIRNAME) : null,
+        workspace.active ? path.join(storage.linkDir(workspace.path, project), FEATURES_DIRNAME) : null,
         info.rows.filter(r => used.has(r.name))
       );
       const record = provenance.cofoldRunRecord({

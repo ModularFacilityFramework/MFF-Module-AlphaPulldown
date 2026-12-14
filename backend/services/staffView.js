@@ -2,6 +2,7 @@
 // runs, results, files). Everyone else sees their own. Seeing is all it is:
 // what changes or starts something stays with the owner.
 const science = require('./scienceProjects');
+const storage = require('./projectStorage');
 const { httpError } = require('./httpError');
 
 // administrator and developer (the same two roles as for old projects)
@@ -53,12 +54,16 @@ async function linkIdsFor(conn, req, project) {
 // somebody else's run (staff) the owner's, never writable. With the token to
 // ask Slurm and ABCFold about it, and the workspace its files are in.
 async function placeOf(coreApi, conn, req, project, row) {
-  if (isOwner(req, row)) return { project, req, workspace: await coreApi.getUserWorkspacePath(req.user), mine: true };
-  const link = await science.linkById(conn, row.project_id);
+  // a run is in the link it was made under, which may not be the one open now
+  const own = Number(row.project_id) === Number(project.id);
+  const link = own ? project : await science.linkById(conn, row.project_id);
+  if (isOwner(req, row)) {
+    return { project: own ? project : { ...link, name: project.name, science: project.science }, req, workspace: await storage.workspaceOfLink(coreApi, req.user, link, { write: true }), mine: true };
+  }
   return {
     project: { ...link, name: project.name, science: { ...project.science, canWrite: false } },
     req: { ...req, headers: { ...req.headers, authorization: tokenFor(req, row.owner_id) } },
-    workspace: await coreApi.getUserWorkspacePathForUserId(Number(row.owner_id)),
+    workspace: await storage.workspaceOfLink(coreApi, req.user, link, { write: false }),
     mine: false
   };
 }
