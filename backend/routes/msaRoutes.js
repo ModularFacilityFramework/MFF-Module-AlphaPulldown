@@ -24,6 +24,8 @@ const plan = require('../services/msaPlan');
 const library = require('../services/libraryService');
 const libraryPaths = require('../services/libraryPaths');
 const { namesWithFeatures } = require('../services/featureFiles');
+const reuse = require('../services/featureReuse');
+const serviceSettings = require('../services/serviceSettings');
 const provenance = require('../services/provenance');
 const manifest = require('../../module.manifest.json');
 const siteConfig = require('../services/siteConfig');
@@ -64,6 +66,23 @@ module.exports = function buildRouter(coreApi) {
   // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
   const page = keys => coreApi.requirePage(keys);
   const { withConn, requireProject } = makeHelpers(coreApi);
+
+  // Proteins whose features another shared set already has are copied into the
+  // set of this run, so the job skips them. Only for the software the shared
+  // features are made with; anything not copied is simply searched.
+  async function takeOver(conn, info, group) {
+    try {
+      const service = await serviceSettings.read(conn);
+      if (info.settings.env_name !== service.env_name) return;
+      const found = await reuse.find(info.config.libraryDir, {
+        dataDir: info.settings.data_dir, targetKey: group.set.set_key, templateDate: info.settings.max_template_date,
+        proteins: info.proteins.filter(p => p.outDir === group.dir)
+      });
+      await reuse.adopt(info.config.libraryDir, group.set.set_key, [...found.values()]);
+    } catch (err) {
+      console.error('[alphapulldown] features of other sets could not be copied:', err.message);
+    }
+  }
 
   // A run's line on its Science project's page. A failure never fails the run.
   function listRun(req, project, runId, status) {
@@ -248,6 +267,7 @@ module.exports = function buildRouter(coreApi) {
         const made = await library.ensureSet(conn, info.config, group.proteome, info.settings, req.user.id);
         group.set = made.row;
         group.dir = made.dir;
+        await takeOver(conn, info, group);
       }
       const record = provenance.featureRunRecord({
         module: { id: manifest.id, version: manifest.version },

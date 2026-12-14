@@ -82,7 +82,7 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
       {preview && (
         <div className={own.cardGrid} data-preview>
           <span className={own.cardLabel}>Proteins</span>
-          <span>{`${count(preview.total)}, ${count(preview.done)} already done, ${count(preview.toDo)} to do (${count(preview.reviewed)} of ${count(preview.entries)} entries are reviewed)`}</span>
+          <span>{`${count(preview.total)}, ${count(preview.done)} already done, ${count(preview.reused)} found in other feature sets (copied, not searched again), ${count(preview.toDo)} to search (${count(preview.reviewed)} of ${count(preview.entries)} entries are reviewed)`}</span>
           <span className={own.cardLabel}>Time (estimate)</span>
           <span>{`about ${duration(e.secondsPerProtein)} per protein${e.timeBasis === 'guess' ? ' (a rough guess: nothing has been measured here yet)' : ' (from earlier runs here)'}; about ${duration(e.wallSeconds)} in all with ${count(e.atOnce)} at once; ${count(e.cpuHours)} CPU-hours`}</span>
           <span className={own.cardLabel}>Disk (estimate)</span>
@@ -101,8 +101,8 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
       {wrongDate && <div className={shared.warningBanner}>Write the template date as day, month and year (DD/MM/YYYY).</div>}
       {preview && preview.problems.map(p => <div key={p} className={shared.warningBanner}>{p}</div>)}
       <p>
-        <button type="button" className={shared.btnBlue} disabled={blocked || preview.toDo === 0} onClick={() => start(null)}>
-          {going ? 'Running…' : preview ? `Precompute ${count(preview.toDo)} proteins` : 'Precompute'}
+        <button type="button" className={shared.btnBlue} disabled={blocked || preview.toDo + preview.reused === 0} onClick={() => start(null)}>
+          {going ? 'Running…' : !preview ? 'Precompute' : preview.toDo === 0 && preview.reused > 0 ? `Copy ${count(preview.reused)} proteins` : `Precompute ${count(preview.toDo)} proteins`}
         </button>{' '}
         <button type="button" className={shared.btnGray} disabled={blocked} onClick={() => start(20)}>Timing test (20 proteins)</button>{' '}
         {detail && going && <button type="button" className={shared.btnRed} disabled={readOnly || busy || state === 'stopping' || !detail.canStop} onClick={() => act(() => api.post(`${URL}/${runId}/stop`))}>Stop</button>}

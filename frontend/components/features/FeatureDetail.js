@@ -172,6 +172,7 @@ function FeatureDetail({ run, onDownload }) {
         {progress}
       </p>
       <progress className={own.progress} max={c.total || 1} value={c.done} />
+      {run.copying > 0 && <p>{`${count(run.copying)} ${run.copying === 1 ? 'protein is' : 'proteins are'} being copied from other feature sets.`}</p>}
       {run.timing && <Timing timing={run.timing} />}
       {run.problem && <div className={shared.warningBanner}>{run.problem}</div>}
       {run.slurm && run.slurm.batches.length > 0 && (

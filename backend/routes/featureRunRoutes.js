@@ -12,6 +12,7 @@ const { msaProfile } = require('../services/speedProfiles');
 const { loadSamples } = require('../services/speedRecorder');
 const { estimateRun } = require('../services/speedEstimator');
 const { namesWithFeatures, featureTimes } = require('../services/featureFiles');
+const reuse = require('../services/featureReuse');
 const dbs = require('../services/geneticDbs');
 const createDbJobs = require('../services/dbJobs');
 const { formatDateTime, today } = require('../services/dates');
@@ -78,6 +79,15 @@ module.exports = function buildRouter(coreApi) {
 
   const setTimes = (config, key) => featureTimes(config.libraryDir, paths.featureSetDir(config.libraryDir, key));
 
+  // Which of `proteins` have finished features somewhere else in the library,
+  // and so are copied into the set instead of being searched.
+  const elsewhere = (config, targetKey, templateDate, proteins, dataDir) =>
+    reuse.find(config.libraryDir, { dataDir, targetKey, templateDate, proteins });
+
+  const bringing = new Set(); // run ids whose proteins are being copied over
+  // how long a start waits for the copying before it answers
+  const REUSE_WAIT_MS = coreApi.featureReuseWaitMs === undefined ? 15000 : coreApi.featureReuseWaitMs;
+
   // The proteins a run is about and which of them are done. Redoing templates:
   // every protein with features, done when its file is newer than `since`.
   async function workOf(config, run, proteome) {
@@ -110,7 +120,8 @@ module.exports = function buildRouter(coreApi) {
     const unassigned = refreshed.unassigned || [];
     const inMode = new Set(jobs.map(j => Number(j.id)));
     const attempts = (refreshed.attempts || []).filter(a => inMode.has(Number(a.job_id)));
-    const state = runPlan.runState(run, jobs, counts, runs.isSending(Number(run.id)), unassigned.length);
+    const copying = bringing.has(Number(run.id));
+    const state = runPlan.runState(run, jobs, counts, runs.isSending(Number(run.id)), unassigned.length + (copying ? 1 : 0));
     const troubled = jobs.filter(j => j.message && ['REFUSED', 'UNKNOWN', 'FAILED', 'TIMEOUT', 'NODE_FAIL', 'OUT_OF_MEMORY'].includes(j.state));
     const summary = {
       id: Number(run.id),
@@ -124,6 +135,7 @@ module.exports = function buildRouter(coreApi) {
       mode,
       state,
       counts,
+      copying: copying ? reuse.copyingInto(run.set_key) : 0,
       jobs: runPlan.jobCounts(jobs, { attempts, unassigned }),
       problem: troubled.length ? troubled[troubled.length - 1].message : (statusError || ''),
       updatedAt: run.updated_at
@@ -224,8 +236,10 @@ module.exports = function buildRouter(coreApi) {
     const key = setKeyFor(config, proteome, settings);
     const done = await doneIn(config, key);
     const toDo = proteins.filter(p => !done.has(p.name));
+    const found = await elsewhere(config, key, settings.max_template_date, toDo, settings.data_dir);
+    const search = toDo.filter(p => !found.has(p.name));
     const [run] = await db(conn => conn.query('SELECT * FROM alphapulldown_feature_runs WHERE set_key = ?', [key]));
-    return { config, proteome, settings, templatesFrom: chosen.from, entries, reviewedCount, proteins, problems, key, toDo, done, run: run || null };
+    return { config, proteome, settings, templatesFrom: chosen.from, entries, reviewedCount, proteins, problems, key, toDo, done, found, search, run: run || null };
   }
 
   const wantedFrom = source => ({
@@ -243,8 +257,51 @@ module.exports = function buildRouter(coreApi) {
     setInterval(() => {
       if (topping) return;
       topping = true;
-      runs.topUp().catch(err => console.error('[alphapulldown] sending the waiting jobs of the feature runs failed:', err.message)).finally(() => { topping = false; });
+      reuseForOpenRuns()
+        .catch(err => console.error('[alphapulldown] copying features from other sets failed:', err.message))
+        .then(() => runs.topUp())
+        .catch(err => console.error('[alphapulldown] sending the waiting jobs of the feature runs failed:', err.message)).finally(() => { topping = false; });
     }, topUpEvery).unref();
+  }
+
+  // Features that turn up in another set while a run's jobs wait or run (also
+  // those of jobs queued earlier) are copied in, so those jobs skip them.
+  async function reuseForOpenRuns() {
+    const rows = await db(conn => conn.query("SELECT DISTINCT r.* FROM alphapulldown_feature_runs r JOIN alphapulldown_feature_jobs j ON j.run_id = r.id WHERE r.status <> 'stopped' AND r.mode <> 'templates' AND (j.state = 'WAITING' OR (j.slurm_job_id IS NOT NULL AND j.ingested = 0))"));
+    if (rows.length === 0) return;
+    const config = await libraryConfig();
+    const site = await db(conn => serviceSettings.load(conn, today()));
+    for (const run of rows) {
+      if (bringing.has(Number(run.id))) continue;
+      const proteome = await db(conn => library.findProteome(conn, Number(run.proteome_id)));
+      if (!proteome) continue;
+      const { proteins, done } = await workOf(config, run, proteome);
+      const found = await elsewhere(config, run.set_key, await dateOfSet(run.set_key), proteins.filter(p => !done.has(p.name)), site.data_dir);
+      if (found.size === 0) continue;
+      const missed = await reuse.adopt(config.libraryDir, run.set_key, [...found.values()]);
+      console.log(`[alphapulldown] feature run ${run.id}: ${found.size - missed.length} proteins copied from other feature sets`);
+    }
+  }
+
+  // Copies what other sets hold into a run's set; what could not be copied is
+  // searched after all. A large number goes on after the request has its
+  // answer (and Resume takes up what a stopped backend left).
+  async function bringOver({ run, found, libraryDir, setDir, setKey, settings, profile, user }) {
+    const stopped = async () => {
+      const [row] = await db(conn => conn.query('SELECT status FROM alphapulldown_feature_runs WHERE id = ?', [run.id]));
+      return !row || row.status === 'stopped';
+    };
+    const id = Number(run.id);
+    bringing.add(id);
+    const work = (async () => {
+      const missed = await reuse.adopt(libraryDir, setKey, [...found.values()], { stopped });
+      if (missed.length === 0 || await stopped()) return;
+      await runs.prepareJobs({ run, proteins: missed, libraryDir, setDir, settings, user, ...profile });
+      await runs.launch(id);
+    })().catch(err => console.error(`[alphapulldown] copying features for run ${id} failed:`, err.message)).finally(() => bringing.delete(id));
+    let timer;
+    await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, REUSE_WAIT_MS); })]);
+    clearTimeout(timer);
   }
 
   // GET /feature-runs - every run, for the rows of the proteome table
@@ -262,8 +319,8 @@ module.exports = function buildRouter(coreApi) {
   router.get('/feature-runs/preview', ...gate, handle('Failed to prepare the estimate', async (req, res) => {
     const wanted = wantedFrom(req.query);
     const info = await consider(req, wanted);
-    const jobs = runPlan.batches(info.toDo).length;
-    const measured = await earlierSeconds(msaProfile(info.settings), info.toDo.map(p => p.length));
+    const jobs = runPlan.batches(info.search).length;
+    const measured = await earlierSeconds(msaProfile(info.settings), info.search.map(p => p.length));
     const doneNames = info.proteins.filter(p => info.done.has(p.name)).slice(0, 200).map(p => p.name);
     const size = await runs.sizeOf(info.config.libraryDir, info.key, doneNames);
     const free = await cpusFree(req, info.settings.msa_partition);
@@ -275,7 +332,8 @@ module.exports = function buildRouter(coreApi) {
       reviewed: info.reviewedCount,
       total: info.proteins.length,
       done: info.proteins.length - info.toDo.length,
-      toDo: info.toDo.length,
+      reused: info.found.size,
+      toDo: info.search.length,
       jobs,
       cpusPerJob: info.settings.msa_cpus_per_task,
       memory: info.settings.msa_mem,
@@ -286,7 +344,7 @@ module.exports = function buildRouter(coreApi) {
       environment: info.settings.env_name,
       featureSet: info.key,
       estimate: runPlan.estimate({
-        toDo: info.toDo.length,
+        toDo: info.search.length,
         jobs,
         cpus: info.settings.msa_cpus_per_task,
         measured,
@@ -326,11 +384,13 @@ module.exports = function buildRouter(coreApi) {
       [templatesSince ? 'templates' : 'features', templatesSince, run.id]
     ));
     await runs.dropWaiting(run.id);
+    const found = templatesSince ? new Map() : info.found;
+    const search = proteins.filter(p => !found.has(p.name));
     let ids;
     let first;
     try {
       ids = await runs.prepareJobs({
-        run, proteins, libraryDir: info.config.libraryDir, setDir: set.dir, settings, user: req.user, ...profile,
+        run, proteins: search, libraryDir: info.config.libraryDir, setDir: set.dir, settings, user: req.user, ...profile,
         templatesSince: templatesSince ? templatesSince.getTime() / 1000 : null
       });
       first = await runs.launch(Number(run.id));
@@ -349,7 +409,8 @@ module.exports = function buildRouter(coreApi) {
     }
     await runs.addEvent(run.id, req.user.id, action, detail || (templatesSince
       ? `templates of ${proteins.length} proteins to redo`
-      : `${info.toDo.length} proteins to do, ${info.proteins.length - info.toDo.length} already done`));
+      : `${search.length} proteins to search, ${info.proteins.length - info.toDo.length} already done${found.size ? `, ${found.size} copied from other feature sets` : ''}`));
+    if (found.size > 0) await bringOver({ run, found, libraryDir: info.config.libraryDir, setDir: set.dir, setKey: info.key, settings, profile, user: req.user });
   }
 
   async function mustBeIdle(config, run) {
