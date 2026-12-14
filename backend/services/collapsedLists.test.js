@@ -35,3 +35,14 @@ test('the results of a screen are open at once, best first, with the graph', () 
   assert.match(source, /defaultSort: BEST_FIRST/);
   assert.match(source, /<ResultsPlot /);
 });
+
+test('screens and MSA runs already made are shown to everybody who reads the project, whatever else is missing', () => {
+  const tab = fs.readFileSync(path.join(__dirname, '../../frontend/components/ScreenTab.js'), 'utf8');
+  // with no saved list, an unconfirmed bait or no write access the results and the runs still show
+  const noLists = tab.slice(tab.indexOf('if (lists.length === 0)'), tab.indexOf('return (', tab.indexOf('if (lists.length === 0)') + 200));
+  assert.match(noLists, /<ScreenRuns /);
+  assert.match(noLists, /<MsaTab [^>]*canEdit=\{false\}/);
+  assert.match(tab, /canEdit === false && project && <MsaTab /);
+  const unconfirmed = tab.slice(tab.indexOf("target.status !== 'confirmed'"), tab.indexOf('if (lists === null)'));
+  assert.match(unconfirmed, /<ScreenRuns /);
+});

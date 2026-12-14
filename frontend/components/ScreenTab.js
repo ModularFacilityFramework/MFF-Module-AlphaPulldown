@@ -53,11 +53,13 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
   // Choosing a list (or opening the page) makes its proteins the run's proteins.
   useEffect(() => { prepare(); }, [prepare]);
 
+  // Screens and runs already made are shown whatever else is missing: whoever reads the project sees them.
   if (!target || target.status !== 'confirmed') {
     return (
       <div className={styles.panel}>
         <p>Confirm the bait first.</p>
         {onNavigate && <button type="button" className={styles.btnBlue} onClick={() => onNavigate('target')}>Go to the Bait tab</button>}
+        {target && <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />}
       </div>
     );
   }
@@ -67,6 +69,8 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
       <div className={styles.panel}>
         <p>Save a list of candidates first: the features are made for the bait and for the proteins of one saved list.</p>
         {onNavigate && <button type="button" className={styles.btnBlue} onClick={() => onNavigate('baits')}>Go to the Candidates tab</button>}
+        {project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
+        <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
       </div>
     );
   }
@@ -92,7 +96,8 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
           {prepared.ownSequences > 0 ? `; ${count(prepared.ownSequences)} sequence${prepared.ownSequences === 1 ? ' is' : 's are'} not a protein of the proteome as it is` : ''}.
         </p>
       )}
-      {prepared && !preparing && project && <MsaTab key={`${project.id}:${prepared.listId}`} coreApi={coreApi} project={project} onChanged={prepare} />}
+      {prepared && !preparing && project && <MsaTab key={`${project.id}:${prepared.listId}`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={canEdit} />}
+      {canEdit === false && project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
       {prepared && !preparing && <ScreenPlanner key={`${target.id}:${prepared.listId}`} coreApi={coreApi} target={target} listId={prepared.listId} onStarted={setNewestId} />}
       {canEdit === false && <p className={styles.hint}>{READ_ONLY_REASON}</p>}
       <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />

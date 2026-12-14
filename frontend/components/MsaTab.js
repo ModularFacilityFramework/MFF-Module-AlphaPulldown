@@ -98,7 +98,7 @@ function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
   );
 }
 
-function RunCard({ run, open, onToggle, onCancel, onDelete, busy }) {
+function RunCard({ run, open, onToggle, onCancel, onDelete, busy, canAct = true }) {
   const done = run.progress.searched + run.progress.skipped;
   const percent = run.total > 0 ? Math.min(100, Math.round((done / run.total) * 100)) : 0;
   const seconds = runSeconds(run);
@@ -110,8 +110,8 @@ function RunCard({ run, open, onToggle, onCancel, onDelete, busy }) {
         {run.slurmJobId && <span className={styles.muted}>{`Slurm job ${run.slurmJobId}`}</span>}
         <span className={styles.spacer} />
         <button type="button" className={styles.btnBlue} onClick={onToggle}>{open ? 'Hide details' : 'Details'}</button>
-        {run.active && <button type="button" className={styles.btnRed} onClick={onCancel} disabled={busy}>Cancel</button>}
-        {!run.active && <button type="button" className={styles.btnGray} onClick={onDelete} disabled={busy}>Delete</button>}
+        {canAct && run.active && <button type="button" className={styles.btnRed} onClick={onCancel} disabled={busy}>Cancel</button>}
+        {canAct && !run.active && <button type="button" className={styles.btnGray} onClick={onDelete} disabled={busy}>Delete</button>}
       </div>
       <div className={styles.bar}><div className={styles.barFill} style={{ width: `${percent}%` }} /></div>
       <div className={styles.runMeta}>
@@ -198,7 +198,8 @@ function RunDetail({ api, projectId, run }) {
   );
 }
 
-function MsaTab({ coreApi, project, onChanged }) {
+// canEdit false: somebody who may only read the project sees the runs, not the plan or the buttons.
+function MsaTab({ coreApi, project, onChanged, canEdit }) {
   const { api } = coreApi;
   const projectId = project.id;
   const [plan, setPlan] = useState(null);
@@ -229,15 +230,15 @@ function MsaTab({ coreApi, project, onChanged }) {
     setError('');
   }, [projectId]);
 
-  useEffect(() => { loadPlan(); }, [loadPlan]);
+  useEffect(() => { if (canEdit !== false) loadPlan(); }, [loadPlan, canEdit]);
   useEffect(() => { loadRuns(); }, [loadRuns]);
 
   const anyActive = !!runs && runs.some(r => r.active);
   useEffect(() => {
     if (!anyActive) return undefined;
-    const timer = setInterval(() => { loadRuns(); loadPlan(); }, POLL_MS);
+    const timer = setInterval(() => { loadRuns(); if (canEdit !== false) loadPlan(); }, POLL_MS);
     return () => clearInterval(timer);
-  }, [anyActive, loadRuns, loadPlan]);
+  }, [anyActive, loadRuns, loadPlan, canEdit]);
 
   function start() {
     setStarting(true);
@@ -261,7 +262,7 @@ function MsaTab({ coreApi, project, onChanged }) {
   return (
     <div>
       {error && <p className={styles.errorText}>{error}</p>}
-      <PlanPanel plan={plan} redo={redo} onRedo={setRedo} onStart={start} starting={starting} />
+      {canEdit !== false && <PlanPanel plan={plan} redo={redo} onRedo={setRedo} onStart={start} starting={starting} />}
 
       <h4 className={styles.sectionTitle}>Runs</h4>
       {runs === null && <p className={styles.muted}>Loading...</p>}
@@ -272,6 +273,7 @@ function MsaTab({ coreApi, project, onChanged }) {
             run={run}
             open={openId === run.id}
             busy={busyId === run.id}
+            canAct={canEdit !== false && run.canChange !== false}
             onToggle={() => setOpenId(openId === run.id ? null : run.id)}
             onCancel={() => act(run, () => api.post(`${base}/${run.id}/cancel`))}
             onDelete={() => act(run, () => api.delete(`${base}/${run.id}`))}
