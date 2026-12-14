@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { DEFAULT_RULE, cleanRule, rankFolds, membersOf, judgeValue } = require('./screenShortlist');
+const { DEFAULT_RULE, cleanRule, rankFolds, membersOf, judgeValue, criteriaOf } = require('./screenShortlist');
 
 const fold = (ord, candidate, s, extra = {}) => ({
   ord, candidate, control: null, state: 'done',
@@ -82,4 +82,11 @@ test('one fold per candidate unless asked otherwise', () => {
 test('judge columns are found by name', () => {
   assert.strictEqual(judgeValue({ ipSAE_max: 0.5 }, ['ipsae']), 0.5);
   assert.strictEqual(judgeValue(null, ['ipsae']), null);
+});
+
+test('ipSAE and pDockQ2 are AlphaJudge\'s interface columns, not the setting that has ipsae in its name', () => {
+  const judge = { ipsae_pae_cutoff: 10, 'pDockQ/mpDockQ': 0.3, interface_pDockQ2: 0.21, interface_ipSAE: 0.33 };
+  const found = criteriaOf({ judge });
+  assert.strictEqual(found.ipsae, 0.33);
+  assert.strictEqual(found.pdockq2, 0.21);
 });

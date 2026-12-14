@@ -128,7 +128,7 @@ function Results({ coreApi, run }) {
   );
 }
 
-function ModelRuns({ coreApi, screen, canEdit, shortlistVersion }) {
+function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) {
   const locked = canEdit === false || (screen && screen.mine === false);
   const { api } = coreApi;
   const sid = screen.id;
@@ -136,6 +136,7 @@ function ModelRuns({ coreApi, screen, canEdit, shortlistVersion }) {
   const [seeds, setSeeds] = usePageState(`modelling:seeds:${sid}`, 1, v => Number.isInteger(v));
   const [templates, setTemplates] = usePageState(`modelling:templates:${sid}`, true, v => typeof v === 'boolean');
   const [openId, setOpenId] = usePageState(`modelling:open:${sid}`, null, v => v === null || Number.isInteger(v));
+  const [also, setAlso] = usePageState(`modelling:also:${sid}`, [], v => Array.isArray(v) && v.every(Number.isInteger));
   const [plan, setPlan] = useState(null);
   const [runs, setRuns] = useState(null);
   const [error, setError] = useState('');
@@ -153,23 +154,33 @@ function ModelRuns({ coreApi, screen, canEdit, shortlistVersion }) {
   }, [anyActive, load]);
 
   const request = JSON.stringify({ engines, seeds, templates });
+  // this screen, and the other screens of the bait ticked below (only those that still exist)
+  const chosen = others.filter(s => also.includes(s.id));
+  const targets = [screen, ...chosen];
+  const targetIds = targets.map(s => s.id).join(',');
   useEffect(() => {
     let alive = true;
     setPlan(null);
     const timer = setTimeout(() => {
-      api.post(`/alphapulldown/screens/${sid}/models/preview`, JSON.parse(request))
-        .then(res => { if (alive) setPlan(res.data); })
+      Promise.all(targetIds.split(',').map(id => api.post(`/alphapulldown/screens/${id}/models/preview`, JSON.parse(request)).then(res => ({ id: Number(id), ...res.data }))))
+        .then(all => { if (alive) setPlan(all); })
         .catch(err => { if (alive) setError(message(err)); });
     }, 400);
     return () => { alive = false; clearTimeout(timer); };
-  }, [api, sid, request, shortlistVersion]);
+  }, [api, targetIds, request, shortlistVersion]);
 
   const toggle = key => setEngines(engines.includes(key) ? engines.filter(e => e !== key) : [...engines, key]);
+  const toggleAlso = id => setAlso(also.includes(id) ? also.filter(i => i !== id) : [...also, id]);
+  // the screens with something to model; one run for each, all with the ticked engines
+  const ready = plan ? plan.filter(p => p.problems.length === 0) : [];
+  const problems = plan ? plan.filter(p => p.problems.length > 0) : [];
   const start = () => {
     setStarting(true);
-    api.post(`/alphapulldown/screens/${sid}/models`, JSON.parse(request))
-      .then(res => { setOpenId(res.data.id); return load(); })
-      .catch(err => setError(message(err)))
+    setError('');
+    // one after the other: each run is sent to ABCFold before the next is made
+    ready.reduce((chain, p) => chain.then(() => api.post(`/alphapulldown/screens/${p.id}/models`, JSON.parse(request)).then(res => { if (p.id === sid || !openId) setOpenId(res.data.id); })), Promise.resolve())
+      .then(() => load())
+      .catch(err => { setError(message(err)); load(); })
       .finally(() => setStarting(false));
   };
   const act = promise => promise.then(load).catch(err => setError(message(err)));
@@ -192,15 +203,25 @@ function ModelRuns({ coreApi, screen, canEdit, shortlistVersion }) {
           <input type="checkbox" checked={templates} disabled={!onlyAf3} onChange={e => setTemplates(e.target.checked)} /><HelpTip tab="modelling" tipKey="templates"><span>Templates</span></HelpTip>
         </label>
       </div>
-      {plan && plan.problems.length > 0 && <p className={styles.warningBanner}>{plan.problems[0]}</p>}
-      {plan && plan.problems.length === 0 && (
+      {others.length > 0 && (
+        <div className={styles.controls} data-also-screens>
+          <span>Also model the shortlists of</span>
+          {others.map(s => (
+            <label key={s.id} className={styles.checkboxField}>
+              <input type="checkbox" checked={also.includes(s.id)} onChange={() => toggleAlso(s.id)} /><span>{`${s.name} · ${formatDateTime(s.createdAt)}`}</span>
+            </label>
+          ))}
+        </div>
+      )}
+      {problems.map(p => <p key={p.id} className={styles.warningBanner}>{targets.length > 1 ? `${(targets.find(s => s.id === p.id) || {}).name || `Screen ${p.id}`}: ${p.problems[0]}` : p.problems[0]}</p>)}
+      {ready.length > 0 && (
         <p className={styles.hint}>
-          {`${count(plan.folds)} fold${plan.folds === 1 ? '' : 's'}, ${count(plan.engines.length)} engine${plan.engines.length === 1 ? '' : 's'}, ${count(plan.seeds)} seed${plan.seeds === 1 ? '' : 's'} each. ${plan.note}`}
-          {plan.proteinsWithFeatures < plan.proteins ? ` ${count(plan.proteins - plan.proteinsWithFeatures)} of ${count(plan.proteins)} proteins have no stored features; ABCFold searches for them itself.` : ''}
+          {`${count(ready.reduce((n, p) => n + p.folds, 0))} fold${ready.reduce((n, p) => n + p.folds, 0) === 1 ? '' : 's'}${ready.length > 1 ? ` from ${count(ready.length)} screens` : ''}, ${count(ready[0].engines.length)} engine${ready[0].engines.length === 1 ? '' : 's'}, ${count(ready[0].seeds)} seed${ready[0].seeds === 1 ? '' : 's'} each. ${ready[0].note}`}
+          {ready.some(p => p.proteinsWithFeatures < p.proteins) ? ` ${count(ready.reduce((n, p) => n + p.proteins - p.proteinsWithFeatures, 0))} proteins have no stored features; ABCFold searches for them itself.` : ''}
         </p>
       )}
       {error && <p className={styles.errorText} role="alert">{error}</p>}
-      <button type="button" className={styles.btnBlue} disabled={locked || starting || !plan || plan.problems.length > 0} onClick={start}>{starting ? 'Starting…' : 'Model the shortlist'}</button>
+      <button type="button" className={styles.btnBlue} disabled={locked || starting || ready.length === 0} onClick={start}>{starting ? 'Starting…' : ready.length > 1 ? `Model the ${count(ready.length)} shortlists` : 'Model the shortlist'}</button>
 
       {runs && runs.length > 0 && (
         <div>

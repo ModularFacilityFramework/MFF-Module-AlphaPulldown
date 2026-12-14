@@ -19,10 +19,19 @@ test('the collapsible list is closed at first and keeps its state for the user',
 test('every long candidate list sits inside it', () => {
   const places = {
     'components/CandidatesTab.js': /<CollapsibleList[^>]*>\s*<CandidateTable /,
-    'components/screen/ScreenRuns.js': /<CollapsibleList[^>]*>[\s\S]*<table className=\{styles\.table\}>[\s\S]*<\/CollapsibleList>/,
     'components/SummaryTab.js': /<CollapsibleList[^>]*>[\s\S]*<table className=\{styles\.table\}>[\s\S]*<\/CollapsibleList>\s*\{open && <Detail/
   };
   for (const [file, pattern] of Object.entries(places)) {
     assert.match(read(file), pattern, `${file} shows its candidate list outside CollapsibleList`);
   }
+});
+
+// User's order (14/12/2026): the results of a screen are open at once, with no
+// expand click, sorted best first and plotted. This replaces the 09/12 rule for
+// that one page.
+test('the results of a screen are open at once, best first, with the graph', () => {
+  const source = read('components/screen/ScreenRuns.js');
+  assert.doesNotMatch(source, /CollapsibleList/);
+  assert.match(source, /defaultSort: BEST_FIRST/);
+  assert.match(source, /<ResultsPlot /);
 });

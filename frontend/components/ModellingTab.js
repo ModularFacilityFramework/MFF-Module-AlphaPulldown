@@ -52,7 +52,7 @@ function ModellingTab({ coreApi, target, canEdit, onNavigate }) {
         </select>
       </label>
       <Shortlist key={`s${chosen.id}`} coreApi={coreApi} screen={chosen} canEdit={canEdit} onChanged={() => setVersion(v => v + 1)} />
-      <ModelRuns key={`m${chosen.id}`} coreApi={coreApi} screen={chosen} canEdit={canEdit} shortlistVersion={version} />
+      <ModelRuns key={`m${chosen.id}`} coreApi={coreApi} screen={chosen} others={usable.filter(s => s.id !== chosen.id)} canEdit={canEdit} shortlistVersion={version} />
     </div>
   );
 }

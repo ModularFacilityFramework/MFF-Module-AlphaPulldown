@@ -64,7 +64,7 @@ export function foldsToCsv(folds) {
     return [
       f.spec, f.candidate, f.candidateDescription, f.pattern, f.control, f.residues, f.state, f.seconds,
       s.iptm, s.ptm, s.rankingScore, s.interfaceIptmBest, s.interfaceIptmMean, s.interfacePaeMinBest,
-      judgeValue(s.judge, ['ipsae']), judgeValue(s.judge, ['pdockq2']), s.hasClash
+      judgeValue(s.judge, ['interface_ipsae', 'ipsae']), judgeValue(s.judge, ['interface_pdockq2', 'pdockq2']), s.hasClash
     ].map(cell).join(',');
   });
   return `${[head.join(','), ...lines].join('\n')}\n`;

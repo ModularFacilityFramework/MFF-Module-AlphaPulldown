@@ -43,6 +43,7 @@ const MAX_FOLDS_LISTED = 5000;
 const MAX_LISTED_SCREENS = 50;
 const RESULTS_READ_PER_REFRESH = 150;
 const LOG_TAIL_BYTES = 64 * 1024;
+const MAX_MODEL_BYTES = 40 * 1024 * 1024;
 const MAX_RUN_FILE_BYTES = 8 * 1024 * 1024;
 const UNKNOWN_STATE = 'UNKNOWN';
 const NOT_SUBMITTED = 'NOT_SUBMITTED';
@@ -505,6 +506,28 @@ module.exports = function buildRouter(coreApi) {
         };
       })
     });
+  }));
+
+  // GET /screens/:sid/folds/:ord/model - the model file of one finished fold
+  router.get('/screens/:sid/folds/:ord/model', ...guard, withConn('Failed to read the model', async (req, res, conn) => {
+    const { screen, link } = await screenOf(conn, req);
+    const workspace = await workspaceFor(coreApi, req, screen.owner_id);
+    if (!workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
+    const [fold] = await conn.query('SELECT batch_id, ord, scores_json FROM alphapulldown_screen_folds WHERE screen_id = ? AND ord = ?', [screen.id, Number(req.params.ord)]);
+    const model = fold ? String((parseJson(fold.scores_json, {}) || {}).model || '') : '';
+    const [batch] = fold ? await conn.query('SELECT seq FROM alphapulldown_screen_batches WHERE id = ?', [fold.batch_id]) : [];
+    if (!model || !batch) throw httpError(404, 'This result has no model.');
+    const folder = path.join(screenPath(workspace, link, screen), `batch-${batch.seq}`, 'folds', String(fold.ord));
+    const file = path.join(folder, model);
+    if (!file.startsWith(folder + path.sep)) throw httpError(404, 'This result has no model.');
+    let text;
+    try {
+      text = await workspaceFiles.readFile(workspace.path, file, undefined, { maxBytes: MAX_MODEL_BYTES });
+    } catch (err) {
+      if (err.code === 'ENOENT' || err.outsideWorkspace) throw httpError(404, 'This result has no model.');
+      throw err;
+    }
+    res.type('text/plain').send(text);
   }));
 
   // GET /screens/:sid/log?file=slurm.out|slurm.err|fold&batch=N&ord=N

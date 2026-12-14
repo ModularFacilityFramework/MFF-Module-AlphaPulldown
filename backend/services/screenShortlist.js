@@ -62,8 +62,8 @@ function criteriaOf(scores) {
   return {
     iptm: finite(s.iptm),
     interfaceIptm: finite(s.interfaceIptmBest),
-    ipsae: judgeValue(s.judge, ['ipsae']),
-    pdockq2: judgeValue(s.judge, ['pdockq2']),
+    ipsae: judgeValue(s.judge, ['interface_ipsae', 'ipsae']),
+    pdockq2: judgeValue(s.judge, ['interface_pdockq2', 'pdockq2']),
     pae: finite(s.interfacePaeMinBest)
   };
 }

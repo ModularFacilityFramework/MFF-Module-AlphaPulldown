@@ -89,7 +89,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
       {prepared && !preparing && (
         <p className={styles.muted} data-prepared>
           {`${count(prepared.baitChains)} bait chain${prepared.baitChains === 1 ? '' : 's'} and ${count(prepared.candidates)} candidates`}
-          {prepared.ownSequences > 0 ? `; ${count(prepared.ownSequences)} sequence${prepared.ownSequences === 1 ? ' is' : 's are'} not a protein of the proteome as it is, so ${prepared.ownSequences === 1 ? 'it is' : 'they are'} searched for this project alone` : ''}.
+          {prepared.ownSequences > 0 ? `; ${count(prepared.ownSequences)} sequence${prepared.ownSequences === 1 ? ' is' : 's are'} not a protein of the proteome as it is` : ''}.
         </p>
       )}
       {prepared && !preparing && project && <MsaTab key={`${project.id}:${prepared.listId}`} coreApi={coreApi} project={project} onChanged={prepare} />}
