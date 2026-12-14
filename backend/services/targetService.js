@@ -272,6 +272,31 @@ async function deleteTarget(conn, targetId) {
 // meet `where` (a condition on project_id and owner_id): the link rows of a
 // Science project (one per user who has work in it), or the old work shown
 // under the Project template.
+// What is known of each protein of a bait, from what was stored when it was
+// saved and checked (nothing is fetched here): a chain taken from UniProt
+// keeps the UniProt entry; a pasted sequence that matched a protein of the
+// proteome keeps that protein. One line per protein, in chain order.
+function identitiesOf(chainRows, organism) {
+  const seen = new Set();
+  const out = [];
+  for (const c of chainRows.slice().sort((a, b) => a.position - b.position)) {
+    let found = null;
+    const u = parseJson(c.uniprot_json);
+    if (c.origin === 'uniprot' && c.accession) {
+      found = { accession: c.accession, gene: (u && u.gene) || '', protein: (u && u.name) || '', organism: (u && u.organism) || organism || '', entry: (u && u.entry) || '' };
+    } else if (c.validation_status === 'matched') {
+      const match = parseJson(c.validation_json, {}).match;
+      if (match && match.accession) {
+        found = { accession: match.accession, gene: match.gene || '', protein: match.description || '', organism: organism || '', entry: match.entry || '' };
+      }
+    }
+    if (!found || seen.has(found.accession)) continue;
+    seen.add(found.accession);
+    out.push(found);
+  }
+  return out;
+}
+
 async function listTargets(conn, where, params) {
   const rows = await conn.query(
     `SELECT t.id, t.name, t.status, t.genome_organism, t.genome_upid, t.genome_json, t.updated_at, t.confirmed_at,
@@ -279,10 +304,22 @@ async function listTargets(conn, where, params) {
      FROM alphapulldown_targets t WHERE ${where} ORDER BY t.id`,
     params
   );
+  const ids = rows.map(r => Number(r.id));
+  const chainRows = ids.length ? await conn.query(
+    `SELECT target_id, position, origin, accession, uniprot_json, validation_status, validation_json
+     FROM alphapulldown_target_chains WHERE target_id IN (${ids.map(() => '?').join(', ')})`, ids
+  ) : [];
+  const byTarget = new Map();
+  for (const c of chainRows) {
+    const key = Number(c.target_id);
+    if (!byTarget.has(key)) byTarget.set(key, []);
+    byTarget.get(key).push(c);
+  }
   return rows.map(r => ({
     id: Number(r.id),
     name: r.name,
     status: r.status,
+    proteins: identitiesOf(byTarget.get(Number(r.id)) || [], r.genome_organism || ''),
     genome: r.genome_upid ? `${r.genome_organism || ''} (${r.genome_upid})`.trim() : '',
     genomeSplit: (({ reviewedCount, unreviewedCount }) => splitText(reviewedCount, unreviewedCount))(parseJson(r.genome_json, {})),
     chains: Number(r.chain_count),
@@ -303,5 +340,6 @@ module.exports = {
   libraryVersionFor,
   checkChains,
   deleteTarget,
-  listTargets
+  listTargets,
+  identitiesOf
 };
