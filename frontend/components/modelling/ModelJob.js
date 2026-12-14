@@ -1,0 +1,176 @@
+// One finished (or stopped) modelling job, read from the ABCFold module and
+// shown here: every model with its numbers, the structure of the chosen model,
+// and the job's logs. Nothing here sends the user to the ABCFold module.
+import React, { useEffect, useMemo, useState } from 'react';
+import styles from '../../styles/SequencesTab.module.css';
+import { usePageState } from '../../utils/pageState';
+import { HelpIcon } from '../../utils/help';
+import modelStyles from '../../styles/ModelJob.module.css';
+import { formatDateTime } from '../../utils/dates';
+import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { formatScore } from '../../utils/screenPatterns';
+import { engineLabel, jobStateText } from '../../utils/modelling';
+import StructureView from './StructureView';
+import LogViewer from '../LogViewer';
+
+const message = err => err.response?.data?.error || err.message;
+const keyOf = (engine, m) => `${engine}:${m.seed}:${m.sample}`;
+
+function save(name, blob) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function Log({ api, base, which }) {
+  const [log, setLog] = useState(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let alive = true;
+    setLog(null);
+    setError('');
+    api.get(`${base}/log`, { params: { which } })
+      .then(res => { if (alive) setLog(res.data); })
+      .catch(err => { if (alive) setError(message(err)); });
+    return () => { alive = false; };
+  }, [api, base, which]);
+  if (error) return <p className={styles.errorText}>{error}</p>;
+  if (!log) return <p className={styles.muted}>Reading the log…</p>;
+  if (!log.text) return <p className={styles.muted}>This log is empty or not written yet.</p>;
+  return (
+    <div>
+      {log.truncated && <p className={styles.hint}>Only the end of the log is shown.</p>}
+      <LogViewer text={log.text} />
+    </div>
+  );
+}
+
+function ModelJob({ coreApi, run, foldOrd, onClose }) {
+  const { api } = coreApi;
+  const base = `/alphapulldown/models/${run.id}/jobs/${foldOrd}`;
+  const [job, setJob] = useState(null);
+  const [error, setError] = useState('');
+  const [picked, setPicked] = usePageState(`modelling:model:${run.id}:${foldOrd}`, '', v => typeof v === 'string');
+  const [logName, setLogName] = usePageState(`modelling:log:${run.id}:${foldOrd}`, '', v => v === '' || v === 'out' || v === 'err');
+  const [structure, setStructure] = useState({ key: '', text: null, error: '' });
+
+  useEffect(() => {
+    let alive = true;
+    setJob(null);
+    setError('');
+    api.get(base)
+      .then(res => { if (alive) setJob(res.data); })
+      .catch(err => { if (alive) setError(message(err)); });
+    return () => { alive = false; };
+  }, [api, base]);
+
+  const models = useMemo(() => (job ? job.engines.flatMap(e => e.models.map(m => ({ ...m, engine: e.engine, key: keyOf(e.engine, m) }))) : []), [job]);
+  const chosen = models.find(m => m.key === picked) || models.find(m => m.best && m.file) || models.find(m => m.file) || null;
+  const table = useSortedRows(models, {
+    engine: { value: m => engineLabel(m.engine), type: 'text' },
+    seed: { value: m => m.seed, type: 'number' },
+    sample: { value: m => m.sample, type: 'number' },
+    interface: { value: m => m.interfaceIptm, type: 'number' },
+    iptm: { value: m => m.iptm, type: 'number' },
+    ptm: { value: m => m.ptm, type: 'number' },
+    rank: { value: m => m.rankingScore, type: 'number' },
+    plddt: { value: m => m.plddt, type: 'number' }
+  }, { rememberAs: 'alphapulldown.modelling.models' });
+
+  const chosenFile = chosen ? chosen.file : null;
+  const chosenKey = chosen ? chosen.key : '';
+  useEffect(() => {
+    if (!chosenFile) { setStructure({ key: '', text: null, error: '' }); return undefined; }
+    let alive = true;
+    setStructure({ key: chosenKey, text: null, error: '' });
+    api.get(`${base}/model`, { params: { file: chosenFile }, responseType: 'text', transformResponse: [d => d] })
+      .then(res => { if (alive) setStructure({ key: chosenKey, text: res.data, error: '' }); })
+      .catch(err => { if (alive) setStructure({ key: chosenKey, text: null, error: message(err) }); });
+    return () => { alive = false; };
+  }, [api, base, chosenFile, chosenKey]);
+
+  if (error) return <p className={styles.errorText}>{error}</p>;
+  if (!job) return <p className={styles.muted}>Reading the job…</p>;
+  const download = () => {
+    const extension = chosenFile.endsWith('.pdb') ? 'pdb' : 'cif';
+    save(`${run.name}_${job.candidate || 'fold'}_${chosen.engine}_s${chosen.seed}_${chosen.sample}.${extension}`.replace(/[^A-Za-z0-9_.-]+/g, '_'), new Blob([structure.text], { type: 'text/plain' }));
+  };
+  const clash = models.some(m => m.clash);
+  return (
+    <div className={styles.panel} data-model-job>
+      <p>
+        <strong>{job.candidate || `Fold ${job.foldOrd}`}</strong>{` · ${job.pattern} · ${jobStateText(job)}`}
+        {job.startedAt ? ` · started ${formatDateTime(job.startedAt)}` : ''}{job.endedAt ? ` · ended ${formatDateTime(job.endedAt)}` : ''}{' '}
+        <button type="button" className={styles.btnGray} onClick={onClose}>Close</button>
+      </p>
+      {job.error && <p className={styles.warningBanner}>{job.error}</p>}
+      {job.problem && <p className={styles.warningBanner}>{`The scores could not be read just now: ${job.problem}`}</p>}
+      {job.diagnosis && (job.diagnosis.failureReason || job.diagnosis.stage) && (
+        <p className={styles.warningBanner}>{`${job.diagnosis.stage ? `Stopped at: ${job.diagnosis.stage}. ` : ''}${job.diagnosis.failureReason || ''}${job.diagnosis.exitCode !== null ? ` (exit code ${job.diagnosis.exitCode})` : ''}`}</p>
+      )}
+      {models.length === 0 ? <p className={styles.muted}>{job.state === 'COMPLETED' ? 'ABCFold gave no models for this job.' : 'No model yet.'}</p> : (
+        <div>
+          <h4 className={styles.sectionTitle}>Models <HelpIcon page="modelling" anchor="models" label="Help on the models" /></h4>
+          {clash && <p className={styles.hint}>A model marked "clash" has atoms too close together.</p>}
+          <div className={styles.tableWrapper}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <SortHeader table={table} column="engine">Engine</SortHeader>
+                  <SortHeader table={table} column="seed" className={styles.numeric}>Seed</SortHeader>
+                  <SortHeader table={table} column="sample" className={styles.numeric}>Sample</SortHeader>
+                  <SortHeader table={table} column="interface" className={styles.numeric}>Interface ipTM</SortHeader>
+                  <SortHeader table={table} column="iptm" className={styles.numeric}>ipTM</SortHeader>
+                  <SortHeader table={table} column="ptm" className={styles.numeric}>pTM</SortHeader>
+                  <SortHeader table={table} column="rank" className={styles.numeric}>Ranking score</SortHeader>
+                  <SortHeader table={table} column="plddt" className={styles.numeric}>pLDDT</SortHeader>
+                  <th>Notes</th>
+                </tr>
+              </thead>
+              <tbody>
+                {table.rows.map(m => (
+                  <tr key={m.key} onClick={() => m.file && setPicked(m.key)} className={[m.file ? modelStyles.clickRow : '', chosen && chosen.key === m.key ? modelStyles.picked : ''].join(' ')}>
+                    <td>{engineLabel(m.engine)}</td>
+                    <td className={styles.numeric}>{m.seed}</td>
+                    <td className={styles.numeric}>{m.sample}</td>
+                    <td className={styles.numeric}>{formatScore(m.interfaceIptm)}</td>
+                    <td className={styles.numeric}>{formatScore(m.iptm)}</td>
+                    <td className={styles.numeric}>{formatScore(m.ptm)}</td>
+                    <td className={styles.numeric}>{formatScore(m.rankingScore)}</td>
+                    <td className={styles.numeric}>{m.plddt === null ? '' : m.plddt.toFixed(1)}</td>
+                    <td>{[m.best ? 'best' : '', m.clash ? 'clash' : '', chosen && chosen.key === m.key ? 'shown below' : ''].filter(Boolean).join(', ')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {chosen && !chosen.file && <p className={styles.muted}>ABCFold has no structure file for this model.</p>}
+          {chosen && chosen.file && (
+            <div>
+              <h4 className={styles.sectionTitle}>{`Structure of ${engineLabel(chosen.engine)}, seed ${chosen.seed}, sample ${chosen.sample}`} <HelpIcon page="modelling" anchor="structure" label="Help on the structure" /></h4>
+              {structure.error && <p className={styles.errorText}>{structure.error}</p>}
+              {!structure.error && structure.text === null && <p className={styles.muted}>Reading the model…</p>}
+              {structure.text !== null && structure.key === chosen.key && (
+                <div>
+                  <StructureView text={structure.text} rememberAs="alphapulldown.modelling.structure" />
+                  <button type="button" className={styles.btnBlue} onClick={download}>Download the model</button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      <h4 className={styles.sectionTitle}>Logs <HelpIcon page="modelling" anchor="logs" label="Help on the logs" /></h4>
+      <div className={styles.controls}>
+        <button type="button" className={logName === 'out' ? styles.btnBlue : styles.btnGray} onClick={() => setLogName(logName === 'out' ? '' : 'out')}>Output log</button>
+        <button type="button" className={logName === 'err' ? styles.btnBlue : styles.btnGray} onClick={() => setLogName(logName === 'err' ? '' : 'err')}>Error log</button>
+      </div>
+      {logName && <Log api={api} base={base} which={logName} />}
+    </div>
+  );
+}
+
+export default ModelJob;

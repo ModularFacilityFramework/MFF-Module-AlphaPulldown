@@ -1,0 +1,14 @@
+.view {
+  border: 1px solid var(--line);
+  background: var(--surface-alt);
+  border-radius: 4px;
+  cursor: grab;
+  touch-action: none;
+  max-width: 100%;
+}
+.view:active { cursor: grabbing; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; margin: 6px 0; color: var(--ink-muted); font-size: 0.9em; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
+.picked { background: var(--surface-hover); }
+.clickRow { cursor: pointer; }
+.cols { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }

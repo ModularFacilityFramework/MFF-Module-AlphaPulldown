@@ -79,9 +79,33 @@ const finite = v => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 // chains of the model are assumed to follow the order the fold was sent in
 // (checked on one chain only by the ABCFold module, so the interface value is
 // shown as unchecked until a real multi-chain job has been compared).
-function summariseScores(answer, foldChains) {
+// The interface ipTM of one model: the best bait-to-candidate entry of its
+// chain-pair matrix (the diagonal is a chain's own score and is never used;
+// an engine whose matrix is not symmetric gives the higher of the two), or
+// null when the matrix does not fit the chains. expected: the role of each chain, in order.
+function interfaceIptm(pair, expected) {
+  if (!Array.isArray(pair) || pair.length !== expected.length || !pair.every(r => Array.isArray(r) && r.length === expected.length)) return null;
+  const values = [];
+  for (let i = 0; i < expected.length; i += 1) {
+    for (let j = 0; j < expected.length; j += 1) {
+      if (expected[i] === 'bait' && expected[j] === 'candidate') {
+        const both = [finite(pair[i][j]), finite(pair[j][i])].filter(v => v !== null);
+        if (both.length) values.push(Math.max(...both));
+      }
+    }
+  }
+  return values.length ? Math.max(...values) : null;
+}
+
+// The role of each chain of a fold, in the order ABCFold gives them.
+function chainRoles(foldChains) {
   const expected = [];
   for (const c of foldChains) for (let k = 0; k < c.copies; k += 1) expected.push(c.role);
+  return expected;
+}
+
+function summariseScores(answer, foldChains) {
+  const expected = chainRoles(foldChains);
   const engines = (answer && Array.isArray(answer.engines) ? answer.engines : []).map(engine => {
     const models = Array.isArray(engine.models) ? engine.models : [];
     const best = engine.best
@@ -94,20 +118,8 @@ function summariseScores(answer, foldChains) {
     out.rankingScore = finite(best.rankingScore);
     out.clash = best.clash === undefined ? null : best.clash;
     out.modelFile = typeof best.modelFile === 'string' ? best.modelFile : null;
-    const pair = best.chainPairIptm;
-    if (Array.isArray(pair) && pair.length === expected.length && pair.every(r => Array.isArray(r) && r.length === expected.length)) {
-      const values = [];
-      for (let i = 0; i < expected.length; i += 1) {
-        for (let j = 0; j < expected.length; j += 1) {
-          if (expected[i] === 'bait' && expected[j] === 'candidate') {
-            const both = [finite(pair[i][j]), finite(pair[j][i])].filter(v => v !== null);
-            // the diagonal is a chain's own score, never used; asymmetric engines: the higher one
-            if (both.length) values.push(Math.max(...both));
-          }
-        }
-      }
-      if (values.length) { out.interfaceIptm = Math.max(...values); out.interfaceChecked = false; }
-    }
+    const value = interfaceIptm(best.chainPairIptm, expected);
+    if (value !== null) { out.interfaceIptm = value; out.interfaceChecked = false; }
     return out;
   });
   return { engines };
@@ -118,4 +130,4 @@ function isFinishedState(state) {
   return FINISHED.includes(String(state || '').trim().split(/[\s+]/)[0].toUpperCase());
 }
 
-module.exports = { ENGINES, ENGINE_LABELS, MAX_JOBS, cleanOptions, effectiveTemplates, problemsOf, jobName, chainLetter, buildJobBody, summariseScores, isFinishedState };
+module.exports = { ENGINES, ENGINE_LABELS, MAX_JOBS, cleanOptions, effectiveTemplates, problemsOf, jobName, chainLetter, buildJobBody, summariseScores, interfaceIptm, chainRoles, isFinishedState };

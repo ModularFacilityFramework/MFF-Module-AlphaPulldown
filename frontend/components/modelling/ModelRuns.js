@@ -11,6 +11,7 @@ import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { formatScore } from '../../utils/screenPatterns';
 import { ENGINES, engineLabel, engineOf, jobStateText } from '../../utils/modelling';
+import ModelJob from './ModelJob';
 
 const message = err => err.response?.data?.error || err.message;
 const POLL_MS = 10000;
@@ -46,6 +47,7 @@ function Results({ coreApi, run }) {
   const { api } = coreApi;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [jobOrd, setJobOrd] = usePageState(`modelling:job:${run.id}`, null, v => v === null || Number.isInteger(v));
 
   useEffect(() => {
     let alive = true;
@@ -100,6 +102,7 @@ function Results({ coreApi, run }) {
                   <SortHeader table={table} column={`${e}:rank`} className={styles.numeric}>{`${engineLabel(e)} ranking score`}</SortHeader>
                 </React.Fragment>
               ))}
+              <th>Details</th>
             </tr>
           </thead>
           <tbody>
@@ -119,11 +122,15 @@ function Results({ coreApi, run }) {
                     </React.Fragment>
                   );
                 })}
+                <td>
+                  <button type="button" className={styles.btnGray} onClick={() => setJobOrd(jobOrd === j.foldOrd ? null : j.foldOrd)}>{jobOrd === j.foldOrd ? 'Close' : 'Open'}</button>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {jobOrd !== null && rows.some(j => j.foldOrd === jobOrd) && <ModelJob key={`${run.id}:${jobOrd}`} coreApi={coreApi} run={run} foldOrd={jobOrd} onClose={() => setJobOrd(null)} />}
     </div>
   );
 }

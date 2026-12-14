@@ -19,6 +19,7 @@ const { mayRead, mustBeOwner, seesAll } = require('../services/staffView');
 const storage = require('../services/projectStorage');
 const { nameLookup } = require('../services/people');
 const { buildSummary } = require('../services/summaryRows');
+const detail = require('../services/modelDetail');
 
 const MAX_FOLDS_READ = 5000;
 const SUBMITS_PER_SYNC = 8;
@@ -364,6 +365,72 @@ module.exports = function buildRouter(coreApi) {
         };
       })
     });
+  }));
+
+  // One job of a run as ABCFold holds it, for anybody who may read the run (ABCFold decides again whether the caller may read the job).
+  async function jobOf(conn, req) {
+    const { run, screen } = await runOf(conn, req);
+    const rows = await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? AND fold_ord = ?', [run.id, Number(req.params.ord)]);
+    if (!rows[0]) throw httpError(404, 'Job not found');
+    const folds = await conn.query('SELECT * FROM alphapulldown_screen_folds WHERE screen_id = ? AND ord = ?', [screen.id, rows[0].fold_ord]);
+    return { run, screen, job: rows[0], fold: folds[0] || null, chains: parseJson(folds[0] && folds[0].chains_json, []) };
+  }
+
+  const reason = got => (got.status === 404 ? 'The ABCFold module does not have this job any more.' : got.error);
+
+  // GET /models/:rid/jobs/:ord - the models of one job with their numbers, and
+  // what stopped it when it did not finish
+  router.get('/models/:rid/jobs/:ord', ...guard, withConn('Failed to read the job', async (req, res, conn) => {
+    const { job, fold, chains } = await jobOf(conn, req);
+    const out = {
+      foldOrd: job.fold_ord, candidate: fold ? fold.candidate : null, pattern: fold ? fold.pattern : '', spec: fold ? fold.spec : '',
+      state: job.state, error: job.last_error, startedAt: job.started_at, endedAt: job.ended_at, abcfoldJobId: job.abcfold_job_id,
+      engines: [], problem: null, diagnosis: null
+    };
+    if (!job.abcfold_job_id) return res.json(out);
+    const token = req.headers.authorization;
+    const got = await abcfold.getScores(coreApi, token, job.abcfold_job_id);
+    if (got.success) out.engines = detail.describeModels(got.data, chains);
+    else out.problem = reason(got);
+    if (job.state !== 'COMPLETED') {
+      const why = await abcfold.getDiagnosis(coreApi, token, job.abcfold_job_id);
+      if (why.success && why.data && why.data.job) {
+        const j = why.data.job;
+        out.diagnosis = { stage: j.stage || null, exitCode: j.exitCode === undefined ? null : j.exitCode, failureReason: j.failureReason || null };
+      }
+    }
+    res.json(out);
+  }));
+
+  // GET /models/:rid/jobs/:ord/model?file= - the structure file of one of the
+  // job's models, as ABCFold has it (only a file ABCFold itself named for the job)
+  router.get('/models/:rid/jobs/:ord/model', ...guard, withConn('Failed to read the model', async (req, res, conn) => {
+    const { job } = await jobOf(conn, req);
+    if (!job.abcfold_job_id) throw httpError(404, 'This job has no model yet.');
+    const token = req.headers.authorization;
+    const scores = await abcfold.getScores(coreApi, token, job.abcfold_job_id);
+    if (!scores.success) throw httpError(scores.status === 404 ? 404 : 502, reason(scores));
+    const file = String(req.query.file || '');
+    if (!detail.modelFilesOf(scores.data).has(file)) throw httpError(404, 'That is not a model of this job.');
+    const got = await abcfold.getFile(coreApi, token, job.abcfold_job_id, file);
+    if (!got.success) throw httpError(got.status === 404 ? 404 : 502, reason(got));
+    if (got.bytes.length > detail.MAX_MODEL_BYTES) throw httpError(413, 'This model file is too large to show here.');
+    res.set('Cache-Control', 'no-store');
+    res.type('text/plain').send(got.bytes);
+  }));
+
+  // GET /models/:rid/jobs/:ord/log?which=out|err - the end of the job's Slurm output or error file
+  router.get('/models/:rid/jobs/:ord/log', ...guard, withConn('Failed to read the log', async (req, res, conn) => {
+    const { job } = await jobOf(conn, req);
+    const name = detail.LOGS[req.query.which];
+    if (!name) throw httpError(400, 'which must be out or err');
+    if (!job.abcfold_job_id) return res.json({ text: '', truncated: false });
+    const got = await abcfold.getFile(coreApi, req.headers.authorization, job.abcfold_job_id, name);
+    if (!got.success) {
+      if (got.status === 404) return res.json({ text: '', truncated: false });
+      throw httpError(502, reason(got));
+    }
+    res.json(detail.tail(got.bytes));
   }));
 
   // POST /models/:rid/retry - jobs that could not be sent go back in the queue

@@ -71,4 +71,30 @@ async function cancelQueued(coreApi, token, jobId) {
   return { success: false, error: text || `ABCFold answered ${r.status}`, status: r.status };
 }
 
-module.exports = { createJob, getJobStatus, getScores, cancelQueued };
+// One file of a job's folder, by its name relative to that folder (the names
+// ABCFold gives in its scores and file list). Answers the bytes; ABCFold sends
+// them raw, so core hands them over as a Buffer (text of an unknown type or a
+// JSON file that core already read are turned back into bytes).
+const FILE_TIMEOUT_MS = 60000;
+async function getFile(coreApi, token, jobId, file) {
+  const r = await callWithToken(coreApi, token, 'abcfold', 'GET', `/jobs/${encodeURIComponent(jobId)}/download`, { params: { file }, timeoutMs: FILE_TIMEOUT_MS });
+  if (!r.ok) return { success: false, error: r.error || `ABCFold answered ${r.status}`, status: r.status };
+  const data = r.data;
+  let bytes;
+  if (Buffer.isBuffer(data)) bytes = data;
+  else if (typeof data === 'string') bytes = Buffer.from(data, 'utf8');
+  else if (data === null || data === undefined) bytes = Buffer.alloc(0);
+  else bytes = Buffer.from(JSON.stringify(data), 'utf8');
+  return { success: true, bytes };
+}
+
+// What stopped a job that did not finish: { job: { status, stage, exitCode,
+// failureReason, ... }, logs: { stderr, stdout, ... } } (the tails of the logs
+// with the server's paths taken out).
+async function getDiagnosis(coreApi, token, jobId) {
+  const r = await callWithToken(coreApi, token, 'abcfold', 'GET', `/jobs/${encodeURIComponent(jobId)}/diagnosis`);
+  if (!r.ok) return { success: false, error: r.error || `ABCFold answered ${r.status}`, status: r.status };
+  return { success: true, data: r.data || {} };
+}
+
+module.exports = { createJob, getJobStatus, getScores, getFile, getDiagnosis, cancelQueued };
