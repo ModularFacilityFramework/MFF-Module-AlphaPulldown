@@ -17,7 +17,7 @@ function ProvenanceView({ record }) {
           <strong>{`${p.organism} `}</strong>
           {`(${p.upid}, UniProt release ${p.release}${p.releaseDate ? ` of ${formatDate(p.releaseDate)}` : ''}, ${p.subset === 'reviewed' ? 'reviewed entries only' : 'all entries'}, ${p.proteins.toLocaleString()} protein${p.proteins === 1 ? '' : 's'} used; proteome SHA-256 ${String(p.sha256 || '').slice(0, 12)})`}
           {p.featureSet
-            ? ` - feature set ${p.featureSet.key} (template cut-off ${formatDate(p.featureSet.maxTemplateDate)})`
+            ? ` - feature set ${p.featureSet.key}${p.featureSet.maxTemplateDate ? ` (template cut-off ${formatDate(p.featureSet.maxTemplateDate)})` : ' (the shared store)'}`
             : ' - features not linked yet'}
         </p>
       ))}

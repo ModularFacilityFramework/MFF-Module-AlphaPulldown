@@ -16,6 +16,8 @@ const files = require('./workspaceFiles');
 const slurm = require('./slurmClient');
 const provenance = require('./provenance');
 const paths = require('./libraryPaths');
+const msaStore = require('./msaStore');
+const reuse = require('./featureReuse');
 const store = require('./libraryStore');
 const siteConfig = require('./siteConfig');
 const serviceSettings = require('./serviceSettings');
@@ -311,9 +313,11 @@ module.exports = function createFeatureRuns(coreApi, db) {
         const settings = await db(conn => serviceSettings.load(conn, (set && set.max_template_date) || new Date().toISOString().slice(0, 10)));
         const asked = retryRule.memoryOf(await own('submit.sh'));
         const memMB = retryRule.memoryMB({ asked, outOfMemory: failure.outOfMemory, setup: settings.msa_mem });
+        // the folder the failed batch was building into
+        const setDir = (await own('sets.txt').catch(() => '')).split('\n')[0] || paths.featureSetDir(libraryDir, run.set_key);
         const [id] = await prepareJobs({
           run: { id: runId }, proteins: [{ name: failure.name, length: record.sequence.length, sequence: record.sequence }],
-          libraryDir, setDir: paths.featureSetDir(libraryDir, run.set_key), settings: { ...settings, msa_mem: `${memMB}M` },
+          libraryDir, setDir, settings: { ...settings, msa_mem: `${memMB}M` },
           user: { id: job.user_id }, method: job.method, hardware: job.hardware
         });
         await db(conn => conn.query('UPDATE alphapulldown_feature_retries SET job_id = ?, memory_mb = ? WHERE from_job_id = ? AND name = ?', [id, memMB, job.id, failure.name]));
@@ -603,13 +607,51 @@ module.exports = function createFeatureRuns(coreApi, db) {
     return failures;
   }
 
-  // Size on disk of the named proteins' files in a set.
-  async function sizeOf(libraryDir, key, names) {
+  // Jobs not finished that still write into a proteome's own feature set are
+  // turned to the shared store, so their remaining proteins skip what is there
+  // and add to it. Each file is replaced whole; the order is such that a
+  // protein starting in between still writes something that can be read.
+  async function retarget(libraryDir, storeDir, settings) {
+    const rows = await db(conn => conn.query("SELECT * FROM alphapulldown_feature_jobs WHERE mode = 'features' AND ingested = 0 AND run_dir <> ''"));
+    let turned = 0;
+    for (const job of rows) {
+      if (plan.isTerminalState(job.state) || !String(job.run_dir).startsWith(runsPrefix)) continue;
+      const dir = path.join(libraryDir, job.run_dir);
+      const own = file => files.readFile(libraryDir, path.join(dir, file), 'utf8', { maxBytes: MAX_TIMINGS_BYTES });
+      try {
+        const sets = (await own('sets.txt')).split('\n').filter(Boolean);
+        if (sets.length !== 1 || sets[0] === storeDir) continue;
+        const names = (await own('msa_names.txt')).split('\n').filter(Boolean);
+        const records = new Map(parseFasta(await own('msa_input.fasta')).map(r => [r.header, r.sequence]));
+        if (!names.every(name => records.has(name))) continue;
+        const proteins = names.map(name => ({ name, length: records.get(name).length, sequence: records.get(name), outDir: storeDir }));
+        const written = plan.buildRunFiles({
+          slug: `ap-features-${job.run_id}`, settings: { ...settings, ...siteConfig.mambaSettings() }, email: '',
+          resources: runPlan.batchResources(settings, proteins.length, 0), proteins, featuresDir: '', redo: false, service: true
+        });
+        const order = ['msa_stems.txt', 'msa_sha.txt', ...Object.keys(written).filter(n => n.startsWith('index/')), 'capture_env.py', 'run_one.sh', 'sets.txt', 'msa_targets.txt'];
+        for (const name of order) {
+          const file = path.join(dir, name);
+          await files.writeFile(libraryDir, `${file}.new`, written[name], { mode: name.endsWith('.sh') ? 0o755 : 0o644, exact: true });
+          await fs.rename(`${file}.new`, file);
+        }
+        turned += 1;
+      } catch (err) {
+        console.error(`[alphapulldown] feature job ${job.id} could not be turned to the shared store:`, err.message);
+      }
+    }
+    return turned;
+  }
+
+  // Size on disk of the features of `proteins` ({ name, sequence }) in a set.
+  async function sizeOf(libraryDir, key, proteins) {
     const dir = paths.featureSetDir(libraryDir, key);
+    const inStore = paths.STORE_KEY.test(key);
     let bytes = 0;
     let found = 0;
-    for (const name of names) {
-      const info = await fs.lstat(path.join(dir, `${name}_af3_input.json.xz`)).catch(() => null);
+    for (const { name, sequence } of proteins) {
+      const stem = inStore ? msaStore.stemOf(reuse.shaOf(sequence)) : name;
+      const info = await fs.lstat(path.join(dir, `${stem}_af3_input.json.xz`)).catch(() => null);
       if (info && info.isFile()) {
         bytes += info.size;
         found += 1;
@@ -631,5 +673,5 @@ module.exports = function createFeatureRuns(coreApi, db) {
     }
   }
 
-  return { topUp, exclusive, dropWaiting, addEvent, jobsOf, attemptsOf, retriesOf, resultsOf, prepareJobs, discard, send, launch, refresh, cancel, sizeOf, isSending: id => sending.has(id), provenance };
+  return { topUp, retarget, exclusive, dropWaiting, addEvent, jobsOf, attemptsOf, retriesOf, resultsOf, prepareJobs, discard, send, launch, refresh, cancel, sizeOf, isSending: id => sending.has(id), provenance };
 };

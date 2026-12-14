@@ -57,23 +57,28 @@ function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
           )}
         </>
       )}
-      {plan.library && plan.library.proteins > 0 && (
+      {plan.shared && plan.proteins > 0 && (
+        <p className={styles.hint}>Features are kept in one shared store, found by sequence, so a protein anybody has searched with these databases is not searched again.</p>
+      )}
+      {!plan.shared && plan.library && plan.library.proteins > 0 && (
         <p className={styles.hint}>
           {`${plan.library.proteins.toLocaleString()} protein${plan.library.proteins === 1 ? '' : 's'} come from library proteomes: their features are built once into the shared library (${plan.library.proteomes.map(p => `${p.organism}, UniProt ${p.release}`).join('; ')}) and linked here, so nobody searches the same protein twice.`}
         </p>
       )}
       {plan.library && plan.library.ownProteins > 0 && plan.library.proteins > 0 && (
-        <p className={styles.hint}>{`${plan.library.ownProteins.toLocaleString()} are your own sequences, searched into the project's folder.`}</p>
+        <p className={styles.hint}>{plan.shared ? `${plan.library.ownProteins.toLocaleString()} are your own sequences.` : `${plan.library.ownProteins.toLocaleString()} are your own sequences, searched into the project's folder.`}</p>
       )}
       {plan.activeRun && <p className={styles.warning}>A run for this project is still going (run {plan.activeRun.id}).</p>}
       {plan.toDo === 0 && plan.proteins > 0 && plan.problems.length === 0 && (
         <p className={styles.hint}>Every protein already has its features - the next tab can start.</p>
       )}
       <div className={styles.controls}>
-        <label className={styles.checkboxField}>
-          <input type="checkbox" checked={redo} onChange={e => onRedo(e.target.checked)} />
-          <span>Search again, even for your own proteins that already have features (shared library features are never rebuilt)</span>
-        </label>
+        {!plan.shared && (
+          <label className={styles.checkboxField}>
+            <input type="checkbox" checked={redo} onChange={e => onRedo(e.target.checked)} />
+            <span>Search again, even for your own proteins that already have features (shared library features are never rebuilt)</span>
+          </label>
+        )}
         <button type="button" className={styles.btnGreen} onClick={onStart} disabled={blocked || starting}>
           {starting ? 'Submitting...' : 'Run'}
         </button>

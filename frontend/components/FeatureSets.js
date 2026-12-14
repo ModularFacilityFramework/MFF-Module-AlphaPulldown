@@ -37,7 +37,7 @@ function FeatureSets({ sets }) {
               <tr key={set.id}>
                 <td className={styles.mono}>{set.key}</td>
                 <td className={styles.numeric}>{set.features.toLocaleString('en-GB')}</td>
-                <td>{formatDate(set.maxTemplateDate)}</td>
+                <td>{set.maxTemplateDate ? formatDate(set.maxTemplateDate) : 'Each protein its own'}</td>
                 <td>
                   {sw
                     ? `${builtWith(set)} (${formatDate(set.environment.capturedAt)})`

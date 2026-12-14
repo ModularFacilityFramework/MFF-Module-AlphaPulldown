@@ -25,6 +25,7 @@ const library = require('../services/libraryService');
 const libraryPaths = require('../services/libraryPaths');
 const { namesWithFeatures } = require('../services/featureFiles');
 const reuse = require('../services/featureReuse');
+const msaStore = require('../services/msaStore');
 const serviceSettings = require('../services/serviceSettings');
 const provenance = require('../services/provenance');
 const manifest = require('../../module.manifest.json');
@@ -67,20 +68,21 @@ module.exports = function buildRouter(coreApi) {
   const page = keys => coreApi.requirePage(keys);
   const { withConn, requireProject } = makeHelpers(coreApi);
 
-  // Proteins whose features another shared set already has are copied into the
-  // set of this run, so the job skips them. Only for the software the shared
-  // features are made with; anything not copied is simply searched.
-  async function takeOver(conn, info, group) {
+  // Proteins computed earlier somewhere else and not yet in the shared store
+  // are copied into it, so the job skips them. Anything not copied is searched.
+  async function takeOver(conn, info) {
     try {
       const service = await serviceSettings.read(conn);
       if (info.settings.env_name !== service.env_name) return;
-      const found = await reuse.find(info.config.libraryDir, {
-        dataDir: info.settings.data_dir, targetKey: group.set.set_key, templateDate: info.settings.max_template_date,
-        proteins: info.proteins.filter(p => p.outDir === group.dir)
+      const { libraryDir } = info.config;
+      const held = await msaStore.held(libraryDir, info.store);
+      const found = await reuse.find(libraryDir, {
+        dataDir: info.settings.data_dir, targetKey: info.store,
+        proteins: info.proteins.filter(p => !held.has(reuse.shaOf(p.sequence)))
       });
-      await reuse.adopt(info.config.libraryDir, group.set.set_key, [...found.values()]);
+      await msaStore.bring(libraryDir, info.store, found);
     } catch (err) {
-      console.error('[alphapulldown] features of other sets could not be copied:', err.message);
+      console.error('[alphapulldown] features computed earlier could not be copied into the store:', err.message);
     }
   }
 
@@ -111,6 +113,18 @@ module.exports = function buildRouter(coreApi) {
     return dir;
   }
 
+  // Every protein is kept in the shared store, its own and edited ones too:
+  // it is looked up there by its sequence, and only what is missing is searched.
+  // There is one store, so nothing is ever searched again.
+  async function inStore(info, proteins, settings) {
+    const { config } = info;
+    const key = config.configured ? await msaStore.keyFor(settings.data_dir, config.featureSetTag) : '';
+    if (!key) return null;
+    const dir = libraryPaths.featureSetDir(config.libraryDir, key);
+    proteins.forEach(p => { p.outDir = dir; });
+    return { key, dir };
+  }
+
   // Everything a run depends on, or the reasons it cannot start. Used by the
   // preview and, unchanged, by the start route so they can never disagree.
   // Nothing is created here: the feature set of a library proteome is only a
@@ -133,8 +147,10 @@ module.exports = function buildRouter(coreApi) {
       problems.push(`These names carry two different sequences (for example as bait and as candidate); rename one: ${conflicts.slice(0, 10).join(', ')}${conflicts.length > 10 ? ', ...' : ''}`);
     }
 
-    // Proteins from a library proteome are built into that proteome version's
-    // feature set, once for everybody.
+    // Without the store (no library folder, or the databases cannot be seen)
+    // proteins of a library proteome are built into that version's feature set
+    // and the others in the project.
+    const kept = await inStore({ config }, proteins, settings);
     const groups = [];
     const wanted = [...new Set(proteins.map(p => p.proteomeId).filter(Boolean))];
     if (wanted.length > 0 && !config.configured) {
@@ -146,6 +162,15 @@ module.exports = function buildRouter(coreApi) {
         const proteome = found.find(r => Number(r.id) === id);
         if (!proteome) {
           problems.push('A proteome that some proteins came from is no longer in the library. Remove those proteins and add them again.');
+          continue;
+        }
+        if (kept) {
+          groups.push({
+            proteome,
+            set: { id: null, set_key: kept.key, tag: config.featureSetTag, format: libraryPaths.FEATURE_FORMAT, max_template_date: settings.max_template_date },
+            dir: kept.dir,
+            count: proteins.filter(p => p.proteomeId === id).length
+          });
           continue;
         }
         // a proteome version has one shared feature set, whatever the template date in Setup
@@ -169,7 +194,11 @@ module.exports = function buildRouter(coreApi) {
 
     let done = 0;
     let featuresDir = null;
-    if (workspace.active) {
+    if (workspace.active && kept) {
+      featuresDir = path.join(projectDir(workspace.path, project.project_number), FEATURES_DIRNAME);
+      const held = await msaStore.held(config.libraryDir, kept.key);
+      done = proteins.filter(p => held.has(reuse.shaOf(p.sequence))).length;
+    } else if (workspace.active) {
       featuresDir = path.join(projectDir(workspace.path, project.project_number), FEATURES_DIRNAME);
       const own = await namesWithFeatures(workspace.path, featuresDir);
       const shared = new Map();
@@ -178,8 +207,8 @@ module.exports = function buildRouter(coreApi) {
       done = proteins.filter(p => (p.outDir ? shared.get(p.outDir).has(p.name) : !redo && own.has(p.name))).length;
     }
     const toDo = proteins.length - done;
-    const localProteins = proteins.filter(p => !p.outDir).length;
-    return { settings, workspace, config, proteins, groups, localProteins, problems, done, toDo, featuresDir, redo };
+    const localProteins = proteins.filter(p => !p.proteomeId).length;
+    return { settings, workspace, config, proteins, groups, localProteins, problems, done, toDo, featuresDir, redo: kept ? false : redo, store: kept ? kept.key : '' };
   }
 
   function buildFiles(info, email, slug) {
@@ -214,6 +243,7 @@ module.exports = function buildRouter(coreApi) {
       alreadyDone: info.done,
       toDo: info.toDo,
       redo: info.redo,
+      shared: !!info.store,
       method: msaProfile(info.settings).method,
       library: {
         configured: info.config.configured,
@@ -243,7 +273,7 @@ module.exports = function buildRouter(coreApi) {
     const redo = !!(req.body && req.body.redo);
     const info = await evaluate(req, conn, project, { redo });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
-    if (info.toDo === 0) throw httpError(400, 'Every protein already has its features. Tick "search again" to redo them.');
+    if (info.toDo === 0) throw httpError(400, 'Every protein already has its features.');
     const active = await activeRunOf(conn, project.id);
     if (active) throw httpError(409, active.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'A run for this project is still going. Wait for it or cancel it first.');
 
@@ -262,12 +292,16 @@ module.exports = function buildRouter(coreApi) {
     const dir = runPath(info.workspace, project, run);
 
     try {
-      // The shared feature sets this run builds into: row and folder now.
-      for (const group of info.groups) {
-        const made = await library.ensureSet(conn, info.config, group.proteome, info.settings, req.user.id);
-        group.set = made.row;
-        group.dir = made.dir;
-        await takeOver(conn, info, group);
+      // The shared folders this run builds into are made now.
+      if (info.store) {
+        await msaStore.ensure(info.config.libraryDir, { dataDir: info.settings.data_dir, tag: info.config.featureSetTag });
+        await takeOver(conn, info);
+      } else {
+        for (const group of info.groups) {
+          const made = await library.ensureSet(conn, info.config, group.proteome, info.settings, req.user.id);
+          group.set = made.row;
+          group.dir = made.dir;
+        }
       }
       const record = provenance.featureRunRecord({
         module: { id: manifest.id, version: manifest.version },

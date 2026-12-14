@@ -94,7 +94,7 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
             <DayInput id="alphapulldown-features-templates" label="Templates up to" value={chosen || preview.maxTemplateDate} onChange={choose} disabled={going} />{' '}
             {chosen !== '' && <button type="button" className={shared.btnGray} onClick={() => choose('')} disabled={going}>Use the default</button>}
             {chosen === '' && preview.templatesFrom === 'existing' && <span className={shared.muted}>the date of the features already there; another date starts a separate set</span>}
-            {chosen === '' && preview.templatesFrom === 'today' && <span className={shared.muted}>today</span>}
+            {chosen === '' && preview.templatesFrom === 'today' && <span className={shared.muted}>today, for the proteins searched now; those already done keep theirs</span>}
           </span>
         </div>
       )}

@@ -18,6 +18,8 @@ const science = require('../services/scienceProjects');
 const library = require('../services/libraryService');
 const libraryPaths = require('../services/libraryPaths');
 const { namesWithFeatures } = require('../services/featureFiles');
+const msaStore = require('../services/msaStore');
+const reuse = require('../services/featureReuse');
 const siteConfig = require('../services/siteConfig');
 const makeScreenInput = require('../services/screenInput');
 const makeScreenAccess = require('../services/screenAccess');
@@ -129,24 +131,36 @@ module.exports = function buildRouter(coreApi) {
     // Where the features of each protein are, and which are missing.
     const featureDirs = [];
     let missing = [];
+    let shelf = null; // the shared store, and what this screen takes from it
     if (workspace.active && built.folds.length > 0) {
       const link = await science.findLink(conn, input.access.id, req.user.id);
       const featuresDir = link ? path.join(projectDir(workspace.path, link.project_number), 'features') : null;
-      const sharedDate = await library.existingSetDate(conn, input.config, input.proteome, settings, async name => (await namesWithFeatures(input.config.libraryDir, libraryPaths.featureSetDir(input.config.libraryDir, name))).size);
-      const sharedDir = sharedDate ? libraryPaths.featureSetDir(input.config.libraryDir, library.setKeyOf(input.config, input.proteome, { ...settings, max_template_date: sharedDate })) : null;
-      const shared = sharedDir ? await namesWithFeatures(input.config.libraryDir, sharedDir) : new Set();
       const own = featuresDir ? await namesWithFeatures(workspace.path, featuresDir) : new Set();
       const inProteome = new Map(input.rows.map(r => [r.name, r.inProteome]));
       const used = new Set(built.folds.filter(f => !f.tooBig).flatMap(f => f.chains.map(c => c.name)));
-      missing = [...used].filter(name => (inProteome.get(name) ? !shared.has(name) : !own.has(name)));
-      if (sharedDir) featureDirs.push(sharedDir);
+      const key = await msaStore.keyFor(settings.data_dir, input.config.featureSetTag);
+      if (key) {
+        // by sequence, whatever a protein is called and whoever computed it
+        const proteins = input.rows.filter(r => used.has(r.name)).map(r => ({ name: r.name, length: r.length, sequence: r.sequence }));
+        const held = await msaStore.held(input.config.libraryDir, key);
+        const absent = proteins.filter(p => !held.has(reuse.shaOf(p.sequence)));
+        const found = await reuse.find(input.config.libraryDir, { dataDir: settings.data_dir, targetKey: key, proteins: absent });
+        missing = absent.filter(p => !found.has(p.name) && !(!inProteome.get(p.name) && own.has(p.name))).map(p => p.name);
+        shelf = { key, proteins, found };
+      } else {
+        const sharedDate = await library.existingSetDate(conn, input.config, input.proteome, settings, async name => (await namesWithFeatures(input.config.libraryDir, libraryPaths.featureSetDir(input.config.libraryDir, name))).size);
+        const sharedDir = sharedDate ? libraryPaths.featureSetDir(input.config.libraryDir, library.setKeyOf(input.config, input.proteome, { ...settings, max_template_date: sharedDate })) : null;
+        const shared = sharedDir ? await namesWithFeatures(input.config.libraryDir, sharedDir) : new Set();
+        missing = [...used].filter(name => (inProteome.get(name) ? !shared.has(name) : !own.has(name)));
+        if (sharedDir) featureDirs.push(sharedDir);
+      }
       if (featuresDir) featureDirs.push(featuresDir);
       if (missing.length > 0) {
         problems.push(`${missing.length} of the proteins have no features yet. Make them first with the features section above.`);
       }
     }
     if (built.folds.length > 0 && built.summary.toRun === 0) problems.push('Every fold is above the size limit, so nothing would be run.');
-    return { input, settings, site, workspace, options, predictor, maxResidues, built, problems, missing, featureDirs, candidates };
+    return { input, settings, site, workspace, options, predictor, maxResidues, built, problems, missing, featureDirs, shelf, candidates };
   }
 
   function describePlan(info, samples) {
@@ -250,18 +264,27 @@ module.exports = function buildRouter(coreApi) {
             f.residues, f.tooBig ? 'too_big' : 'pending', outsideNames.has(f.candidate) ? 1 : 0])
         );
       }
+      // the screen's own folder of names for what the store holds
+      let { featureDirs } = info;
+      if (info.shelf) {
+        const { libraryDir } = info.input.config;
+        await msaStore.bring(libraryDir, info.shelf.key, info.shelf.found);
+        const named = path.join(dir, 'features');
+        await msaStore.linkInto(rootPath, named, libraryDir, info.shelf.key, info.shelf.proteins);
+        featureDirs = [named, ...featureDirs];
+      }
       const record = {
         module: { id: manifest.id, version: manifest.version },
         predictor: info.predictor, options: info.options, patterns: req.body.patterns, maxResidues: info.maxResidues,
         list: { id: info.input.list.id, name: info.input.list.name },
         proteome: { upid: info.input.proteome.upid, release: info.input.proteome.release_name, subset: info.input.proteome.subset, sha256: info.input.proteome.sha256 },
-        featureDirs: info.featureDirs.map(d => path.basename(d)),
+        featureDirs: info.shelf ? [info.shelf.key] : featureDirs.map(d => path.basename(d)),
         environment: info.settings.env_name, createdAt: new Date().toISOString()
       };
       await conn.query('UPDATE alphapulldown_screens SET provenance_json = ?, run_dir = ? WHERE id = ?', [JSON.stringify(record), path.join(SCREEN_DIRNAME, `screen-${screenId}`), screenId]);
       await screenFiles.writeProvenance(rootPath, dir, record);
       submittedAny = await launch(conn, req, {
-        screenId, dir, rootPath, batches, firstSeq: 1, settings: info.settings, site: info.site, email, options: info.options, predictor: info.predictor, featureDirs: info.featureDirs, refuseFirst: true
+        screenId, dir, rootPath, batches, firstSeq: 1, settings: info.settings, site: info.site, email, options: info.options, predictor: info.predictor, featureDirs, refuseFirst: true
       });
     } catch (err) {
       if (!submittedAny) {

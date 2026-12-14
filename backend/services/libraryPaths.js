@@ -129,8 +129,11 @@ function featureSetKey({ upid, release, subset, tag, format, maxTemplateDate, da
   return `${upid}_${release}_${subset}_${tag}_${configHash({ format, maxTemplateDate, dataDir, envName })}`;
 }
 
+// the shared store (msaStore.js), a feature set of no proteome
+const STORE_KEY = /^msa_[A-Za-z0-9][\w.-]{0,31}_[0-9a-f]{8}$/;
+
 function featureSetDir(libraryDir, key) {
-  assertPart(key, SET_KEY, 'feature set key');
+  assertPart(key, STORE_KEY.test(key) ? STORE_KEY : SET_KEY, 'feature set key');
   return path.join(libraryDir, 'features', key);
 }
 
@@ -144,7 +147,7 @@ function featureSetKeyOfPath(libraryDir, filePath) {
   const resolved = path.resolve(filePath);
   if (!resolved.startsWith(base)) return null;
   const key = resolved.slice(base.length).split(path.sep)[0];
-  return SET_KEY.test(key) ? key : null;
+  return SET_KEY.test(key) || STORE_KEY.test(key) ? key : null;
 }
 
 function isInside(base, candidate) {
@@ -176,5 +179,6 @@ module.exports = {
   featureSetKey,
   featureSetDir,
   featureSetKeyOfPath,
+  STORE_KEY,
   isInside
 };

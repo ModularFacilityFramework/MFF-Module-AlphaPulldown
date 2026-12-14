@@ -14,6 +14,7 @@ const { httpError, makeHelpers } = require('../services/routeHelpers');
 const makeScreenAccess = require('../services/screenAccess');
 const shortlist = require('../services/screenShortlist');
 const model = require('../services/modelPlan');
+const siteConfig = require('../services/siteConfig');
 const { seesAll, mayRead, mustBeOwner, workspaceFor } = require('../services/staffView');
 const { nameLookup } = require('../services/people');
 const { buildSummary } = require('../services/summaryRows');
@@ -101,8 +102,10 @@ module.exports = function buildRouter(coreApi) {
     res.json({ saved: true, rule, added, removed, members });
   }));
 
-  // Where each protein's stored features are (a .json.xz in one of the folders the screen used).
-  async function featuresFinder(dirs) {
+  // Where each protein's stored features are (a .json.xz in one of the folders
+  // the screen used). A name may be a link to the shared store: the file is
+  // given, when it is in the library or in the caller's workspace.
+  async function featuresFinder(dirs, roots) {
     const cache = new Map();
     return async name => {
       if (cache.has(name)) return cache.get(name);
@@ -110,8 +113,10 @@ module.exports = function buildRouter(coreApi) {
       for (const dir of dirs) {
         const file = path.join(dir, `${name}_af3_input.json.xz`);
         try {
-          const info = await fs.lstat(file);
-          if (info.isFile()) { found = file; break; }
+          const real = await fs.realpath(file);
+          const inside = (await Promise.all(roots.filter(Boolean).map(root => fs.realpath(root).catch(() => null))))
+            .some(root => root && real.startsWith(root + path.sep));
+          if (inside && (await fs.stat(real)).isFile()) { found = real; break; }
         } catch (err) {
           // not there
         }
@@ -152,7 +157,7 @@ module.exports = function buildRouter(coreApi) {
   // POST /screens/:sid/models/preview { engines, seeds, templates }
   router.post('/screens/:sid/models/preview', ...guard, withConn('Failed to plan the modelling', async (req, res, conn) => {
     const info = await prepare(conn, req, req.body, { write: false });
-    const find = await featuresFinder(info.dirs);
+    const find = await featuresFinder(info.dirs, [siteConfig.libraryDir(), info.workspace.path]);
     const proteins = [...new Set(info.folds.flatMap(f => f.chains.map(c => c.name)))];
     let withFeatures = 0;
     for (const name of proteins) if (await find(name)) withFeatures += 1;
@@ -214,7 +219,7 @@ module.exports = function buildRouter(coreApi) {
     const sequences = await sequencesFor(conn, link, allFolds);
     const dir = screenPath(workspace, link, screen);
     const dirsText = await workspaceFiles.readFile(workspace.path, path.join(dir, 'batch-1', 'feature_dirs.txt'), 'utf8', { maxBytes: 64 * 1024 }).catch(() => '');
-    const find = await featuresFinder(dirsText.split('\n').filter(Boolean));
+    const find = await featuresFinder(dirsText.split('\n').filter(Boolean), [siteConfig.libraryDir(), workspace.path]);
     let submitted = 0;
     for (const item of queued) {
       if (Date.now() > deadline) break;

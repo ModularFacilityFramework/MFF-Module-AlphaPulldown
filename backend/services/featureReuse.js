@@ -1,11 +1,11 @@
 // A protein whose sequence already has finished features in some feature set of
-// the shared library (another proteome's, another template date's, or the same
-// set under another name) is not searched again: its file is copied into the
-// set that wants it, under the name that set knows the protein by.
+// the shared library (another proteome's, another template date's, or one of the
+// ABCFold module's) is not searched again: its file is copied into the set that
+// wants it, the shared store (msaStore.js).
 //
 // A source set counts when it was made with the same software and the sequence
-// databases now on disk, and its templates are not newer than the date asked
-// for: a set of this module with the same tag (same AlphaPulldown and AlphaFold
+// databases now on disk, whatever its template date (templates can be redone
+// without the MSA): a set of this module with the same tag (same AlphaPulldown and AlphaFold
 // 3), or one the ABCFold module made by searching the local databases (same
 // AlphaFold 3). MMseqs2 searches never count. Sets are in a folder others can
 // write to: a file is copied only when the sequence inside it is the one asked
@@ -24,11 +24,14 @@ const { featureNameOf } = require('./msaPlan');
 // the jobs record, see provenance.js).
 const SEQUENCE_DBS = [/^uniref90_.*\.fa$/, /^mgy_clusters_.*\.fa$/, /^uniprot_all_.*\.fa$/, /^bfd-first_non_consensus_sequences\.fasta$/];
 const SET_KEY = /^UP\d{9}_\d{4}_\d{2}i?_(?:all|reviewed)_(.+)_[0-9a-f]{8}$/;
+const STORE_KEY = /^msa_(.+)_[0-9a-f]{8}$/;
+const tagOf = key => (SET_KEY.exec(key) || STORE_KEY.exec(key) || [])[1];
 const ABCFOLD_SET = /^abcfold_af3db_[0-9a-f]{8}$/;
 const RECORD = /^([0-9a-f]{64})\.json$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const COPIES_AT_ONCE = 6;
 const MAX_RECORD_BYTES = 1024 * 1024;
+// how far into a file its sequence is looked for when its length is not known
+const LONGEST_SEQUENCE = 40000;
 
 // sources that turned out not to hold what they say: not offered again while
 // the backend runs ('<library>/<set>/<sha>')
@@ -65,46 +68,31 @@ async function describe(libraryDir, key) {
     if (!set) return null;
     const env = set.environment || await store.readJson(libraryDir, path.join(dir, 'environment.json'));
     const usable = env && env.software && Array.isArray(env.databases);
-    return { key, dir, date: String((set.config && set.config.maxTemplateDate) || ''), env: usable ? env : null };
+    return { key, dir, env: usable ? env : null };
   } catch (err) {
     return null;
   }
 }
 
-const earlier = (day, other) => (DAY.test(String(other)) && other < day ? other : day);
-
-// The day after which a set's templates cannot be: its cut-off, or the day of
-// the PDB sequences it searched them in when that is earlier.
-function templatesUpTo(set) {
-  if (!DAY.test(set.date)) return '';
-  const seqres = set.env.databases.find(d => d.role === 'pdb_seqres');
-  return earlier(set.date, seqres && seqres.modified);
-}
-
-// The day of the PDB sequences on disk now; '' when they cannot be seen.
-async function seqresDay(dataDir) {
-  for (const file of [path.join(dataDir, 'pdb_seqres', 'pdb_seqres.txt'), path.join(dataDir, 'pdb_seqres.txt')]) {
-    const info = await fsp.stat(file).catch(() => null);
-    if (info && info.isFile()) return info.mtime.toISOString().slice(0, 10);
-  }
-  return '';
-}
-
-const searchedHere = record => !!record && record.templates === true && record.search === 'database';
+// Records written before they said how the features were made are this
+// module's own, which always searched the databases with templates.
+const searchedHere = (record, own = false) => !!record
+  && (record.search === 'database' || (own && record.search === undefined))
+  && (record.templates === true || (own && record.templates === undefined));
 
 async function recordOf(libraryDir, key, sha) {
   return store.readJson(libraryDir, path.join(folderOf(libraryDir, key), 'index', `${sha}.json`)).catch(() => null);
 }
 
-// Where the features of proteins not yet in the set `targetKey` can be taken
-// from: Map name -> { name, sequence, sha, key }. proteins: { name, sequence,
-// length }. Reads folder listings only; nothing is written.
-async function find(libraryDir, { dataDir, targetKey, templateDate, proteins }) {
-  const found = new Map();
-  if (!libraryDir || proteins.length === 0) return found;
+// The folders whose features can go into the set `targetKey`: made with the
+// databases now on disk and the same software. { own, abcfold, onDisk }; own are
+// this module's sets of the same tag, the set itself first, then the last made.
+// For the shared store only AlphaFold 3 has to match: it holds MSAs.
+async function compatible(libraryDir, { dataDir, targetKey }) {
+  const none = { own: [], abcfold: [] };
   const onDisk = await databasesOnDisk(dataDir);
-  if (!onDisk) return found;
-  const tag = (SET_KEY.exec(targetKey) || [])[1];
+  if (!onDisk) return none;
+  const tag = tagOf(targetKey);
   const root = path.join(libraryDir, 'features');
   const names = await files.readdir(libraryDir, root).catch(err => { if (err.code === 'ENOENT') return []; throw err; });
   const own = [];
@@ -115,39 +103,48 @@ async function find(libraryDir, { dataDir, targetKey, templateDate, proteins }) 
     const set = await describe(libraryDir, key);
     if (set && set.env && databasesOf(set.env) === onDisk) (match ? own : abcfold).push(set);
   }
-  if (own.length + abcfold.length === 0) return found;
+  if (own.length + abcfold.length === 0) return none;
   // the software the target was built with; a new set takes what ran last
   const target = await describe(libraryDir, targetKey);
   const latest = own.slice().sort((a, b) => String(b.env.capturedAt).localeCompare(String(a.env.capturedAt)))[0];
   const now = target && target.env ? target.env : latest && latest.env;
-  const sameSoftware = own.filter(s => softwareOf(s.env) === softwareOf(now));
-  // (ABCFold records no AlphaPulldown: its AlphaFold 3 is what has to match)
-  const sameAlphaFold = now ? abcfold.filter(s => s.env.software.alphafold3 === now.software.alphafold3) : [];
-  const usable = sameSoftware.filter(s => templatesUpTo(s) && templatesUpTo(s) <= templateDate)
-    // the set itself first, then the newest templates
-    .sort((a, b) => Number(b.key === targetKey) - Number(a.key === targetKey) || templatesUpTo(b).localeCompare(templatesUpTo(a)));
+  if (!now) return none;
+  const same = set => (STORE_KEY.test(targetKey)
+    ? set.env.software.alphafold3 === now.software.alphafold3
+    : softwareOf(set.env) === softwareOf(now));
+  return {
+    own: own.filter(same).sort((a, b) => Number(b.key === targetKey) - Number(a.key === targetKey) || String(b.env.capturedAt).localeCompare(String(a.env.capturedAt))),
+    // (ABCFold records no AlphaPulldown: its AlphaFold 3 is what has to match)
+    abcfold: abcfold.filter(set => set.env.software.alphafold3 === now.software.alphafold3)
+  };
+}
+
+// Where the features of proteins not yet in the set `targetKey` can be taken
+// from: Map name -> { name, sequence, sha, key }. proteins: { name, sequence,
+// length }. Reads folder listings only; nothing is written.
+async function find(libraryDir, { dataDir, targetKey, proteins }) {
+  const found = new Map();
+  if (!libraryDir || proteins.length === 0) return found;
+  const sets = await compatible(libraryDir, { dataDir, targetKey });
+  if (sets.own.length + sets.abcfold.length === 0) return found;
   const listing = async set => (await files.readdir(libraryDir, path.join(set.dir, 'index')).catch(() => []))
     .map(record => (RECORD.exec(record) || [])[1]).filter(Boolean);
-  const sources = async sets => {
+  const sources = async list => {
     const at = new Map(); // sha -> set key
-    for (const set of sets) {
+    for (const set of list) {
       for (const sha of await listing(set)) if (!at.has(sha) && !unusable.has(`${libraryDir}/${set.key}/${sha}`)) at.set(sha, set.key);
     }
     return at;
   };
-  const held = await sources(usable);
-  const elsewhere = await sources(sameAlphaFold); // ABCFold's
-  const pdb = await seqresDay(dataDir);
+  const held = await sources(sets.own);
+  const elsewhere = await sources(sets.abcfold);
   for (const protein of proteins) {
     if (!protein.sequence) continue;
     const sha = shaOf(protein.sequence);
     let key = held.get(sha);
     if (!key && elsewhere.has(sha)) {
-      // their sets have no cut-off of their own: each record says when its
-      // templates were searched
-      const record = await recordOf(libraryDir, elsewhere.get(sha), sha);
-      const day = String((record && record.computedAt) || '').slice(0, 10);
-      if (searchedHere(record) && DAY.test(day) && earlier(day, pdb) <= templateDate) key = elsewhere.get(sha);
+      // their folders say in each record how the features were made
+      if (searchedHere(await recordOf(libraryDir, elsewhere.get(sha), sha))) key = elsewhere.get(sha);
     }
     if (key) found.set(protein.name, { name: protein.name, length: protein.length, sequence: protein.sequence, sha, key });
   }
@@ -227,7 +224,7 @@ async function copy(libraryDir, targetKey, item) {
   const from = folderOf(libraryDir, item.key);
   const to = paths.featureSetDir(libraryDir, targetKey);
   const record = await recordOf(libraryDir, item.key, item.sha);
-  if (!searchedHere(record) || record.sha256 !== item.sha) return false;
+  if (!searchedHere(record, !ABCFOLD_SET.test(item.key)) || record.sha256 !== item.sha) return false;
   const file = String(record.file || '');
   if (file !== path.basename(file) || !featureNameOf(file) || JSON.stringify(record).length > MAX_RECORD_BYTES) return false;
   const made = `${item.name}_af3_input.json${file.endsWith('.xz') ? '.xz' : ''}`;
@@ -252,6 +249,32 @@ async function copy(libraryDir, targetKey, item) {
     await publish(libraryDir, index, handle => handle.writeFile(body));
   }
   return true;
+}
+
+// Copies one feature file, wherever it is inside `root`, into the set
+// `targetKey` under stemOf(sha) of the sequence it holds. Null when no sequence
+// can be read from it; { sha, copied: false } when the set has it.
+async function addFile(libraryDir, targetKey, { root, file, stemOf }) {
+  const to = paths.featureSetDir(libraryDir, targetKey);
+  const source = await files.openForRead(root, file);
+  try {
+    const sequence = (await sequenceInside(source, file, LONGEST_SEQUENCE)).toUpperCase();
+    if (!sequence) return null;
+    const sha = shaOf(sequence);
+    const index = path.join(to, 'index', `${sha}.json`);
+    if (await fsp.lstat(index).catch(() => null)) return { sha, copied: false };
+    const made = `${stemOf(sha)}_af3_input.json${file.endsWith('.xz') ? '.xz' : ''}`;
+    const info = await source.stat();
+    await publish(libraryDir, path.join(to, made), async handle => {
+      await copyBytes(source, handle);
+      await handle.utimes(info.atime, info.mtime);
+    });
+    const body = `${JSON.stringify({ sha256: sha, length: sequence.length, sequence, file: made, templates: true, search: 'database' })}\n`;
+    await publish(libraryDir, index, handle => handle.writeFile(body));
+    return { sha, copied: true };
+  } finally {
+    await source.close();
+  }
 }
 
 const copying = new Map(); // set key -> { left, done: Promise }
@@ -305,4 +328,4 @@ async function adopt(libraryDir, targetKey, items, { stopped = async () => false
   }
 }
 
-module.exports = { shaOf, find, copy, adopt, copyingInto };
+module.exports = { shaOf, isSequenceDb, databasesOnDisk, compatible, find, copy, addFile, adopt, copyingInto };

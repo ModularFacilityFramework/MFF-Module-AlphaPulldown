@@ -57,7 +57,11 @@ async function groupsFor(conn, config, featuresDir, proteins) {
       localProteins += b.count;
       continue;
     }
-    groups.push({ proteome, set: sets.find(s => s.set_key === b.key) || null, count: b.count });
+    // the shared store has no row of its own: it is described by its name
+    const kept = b.key && paths.STORE_KEY.test(b.key)
+      ? { id: null, set_key: b.key, tag: b.key.slice(4, -9), format: paths.FEATURE_FORMAT, max_template_date: '' }
+      : null;
+    groups.push({ proteome, set: kept || sets.find(s => s.set_key === b.key) || null, count: b.count });
   }
   return { groups, localProteins };
 }

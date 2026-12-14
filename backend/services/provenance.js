@@ -125,9 +125,11 @@ def read_json(path):
 # template files are brought up to date in place; features made before that can
 # have their templates redone. Chosen by file name, so records written before
 # are judged the same way.
-def searched(record):
+# The shared store (msa_*) holds only MSAs, which AlphaPulldown does not make,
+# and other modules add to it: there AlphaPulldown's version does not count.
+def searched(record, store=False):
     software = record.get('software') or {}
-    return (software.get('alphapulldown'), software.get('alphafold3'),
+    return (None if store else software.get('alphapulldown'), software.get('alphafold3'),
             sorted((d.get('name'), d.get('bytes')) for d in record.get('databases') or []
                    if d.get('bytes') is not None and any(fnmatch.fnmatchcase(str(d.get('name')), p) for p in SEQUENCE)))
 
@@ -151,7 +153,8 @@ for set_dir in set_dirs:
         except Exception as err:
             sys.stderr.write('Cannot read or write the record of %s: %s\\n' % (set_dir, err))
             sys.exit(4)
-        if known is not None and searched(known) != searched(env):
+        store = os.path.basename(set_dir).startswith('msa_')
+        if known is not None and searched(known, store) != searched(env, store):
             sys.stderr.write('Feature set %s was built with different software or databases.\\n' % record.get('key'))
             sys.stderr.write('  recorded: AlphaPulldown %s, AlphaFold 3 %s\\n' % (known['software'].get('alphapulldown'), known['software'].get('alphafold3')))
             sys.stderr.write('  here:     AlphaPulldown %s, AlphaFold 3 %s\\n' % (software['alphapulldown'], software['alphafold3']))

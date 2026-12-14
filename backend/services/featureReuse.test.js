@@ -9,11 +9,11 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const express = require('express');
 const reuse = require('./featureReuse');
+const store = require('./msaStore');
 const siteConfig = require('./siteConfig');
 const identity = require('./featureSetIdentity');
 const paths = require('./libraryPaths');
 const library = require('./libraryService');
-const { load } = require('./serviceSettings');
 
 const CB15 = 'UP000001816_2026_04_all_v1_833b8833';
 const NA1000 = 'UP000001364_2026_04_all_v1_2f02414f';
@@ -57,7 +57,7 @@ function makeSet(root, key, proteins, { date = '2026-12-08', env = environment()
 }
 
 const protein = (name, sequence) => ({ name, sequence, length: sequence.length });
-const ask = (root, data, proteins, more = {}) => reuse.find(root, { dataDir: data, targetKey: NA1000, templateDate: '2026-12-11', proteins, ...more });
+const ask = (root, data, proteins) => reuse.find(root, { dataDir: data, targetKey: NA1000, proteins });
 const clean = (...dirs) => dirs.forEach(d => fs.rmSync(d, { recursive: true, force: true }));
 
 test('a protein is found by its sequence in any set made the same way, and only there', async () => {
@@ -72,14 +72,9 @@ test('a protein is found by its sequence in any set made the same way, and only 
     const proteins = [protein('N1', A), protein('N2', B), protein('N3', C)];
     const found = await ask(root, data, proteins);
     assert.deepStrictEqual([...found.values()].map(f => [f.name, f.key]), [['N1', CB15]]);
-    // the CB15 set asks for templates up to 08/12: a later set counts, since the
-    // PDB sequences it was searched in are older than that
-    const back = await reuse.find(root, { dataDir: data, targetKey: CB15, templateDate: '2026-12-08', proteins: [protein('Q9', C)] });
-    assert.strictEqual(back.size, 0);
-    makeSet(root, NA1000, { N3: C }, { date: '2026-12-11' });
-    assert.strictEqual((await reuse.find(root, { dataDir: data, targetKey: CB15, templateDate: '2026-12-08', proteins: [protein('Q9', C)] })).get('Q9').key, NA1000);
-    // templates newer than a date chosen on purpose are not taken
-    assert.strictEqual((await ask(root, data, [protein('N1', A)], { templateDate: '2020-01-01' })).size, 0);
+    // whatever date the set's templates go up to: they can be redone without the MSA
+    makeSet(root, NA1000, { N3: C }, { date: '2050-01-01' });
+    assert.strictEqual((await reuse.find(root, { dataDir: data, targetKey: CB15, proteins: [protein('Q9', C)] })).get('Q9').key, NA1000);
     // two names, one sequence, in one set
     assert.strictEqual((await ask(root, data, [protein('TWIN', C)])).get('TWIN').key, NA1000);
     // no database to compare with: nothing is taken
@@ -107,8 +102,6 @@ test('what ABCFold searched in the local databases counts too, its MMseqs2 searc
     const proteins = [protein('N1', A), protein('N2', B)];
     const found = await ask(root, data, proteins);
     assert.deepStrictEqual([...found.values()].map(f => [f.name, f.key]), [['N1', 'abcfold_af3db_0123abcd']]);
-    // searched after the date asked for, with no older PDB sequences known
-    assert.strictEqual((await ask(root, data, proteins, { templateDate: '2026-12-08' })).size, 0);
     makeSet(root, NA1000, {}, { env: null });
     assert.deepStrictEqual(await reuse.adopt(root, NA1000, [...found.values()]), []);
     assert.ok(fs.existsSync(path.join(root, 'features', NA1000, 'N1_af3_input.json.xz')));
@@ -171,6 +164,7 @@ test('the page counts what will be reused before the start, and a start copies i
     if (sql.startsWith('SELECT * FROM alphapulldown_library_feature_sets')) return sets;
     if (sql.startsWith('INSERT INTO alphapulldown_library_feature_sets')) sets.push({ set_key: values[1], max_template_date: values[4] });
     if (sql.startsWith('INSERT INTO alphapulldown_feature_runs')) { runs.push({ id: 1, status: 'running', set_key: values[1] }); return { insertId: 1 }; }
+    if (sql.startsWith('SELECT * FROM alphapulldown_feature_runs')) return runs;
     if (sql.startsWith('INSERT INTO alphapulldown_feature_jobs')) jobRows += 1;
     if (sql.startsWith('SELECT status FROM alphapulldown_feature_runs')) return [{ status: 'running' }];
     if (sql.startsWith('INSERT INTO alphapulldown_feature_events')) events.push(values[3]);
@@ -192,21 +186,52 @@ test('the page counts what will be reused before the start, and a start copies i
   const server = app.listen(0);
   const url = `http://127.0.0.1:${server.address().port}/feature-runs`;
   try {
-    const settings = await load({ query: async () => [] }, '2026-12-11');
-    identity.reset();
     makeSet(root, CB15, { Q1: A, Q2: B });
-    const target = library.setKeyOf({ featureSetTag: 'v1' }, proteome, settings);
+    const target = await store.keyFor(data, 'v1');
+    assert.match(target, /^msa_v1_[0-9a-f]{8}$/);
     const preview = await (await fetch(`${url}/preview?proteomeId=2&scope=all&templates=2026-12-11`)).json();
     assert.deepStrictEqual([preview.total, preview.done, preview.reused, preview.toDo, preview.jobs, preview.featureSet], [2, 0, 2, 0, 0, target]);
     const started = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ proteomeId: 2, scope: 'all', templates: '2026-12-11' }) });
     assert.strictEqual(started.status, 201, await started.clone().text());
-    assert.deepStrictEqual(fs.readdirSync(path.join(root, 'features', target)).filter(n => n.endsWith('.xz')).sort(), ['N1_af3_input.json.xz', 'N2_af3_input.json.xz']);
+    const kept = path.join(root, 'features', target);
+    assert.deepStrictEqual(fs.readdirSync(kept).filter(n => n.endsWith('.xz')).sort(), [A, B].map(x => `${store.stemOf(sha(x))}_af3_input.json.xz`).sort());
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(root, 'features', 'msa-store.json'), 'utf8')).dir, target);
+    // no folder is made for the proteome: its features are in the store
+    assert.deepStrictEqual(fs.readdirSync(path.join(root, 'features')).filter(n => n.startsWith('UP')), [CB15]);
     assert.deepStrictEqual([jobRows, sent.length], [0, 0]);
     assert.deepStrictEqual(events, ['0 proteins to search, 0 already done, 2 copied from other feature sets']);
+    // another date is the same store and the same run: nothing is left to do
+    const again = await (await fetch(`${url}/preview?proteomeId=2&scope=all&templates=2026-01-01`)).json();
+    assert.deepStrictEqual([again.done, again.reused, again.toDo, again.featureSet], [2, 0, 0, target]);
   } finally {
     server.close();
     siteConfig.init({});
     identity.reset();
     clean(root, data);
+  }
+});
+
+test('the shared store takes every compatible file once, whatever it was called, and gives it back under a protein\'s name', async () => {
+  const { root, data } = setup();
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'apwork-'));
+  try {
+    const cb15 = makeSet(root, CB15, { Q1: A });
+    const other = makeSet(root, NA1000, { N1: A, N2: B }, { date: '2050-01-01' });
+    // a feature file with no record, and a record that does not say how it was made
+    fs.writeFileSync(path.join(cb15, 'Q3_af3_input.json.xz'), execFileSync('xz', ['-zc'], { input: featureBody(C) }));
+    fs.writeFileSync(path.join(other, 'index', `${sha(B)}.json`), JSON.stringify({ sha256: sha(B), length: B.length, sequence: B, file: 'N2_af3_input.json.xz' }));
+    const made = await store.ensure(root, { dataDir: data, tag: 'v1' });
+    const totals = await store.absorbLibrary(root, made.key, { dataDir: data });
+    assert.deepStrictEqual([totals.folders, totals.files, totals.added + totals.duplicates, totals.skipped], [2, 4, 4, 0]);
+    assert.deepStrictEqual([...(await store.held(root, made.key))].sort(), [sha(A), sha(B), sha(C)].sort());
+    assert.strictEqual(fs.readdirSync(made.dir).filter(n => n.endsWith('.xz')).length, 3);
+    // nothing is moved, and a second pass copies nothing
+    assert.ok(fs.existsSync(path.join(cb15, 'Q1_af3_input.json.xz')));
+    assert.strictEqual((await store.absorbLibrary(root, made.key, { dataDir: data })).added, 0);
+    const linked = await store.linkInto(work, path.join(work, 'features'), root, made.key, [protein('mine', A), protein('unknown', 'MNOPE')]);
+    assert.deepStrictEqual([...linked], ['mine']);
+    assert.strictEqual(fs.readlinkSync(path.join(work, 'features', 'mine_af3_input.json.xz')), (await store.fileOf(root, made.key, sha(A))).file);
+  } finally {
+    clean(root, data, work);
   }
 });

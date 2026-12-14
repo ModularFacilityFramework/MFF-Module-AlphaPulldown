@@ -105,10 +105,12 @@ async function existingSetDate(conn, config, proteome, settings, countFeatures) 
 // created (row and folder) when it does not exist yet. settings: the values it
 // is built with. service: the precompute service is going to build into it, so
 // the folder must be one the module made. Returns { row, dir }.
-async function ensureSet(conn, config, proteome, settings, userId, { service = false } = {}) {
+// rowOnly: the features live in the shared store, so no folder is made for
+// this set; the row only records which proteome a run is about.
+async function ensureSet(conn, config, proteome, settings, userId, { service = false, rowOnly = false } = {}) {
   const build = { format: paths.FEATURE_FORMAT, maxTemplateDate: settings.max_template_date, dataDir: settings.data_dir };
   const key = setKeyOf(config, proteome, settings);
-  const dir = await store.ensureFeatureSet(config.libraryDir, key, {
+  const dir = rowOnly ? null : await store.ensureFeatureSet(config.libraryDir, key, {
     proteome: {
       upid: proteome.upid, organism: proteome.organism, taxId: proteome.tax_id, release: proteome.release_name,
       releaseDate: proteome.release_date, subset: proteome.subset, sha256: proteome.sha256

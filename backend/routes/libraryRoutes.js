@@ -12,6 +12,8 @@ const store = require('../services/libraryStore');
 const paths = require('../services/libraryPaths');
 const library = require('../services/libraryService');
 const siteConfig = require('../services/siteConfig');
+const msaStore = require('../services/msaStore');
+const reuse = require('../services/featureReuse');
 const serviceSettings = require('../services/serviceSettings');
 const dates = require('../services/dates');
 const { adviseSet, splitOfRelease } = require('../services/proteinSets');
@@ -141,12 +143,45 @@ module.exports = function buildRouter(coreApi) {
     };
   }
 
+  // How many of each held proteome's proteins the shared store has features
+  // for, whoever computed them: one entry per proteome release.
+  const sequencesOf = new Map(); // proteome file sha256 -> sequence sha256s
+  async function fromStore(config, key, rows) {
+    const record = await store.readFeatureSet(config.libraryDir, key).catch(() => null);
+    const environment = record && cleanEnvironment(record.environment);
+    const held = await msaStore.held(config.libraryDir, key);
+    const out = [];
+    const seen = new Set();
+    // the file of all entries when there is one
+    for (const row of rows.slice().sort((a, b) => Number(b.subset === 'all') - Number(a.subset === 'all'))) {
+      const id = `${row.upid}:${row.release_name}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (!sequencesOf.has(row.sha256)) {
+        const entries = await store.loadIndex(config.libraryDir, library.versionOf(row)).catch(() => null);
+        if (!entries) continue;
+        sequencesOf.set(row.sha256, entries.map(e => reuse.shaOf(e.sequence)));
+      }
+      const features = sequencesOf.get(row.sha256).filter(sha => held.has(sha)).length;
+      if (features === 0) continue;
+      out.push({
+        id: Number(row.id), proteomeId: Number(row.id), key, tag: config.featureSetTag, format: record ? 'af3_json' : '', maxTemplateDate: '', createdAt: record ? record.createdAt : null, features,
+        environment: environment
+          ? { capturedAt: environment.capturedAt, software: environment.software, databases: environment.databases, host: environment.host }
+          : null
+      });
+    }
+    return out;
+  }
+
   // The proteomes the library holds, one entry per UniProt release.
   async function heldProteomes(conn, config) {
     const rows = await conn.query('SELECT * FROM alphapulldown_library_proteomes ORDER BY organism, upid, release_name DESC, subset');
     const sets = await conn.query('SELECT * FROM alphapulldown_library_feature_sets ORDER BY id');
-    const featureSets = [];
-    for (const s of sets) featureSets.push(await describeSet(config, s));
+    const key = await msaStore.keyFor(siteConfig.geneticDbDir(), config.featureSetTag);
+    let featureSets = [];
+    if (key) featureSets = await fromStore(config, key, rows);
+    else for (const s of sets) featureSets.push(await describeSet(config, s));
     const used = await conn.query(
       'SELECT proteome_id, COUNT(*) AS n FROM alphapulldown_project_sequences WHERE proteome_id IS NOT NULL GROUP BY proteome_id'
     );

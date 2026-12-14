@@ -23,6 +23,8 @@
 // the file can feed the anonymised speed database as it stands.
 
 const crypto = require('crypto');
+const path = require('path');
+const { STORE_KEY } = require('./libraryPaths');
 const { formatFasta } = require('./fastaTools');
 const { CAPTURE_SCRIPT } = require('./provenance');
 
@@ -371,6 +373,10 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     'name=$(sed -n -e "$i p" msa_names.txt)',
     'len=$(sed -n -e "$i p" msa_lengths.txt)',
     'out=$(sed -n -e "$i p" msa_targets.txt)',
+    // what the file is called where it is kept: in the shared store by its
+    // sequence, elsewhere by the protein
+    'stem=$(sed -n -e "$i p" msa_stems.txt 2>/dev/null)',
+    '[ -n "$stem" ] || stem=$name',
     `link=${shellQuote(featuresDir)}`,
     `redo=${redo ? 1 : 0}`,
     // a real folder, never a link; for the service also one of its own account
@@ -386,12 +392,12 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     `umask ${service ? '022' : '002'}`,
     '[ -z "$link" ] || mkdir -p "$link"',
     '',
-    'have() { [ -e "$out/${name}_af3_input.json.xz" ] || [ -e "$out/${name}_af3_input.json" ]; }',
+    'have() { [ -e "$out/${stem}_af3_input.json.xz" ] || [ -e "$out/${stem}_af3_input.json" ]; }',
     'link_features() {',
     '  [ -z "$link" ] && return 0',
     '  [ "$out" = "$link" ] && return 0',
     '  for ext in json.xz json; do',
-    '    [ -e "$out/${name}_af3_input.$ext" ] && ln -sfn "$out/${name}_af3_input.$ext" "$link/${name}_af3_input.$ext"',
+    '    [ -e "$out/${stem}_af3_input.$ext" ] && ln -sfn "$out/${stem}_af3_input.$ext" "$link/${name}_af3_input.$ext"',
     '  done',
     '  return 0',
     '}',
@@ -407,7 +413,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '  link_features',
     // a job stopped between the features and their index record starts again
     ...(service ? [
-      '  if [ -f "$out/${name}_af3_input.json.xz" ] && [ -O "$out/${name}_af3_input.json.xz" ] && mine "$out"; then index_record "${name}_af3_input.json.xz"; fi'
+      '  if [ -f "$out/${stem}_af3_input.json.xz" ] && [ -O "$out/${stem}_af3_input.json.xz" ] && mine "$out"; then index_record "${stem}_af3_input.json.xz"; fi'
     ] : []),
     '  now=$(date +%s)',
     '  note 0 0 skipped "$now" "$now"',
@@ -429,7 +435,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '',
     '# Others write into a shared set too: never through a link left there.',
     'if [ "$out" != "$link" ]; then',
-    '  for path in "$out" "$out/.locks" "$out/.locks/$name.lock" "$out/${name}_af3_input.json.xz" "$out/${name}_af3_input.json"; do',
+    '  for path in "$out" "$out/.locks" "$out/.locks/$stem.lock" "$out/${stem}_af3_input.json.xz" "$out/${stem}_af3_input.json"; do',
     '    if [ -L "$path" ]; then',
     '      echo "A link is where a shared file belongs, so nothing was done." > "logs/$i.log"',
     '      now=$(date +%s)',
@@ -450,7 +456,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     // included: at worst a protein is then searched twice and kept once.
     ...(service ? [] : [
       '  mkdir -p "$out/.locks"',
-      '  if ! exec 9>>"$out/.locks/$name.lock"; then',
+      '  if ! exec 9>>"$out/.locks/$stem.lock"; then',
       '    echo "Your account cannot write to the shared library, so nothing was done." > "logs/$i.log"',
       '    now=$(date +%s)',
       '    note 0 1 failed "$now" "$now"',
@@ -487,7 +493,8 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '  for ext in json.xz json; do',
     '    file="${name}_af3_input.$ext"',
     '    if [ -f "$dest/$file" ]; then',
-    '      publish "$dest/$file" "$out/$file" && made=$file',
+    '      kept="${stem}_af3_input.$ext"',
+    '      publish "$dest/$file" "$out/$kept" && made=$kept',
     '      break',
     '    fi',
     '  done',
@@ -549,7 +556,10 @@ function buildTemplatesOneScript(settings, { since }) {
     'name=$(sed -n -e "$i p" msa_names.txt)',
     'len=$(sed -n -e "$i p" msa_lengths.txt)',
     'out=$(sed -n -e "$i p" msa_targets.txt)',
+    'stem=$(sed -n -e "$i p" msa_stems.txt 2>/dev/null)',
+    '[ -n "$stem" ] || stem=$name',
     'file="${name}_af3_input.json.xz"',
+    'kept="${stem}_af3_input.json.xz"',
     `since=${Math.floor(since)}`,
     'mine() { [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]; }',
     `limit=${parseSlurmTime(settings.msa_time) || 0}`,
@@ -564,12 +574,14 @@ function buildTemplatesOneScript(settings, { since }) {
     'fail() { echo "$1" >> "logs/$i.log"; note 0 1 failed "$start" "$(date +%s)"; exit 1; }',
     ': > "logs/$i.log"',
     'mine "$out" || fail "The shared folder is not the one the module made, so nothing was done."',
-    '{ [ -f "$out/$file" ] && [ ! -L "$out/$file" ] && [ -O "$out/$file" ]; } || fail "There is no feature file of the precompute service to redo."',
-    'if [ "$(stat -c %Y -- "$out/$file")" -ge "$since" ]; then note 0 0 skipped "$start" "$start"; exit 0; fi',
+    // (users' jobs add files to the shared folder, which is the service's own:
+    // it may replace any of them)
+    '{ [ -f "$out/$kept" ] && [ ! -L "$out/$kept" ]; } || fail "There is no feature file to redo."',
+    'if [ "$(stat -c %Y -- "$out/$kept")" -ge "$since" ]; then note 0 0 skipped "$start" "$start"; exit 0; fi',
     'dest="$PWD/work/$i"',
     'rm -rf -- "$dest"',
     'mkdir -p "$dest"',
-    'cp -- "$out/$file" "$dest/$file" || fail "The old features could not be read."',
+    'cp -- "$out/$kept" "$dest/$file" || fail "The old features could not be read."',
     'before=$(sha256sum < "$dest/$file")',
     ...OOM_HELPERS,
     'kills=$(oom_kills)',
@@ -590,7 +602,7 @@ function buildTemplatesOneScript(settings, { since }) {
     '  code=1',
     'fi',
     'if [ "$code" -eq 0 ]; then',
-    '  if mine "$out" && tmp=$(mktemp "$out/.new.$job.XXXXXXXX") && cp -- "$dest/$file" "$tmp" && chmod 644 "$tmp" && mv -f -T -- "$tmp" "$out/$file"; then',
+    '  if mine "$out" && tmp=$(mktemp "$out/.new.$job.XXXXXXXX") && cp -- "$dest/$file" "$tmp" && chmod 644 "$tmp" && mv -f -T -- "$tmp" "$out/$kept"; then',
     '    tmp=',
     '    rm -rf -- "$dest"',
     '  else',
@@ -694,9 +706,14 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
 // with an outDir is built into (and linked from) that shared feature set
 // folder; the others are built in featuresDir itself.
 // templatesSince: seconds; given, the jobs redo templates and nothing else.
+// the same name msaStore.stemOf gives (that module reads this one)
+const msaStem = sequence => `seq_${crypto.createHash('sha256').update(sequence.toUpperCase()).digest('hex').slice(0, 16)}`;
+
 function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir, redo, service = false, templatesSince = null }) {
   const targets = proteins.map(p => p.outDir || featuresDir);
   const sets = [...new Set(targets.filter(t => t !== featuresDir))];
+  // in the shared store a file is named by its sequence
+  const stems = proteins.map(p => (p.outDir && p.sequence && STORE_KEY.test(path.basename(p.outDir)) ? msaStem(p.sequence) : p.name));
   // redone files keep their names, so a set's index needs nothing new
   const records = proteins.map(p => (p.outDir && p.sequence && !templatesSince ? indexRecord(p.sequence) : null));
   const index = {};
@@ -710,6 +727,7 @@ function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir
     'capture_env.py': CAPTURE_SCRIPT,
     'msa_input.fasta': formatFasta(proteins),
     'msa_names.txt': proteins.map(p => `${p.name}\n`).join(''),
+    'msa_stems.txt': stems.map(t => `${t}\n`).join(''),
     'msa_lengths.txt': proteins.map(p => `${p.length}\n`).join(''),
     'msa_targets.txt': targets.map(t => `${t}\n`).join(''),
     'sets.txt': sets.map(t => `${t}\n`).join('')

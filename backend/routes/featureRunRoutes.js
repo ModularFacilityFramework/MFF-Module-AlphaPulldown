@@ -5,6 +5,9 @@
 // stopped or resumed it. Only for whoever core grants the "precompute" page
 // (Setup -> Preferences -> Access), any of whom may do each of those.
 const express = require('express');
+const path = require('path');
+const files = require('../services/workspaceFiles');
+const { projectDir } = require('../services/projectPaths');
 const { makeHelpers, httpError } = require('../services/routeHelpers');
 const { isStaffUser } = require('../services/staffOnly');
 const serviceSettings = require('../services/serviceSettings');
@@ -13,6 +16,7 @@ const { loadSamples } = require('../services/speedRecorder');
 const { estimateRun } = require('../services/speedEstimator');
 const { namesWithFeatures, featureTimes } = require('../services/featureFiles');
 const reuse = require('../services/featureReuse');
+const msaStore = require('../services/msaStore');
 const dbs = require('../services/geneticDbs');
 const createDbJobs = require('../services/dbJobs');
 const { formatDateTime, today } = require('../services/dates');
@@ -75,14 +79,39 @@ module.exports = function buildRouter(coreApi) {
     return date ? { date, from: 'existing' } : { date: today(), from: 'today' };
   }
 
-  const doneIn = (config, key) => namesWithFeatures(config.libraryDir, paths.featureSetDir(config.libraryDir, key));
+  // Where a proteome's features are kept: the shared store, named by the
+  // sequence databases. While those cannot be seen, its own feature set.
+  async function whereOf(config, setKey, dataDir) {
+    return (await msaStore.keyFor(dataDir, config.featureSetTag)) || setKey;
+  }
+  const siteDataDir = async () => (await db(conn => serviceSettings.load(conn, today()))).data_dir;
 
-  const setTimes = (config, key) => featureTimes(config.libraryDir, paths.featureSetDir(config.libraryDir, key));
+  // The names of `proteins` whose features are there; in the store that goes by
+  // sequence, whatever the protein is called.
+  async function doneIn(config, key, proteins) {
+    if (!paths.STORE_KEY.test(key)) return namesWithFeatures(config.libraryDir, paths.featureSetDir(config.libraryDir, key));
+    const held = await msaStore.held(config.libraryDir, key);
+    return new Set(proteins.filter(p => held.has(reuse.shaOf(p.sequence))).map(p => p.name));
+  }
+
+  // name -> when the features of each of `proteins` were written
+  async function setTimes(config, key, proteins) {
+    if (!paths.STORE_KEY.test(key)) return featureTimes(config.libraryDir, paths.featureSetDir(config.libraryDir, key));
+    const held = await msaStore.held(config.libraryDir, key);
+    const times = new Map();
+    for (const protein of proteins) {
+      const sha = reuse.shaOf(protein.sequence);
+      const found = held.has(sha) ? await msaStore.fileOf(config.libraryDir, key, sha) : null;
+      if (found) times.set(protein.name, found.mtime);
+    }
+    return times;
+  }
 
   // Which of `proteins` have finished features somewhere else in the library,
   // and so are copied into the set instead of being searched.
-  const elsewhere = (config, targetKey, templateDate, proteins, dataDir) =>
-    reuse.find(config.libraryDir, { dataDir, targetKey, templateDate, proteins });
+  const elsewhere = (config, targetKey, proteins, dataDir) =>
+    reuse.find(config.libraryDir, { dataDir, targetKey, proteins });
+
 
   const bringing = new Set(); // run ids whose proteins are being copied over
   // how long a start waits for the copying before it answers
@@ -90,15 +119,17 @@ module.exports = function buildRouter(coreApi) {
 
   // The proteins a run is about and which of them are done. Redoing templates:
   // every protein with features, done when its file is newer than `since`.
-  async function workOf(config, run, proteome) {
+  async function workOf(config, run, proteome, at) {
     const entries = await entriesOf(config, proteome);
     if (run.mode !== 'templates') {
-      return { proteins: runPlan.chooseProteins(entries, { scope: run.scope, sample: run.sample_size }), done: await doneIn(config, run.set_key) };
+      const proteins = runPlan.chooseProteins(entries, { scope: run.scope, sample: run.sample_size });
+      return { proteins, done: await doneIn(config, at, proteins) };
     }
-    const times = await setTimes(config, run.set_key);
+    const all = runPlan.chooseProteins(entries, { scope: 'all' });
+    const times = await setTimes(config, at, all);
     const since = new Date(run.since).getTime();
     return {
-      proteins: runPlan.chooseProteins(entries, { scope: 'all' }).filter(p => times.has(p.name)),
+      proteins: all.filter(p => times.has(p.name)),
       done: new Set([...times].filter(([, at]) => at >= since).map(([name]) => name))
     };
   }
@@ -111,7 +142,8 @@ module.exports = function buildRouter(coreApi) {
     const jobs = refreshed.jobs.filter(j => (j.mode || 'features') === mode);
     const proteome = await db(conn => library.findProteome(conn, Number(run.proteome_id)));
     if (!proteome) return null;
-    const { proteins, done } = await workOf(config, run, proteome);
+    const at = await whereOf(config, run.set_key, await siteDataDir());
+    const { proteins, done } = await workOf(config, run, proteome, at);
     const results = await runs.resultsOf(run.id);
     const liveIds = new Set(jobs.filter(runPlan.isLive).map(j => Number(j.id)));
     const retries = await runs.retriesOf(run.id);
@@ -128,21 +160,21 @@ module.exports = function buildRouter(coreApi) {
       proteomeId: Number(run.proteome_id),
       upid: proteome.upid,
       release: proteome.release_name,
-      featureSet: run.set_key,
+      featureSet: at,
       maxTemplateDate: await dateOfSet(run.set_key),
       scope: run.scope,
       sample: run.sample_size,
       mode,
       state,
       counts,
-      copying: copying ? reuse.copyingInto(run.set_key) : 0,
+      copying: copying ? reuse.copyingInto(at) : 0,
       jobs: runPlan.jobCounts(jobs, { attempts, unassigned }),
       problem: troubled.length ? troubled[troubled.length - 1].message : (statusError || ''),
       updatedAt: run.updated_at
     };
     if (!detail) return summary;
     const cpus = new Map(jobs.map(j => [Number(j.id), j.cpus]));
-    const size = await runs.sizeOf(config.libraryDir, run.set_key, proteins.filter(p => done.has(p.name)).map(p => p.name));
+    const size = await runs.sizeOf(config.libraryDir, at, proteins.filter(p => done.has(p.name)));
     return { run, jobs, results, summary, failed, retrying, proteins, done, attempts, unassigned, queueScope: refreshed.queue ? refreshed.queue.scope : null, stats: { ...runPlan.stats(results, cpus), bytes: size.bytes } };
   }
 
@@ -226,20 +258,42 @@ module.exports = function buildRouter(coreApi) {
     const proteome = await proteomeFor(proteomeId);
     const site = await db(conn => serviceSettings.load(conn, today()));
     if (templates && !serviceSettings.isDay(templates)) throw httpError(400, 'Write the template date as day, month and year.');
-    const chosen = templates ? { date: templates, from: 'chosen' } : await defaultDate(config, proteome, site);
+    const inStore = !!(await msaStore.keyFor(site.data_dir, config.featureSetTag));
+    // In the store the date is not part of what is kept: it is only that of the
+    // templates searched for new proteins.
+    const chosen = templates ? { date: templates, from: 'chosen' }
+      : inStore ? { date: today(), from: 'today' } : await defaultDate(config, proteome, site);
     const settings = { ...site, max_template_date: chosen.date };
     const entries = await entriesOf(config, proteome);
     const reviewedCount = entries.filter(e => e.reviewed).length;
     const proteins = runPlan.chooseProteins(entries, { scope, sample });
     const problems = plan.msaProblems(settings);
     if (proteins.length === 0) problems.push(scope === 'reviewed' ? 'This proteome has no reviewed entries.' : 'This proteome has no entries.');
-    const key = setKeyFor(config, proteome, settings);
-    const done = await doneIn(config, key);
+    const label = setKeyFor(config, proteome, settings);
+    const key = await whereOf(config, label, settings.data_dir);
+    const done = await doneIn(config, key, proteins);
     const toDo = proteins.filter(p => !done.has(p.name));
-    const found = await elsewhere(config, key, settings.max_template_date, toDo, settings.data_dir);
-    const search = toDo.filter(p => !found.has(p.name));
-    const [run] = await db(conn => conn.query('SELECT * FROM alphapulldown_feature_runs WHERE set_key = ?', [key]));
-    return { config, proteome, settings, templatesFrom: chosen.from, entries, reviewedCount, proteins, problems, key, toDo, done, found, search, run: run || null };
+    const found = await elsewhere(config, key, toDo, settings.data_dir);
+    // proteins of the same sequence are searched once
+    const seen = new Set();
+    const search = toDo.filter(p => {
+      if (found.has(p.name)) return false;
+      const sha = paths.STORE_KEY.test(key) ? reuse.shaOf(p.sequence) : p.name;
+      if (seen.has(sha)) return false;
+      seen.add(sha);
+      return true;
+    });
+    const run = await runOfProteome(proteome, label, inStore);
+    return { config, proteome, settings, templatesFrom: chosen.from, entries, reviewedCount, proteins, problems, key, label, inStore, toDo, done, found, search, run };
+  }
+
+  // One run per proteome: with the store, whatever date or folder it was
+  // started with.
+  async function runOfProteome(proteome, label, inStore) {
+    const [run] = await db(conn => (inStore
+      ? conn.query('SELECT * FROM alphapulldown_feature_runs WHERE proteome_id = ? ORDER BY updated_at DESC, id DESC LIMIT 1', [proteome.id])
+      : conn.query('SELECT * FROM alphapulldown_feature_runs WHERE set_key = ?', [label])));
+    return run || null;
   }
 
   const wantedFrom = source => ({
@@ -257,30 +311,84 @@ module.exports = function buildRouter(coreApi) {
     setInterval(() => {
       if (topping) return;
       topping = true;
-      reuseForOpenRuns()
-        .catch(err => console.error('[alphapulldown] copying features from other sets failed:', err.message))
-        .then(() => runs.topUp())
+      gather();
+      runs.topUp()
         .catch(err => console.error('[alphapulldown] sending the waiting jobs of the feature runs failed:', err.message)).finally(() => { topping = false; });
     }, topUpEvery).unref();
   }
 
-  // Features that turn up in another set while a run's jobs wait or run (also
-  // those of jobs queued earlier) are copied in, so those jobs skip them.
-  async function reuseForOpenRuns() {
-    const rows = await db(conn => conn.query("SELECT DISTINCT r.* FROM alphapulldown_feature_runs r JOIN alphapulldown_feature_jobs j ON j.run_id = r.id WHERE r.status <> 'stopped' AND r.mode <> 'templates' AND (j.state = 'WAITING' OR (j.slurm_job_id IS NOT NULL AND j.ingested = 0))"));
-    if (rows.length === 0) return;
-    const config = await libraryConfig();
-    const site = await db(conn => serviceSettings.load(conn, today()));
-    for (const run of rows) {
-      if (bringing.has(Number(run.id))) continue;
-      const proteome = await db(conn => library.findProteome(conn, Number(run.proteome_id)));
-      if (!proteome) continue;
-      const { proteins, done } = await workOf(config, run, proteome);
-      const found = await elsewhere(config, run.set_key, await dateOfSet(run.set_key), proteins.filter(p => !done.has(p.name)), site.data_dir);
-      if (found.size === 0) continue;
-      const missed = await reuse.adopt(config.libraryDir, run.set_key, [...found.values()]);
-      console.log(`[alphapulldown] feature run ${run.id}: ${found.size - missed.length} proteins copied from other feature sets`);
+  // Brings everything already computed into the shared store, without
+  // computing anything: the feature sets, ABCFold's local-database folders and
+  // the features MSA runs left in users' projects. Jobs still to run are turned
+  // to the store first, so they skip what it has. Every pass only does what the
+  // ones before have not.
+  let gathering = null;
+  function gather() {
+    if (!gathering) {
+      gathering = gatherNow()
+        .catch(err => console.error('[alphapulldown] bringing features into the shared store failed:', err.message))
+        .finally(() => { gathering = null; });
     }
+    return gathering;
+  }
+
+  async function gatherNow() {
+    const config = await db(conn => library.loadConfig(conn));
+    if (!config.configured) return;
+    const site = await db(conn => serviceSettings.load(conn, today()));
+    const kept = await msaStore.ensure(config.libraryDir, { dataDir: site.data_dir, tag: config.featureSetTag }, { service: true });
+    if (!kept) return;
+    await runs.retarget(config.libraryDir, kept.dir, site);
+    const totals = await msaStore.absorbLibrary(config.libraryDir, kept.key, { dataDir: site.data_dir });
+    const projects = await absorbProjects(config.libraryDir, kept.key);
+    const added = totals.added + projects.added;
+    if (added > 0) console.log(`[alphapulldown] shared store ${kept.key}: ${added} proteins brought in (${totals.duplicates + projects.duplicates} more were already there)`);
+  }
+
+  // The features MSA runs built into users' own project folders.
+  async function absorbProjects(libraryDir, key) {
+    const totals = { added: 0, duplicates: 0 };
+    const rows = await db(conn => conn.query(
+      `SELECT DISTINCT r.owner_id, p.project_number, r.run_dir FROM alphapulldown_msa_runs r
+         JOIN alphapulldown_projects p ON p.id = r.project_id WHERE r.run_dir <> ''`
+    ));
+    const set = await store.readJson(libraryDir, path.join(paths.featureSetDir(libraryDir, key), 'environment.json')).catch(() => null);
+    const [any] = set ? [set] : (await reuse.compatible(libraryDir, { dataDir: await siteDataDir(), targetKey: key })).own.map(s => s.env);
+    if (!any) return totals;
+    const projects = new Map();
+    for (const row of rows) {
+      const id = `${row.owner_id}/${row.project_number}`;
+      if (!projects.has(id)) projects.set(id, []);
+      projects.get(id).push(row);
+    }
+    for (const list of projects.values()) {
+      try {
+        const workspace = await coreApi.getUserWorkspacePathForUserId(list[0].owner_id);
+        if (!workspace || !workspace.active) continue;
+        const project = projectDir(workspace.path, list[0].project_number);
+        let same = false;
+        for (const row of list) {
+          const made = await files.readFile(workspace.path, path.join(project, row.run_dir, 'environment.json'), 'utf8', { maxBytes: 256 * 1024 }).then(JSON.parse).catch(() => null);
+          if (made && sameSearch(made, any)) { same = true; break; }
+        }
+        if (!same) continue;
+        const counts = await msaStore.absorbFolder(libraryDir, key, { root: workspace.path, dir: path.join(project, 'features'), own: true });
+        totals.added += counts.added;
+        totals.duplicates += counts.duplicates;
+      } catch (err) {
+        console.error('[alphapulldown] the features of a project could not be brought into the shared store:', err.message);
+      }
+    }
+    return totals;
+  }
+
+  // Two job records made with the same AlphaFold 3 and sequence databases.
+  function sameSearch(a, b) {
+    const of = env => JSON.stringify([
+      env.software && env.software.alphafold3,
+      (env.databases || []).filter(d => reuse.isSequenceDb(d.name)).map(d => [d.name, d.bytes]).sort()
+    ]);
+    return of(a) === of(b);
   }
 
   // Copies what other sets hold into a run's set; what could not be copied is
@@ -294,7 +402,10 @@ module.exports = function buildRouter(coreApi) {
     const id = Number(run.id);
     bringing.add(id);
     const work = (async () => {
-      const missed = await reuse.adopt(libraryDir, setKey, [...found.values()], { stopped });
+      // what comes from elsewhere has its place in the store, or in the set
+      const missed = paths.STORE_KEY.test(setKey)
+        ? await msaStore.bring(libraryDir, setKey, found, { stopped })
+        : await reuse.adopt(libraryDir, setKey, [...found.values()], { stopped });
       if (missed.length === 0 || await stopped()) return;
       await runs.prepareJobs({ run, proteins: missed, libraryDir, setDir, settings, user, ...profile });
       await runs.launch(id);
@@ -321,8 +432,7 @@ module.exports = function buildRouter(coreApi) {
     const info = await consider(req, wanted);
     const jobs = runPlan.batches(info.search).length;
     const measured = await earlierSeconds(msaProfile(info.settings), info.search.map(p => p.length));
-    const doneNames = info.proteins.filter(p => info.done.has(p.name)).slice(0, 200).map(p => p.name);
-    const size = await runs.sizeOf(info.config.libraryDir, info.key, doneNames);
+    const size = await runs.sizeOf(info.config.libraryDir, info.key, info.proteins.filter(p => info.done.has(p.name)).slice(0, 200));
     const free = await cpusFree(req, info.settings.msa_partition);
     res.json({
       proteomeId: Number(info.proteome.id),
@@ -373,7 +483,10 @@ module.exports = function buildRouter(coreApi) {
   // prepared is taken back (all of a new run) and the reason is the answer.
   // templatesSince: a Date, to redo the templates of `proteins` instead.
   async function launch(req, info, run, action, { isNew = false, templatesSince = null, proteins = info.toDo, detail = '' } = {}) {
-    const set = await db(conn => library.ensureSet(conn, info.config, info.proteome, info.settings, req.user.id, { service: true }));
+    let set = await db(conn => library.ensureSet(conn, info.config, info.proteome, info.settings, req.user.id, { service: true, rowOnly: info.inStore }));
+    if (info.inStore) {
+      set = await msaStore.ensure(info.config.libraryDir, { dataDir: info.settings.data_dir, tag: info.config.featureSetTag }, { service: true });
+    }
     const settings = templatesSince
       ? { ...info.settings, msa_mem: TEMPLATES_MEM, msa_cpus_per_task: Math.min(TEMPLATES_CPUS, info.settings.msa_cpus_per_task) }
       : info.settings;
@@ -385,7 +498,7 @@ module.exports = function buildRouter(coreApi) {
     ));
     await runs.dropWaiting(run.id);
     const found = templatesSince ? new Map() : info.found;
-    const search = proteins.filter(p => !found.has(p.name));
+    const search = templatesSince ? proteins : info.search;
     let ids;
     let first;
     try {
@@ -435,14 +548,15 @@ module.exports = function buildRouter(coreApi) {
     if (await databases.updating('pdb')) throw httpError(409, 'The PDB structures and sequences are being updated. Redo the templates after that has ended.');
     const info = await consider(req, { proteomeId: run.proteome_id, scope: run.scope, sample: run.sample_size, templates: await dateOfSet(run.set_key) });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
-    if (info.key !== run.set_key) {
+    if (!info.inStore && info.key !== run.set_key) {
       throw httpError(409, 'The feature set tag or the service\'s environment differs from what this set was made with, so its templates cannot be redone.');
     }
-    await runs.exclusive(info.key, async () => {
+    await runs.exclusive(info.label, async () => {
       await mustBeIdle(info.config, run);
       const since = await pdbChanged();
-      const times = await setTimes(info.config, run.set_key);
-      const older = runPlan.chooseProteins(info.entries, { scope: 'all' }).filter(p => times.has(p.name) && times.get(p.name) < since.getTime());
+      const all = runPlan.chooseProteins(info.entries, { scope: 'all' });
+      const times = await setTimes(info.config, info.key, all);
+      const older = all.filter(p => times.has(p.name) && times.get(p.name) < since.getTime());
       if (older.length === 0) throw httpError(400, 'No features in this set are older than the PDB files.');
       await launch(req, info, run, action, { templatesSince: since, proteins: older });
     });
@@ -459,12 +573,13 @@ module.exports = function buildRouter(coreApi) {
       const summary = await standing(config, row);
       if (!summary) continue;
       const proteome = await db(conn => library.findProteome(conn, Number(row.proteome_id)));
-      const times = await setTimes(config, row.set_key);
+      const at = summary.featureSet;
+      const times = await setTimes(config, at, runPlan.chooseProteins(await entriesOf(config, proteome), { scope: 'all' }));
       sets.push({
         runId: Number(row.id),
         organism: proteome.organism,
         upid: proteome.upid,
-        featureSet: row.set_key,
+        featureSet: at,
         features: times.size,
         older: [...times.values()].filter(at => at < changed.getTime()).length,
         mode: summary.mode,
@@ -489,8 +604,8 @@ module.exports = function buildRouter(coreApi) {
     const info = await consider(req, wanted);
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     if (info.toDo.length === 0) throw httpError(400, 'Every one of these proteins already has its features.');
-    const id = await runs.exclusive(info.key, async () => {
-      let [old] = await db(conn => conn.query('SELECT * FROM alphapulldown_feature_runs WHERE set_key = ?', [info.key]));
+    const id = await runs.exclusive(info.label, async () => {
+      let old = await runOfProteome(info.proteome, info.label, info.inStore);
       if (old && await hidden(old)) {
         await forget(old.id);
         old = null;
@@ -503,7 +618,7 @@ module.exports = function buildRouter(coreApi) {
       }
       const insert = await db(conn => conn.query(
         'INSERT INTO alphapulldown_feature_runs (proteome_id, set_key, scope, sample_size, created_by) VALUES (?, ?, ?, ?, ?)',
-        [info.proteome.id, info.key, wanted.scope, wanted.sample, req.user.id]
+        [info.proteome.id, info.label, wanted.scope, wanted.sample, req.user.id]
       ));
       const run = { id: Number(insert.insertId), status: 'running' };
       await launch(req, info, run, 'started', { isNew: true });
@@ -522,11 +637,11 @@ module.exports = function buildRouter(coreApi) {
     }
     const info = await consider(req, { proteomeId: run.proteome_id, scope: run.scope, sample: run.sample_size, templates: await dateOfSet(run.set_key) });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
-    if (info.key !== run.set_key) {
+    if (!info.inStore && info.key !== run.set_key) {
       throw httpError(409, 'The feature set tag or the service\'s environment differs from what this run was made with, so resuming would fill another set. Start a new run instead.');
     }
     if (info.toDo.length === 0) throw httpError(400, 'Nothing is left to do.');
-    await runs.exclusive(info.key, async () => {
+    await runs.exclusive(info.label, async () => {
       await mustBeIdle(info.config, run);
       await launch(req, info, run, 'resumed');
     });
