@@ -335,12 +335,11 @@ module.exports = function buildRouter(coreApi) {
   router.get('/screens/:sid/models', ...guard, withConn('Failed to list the modelling runs', async (req, res, conn) => {
     const { screen, link, access } = await screenOf(conn, req);
     const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
-    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
     const runs = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE screen_id = ? ORDER BY created_at DESC, id DESC LIMIT 30', [screen.id]);
     const out = [];
     for (const run of runs) {
       // somebody else's run is shown as last stored: only its owner's request sends or follows its jobs
-      const synced = Number(run.owner_id) === Number(req.user.id) ? await sync(conn, req, run, screen, link, access, workspace) : null;
+      const synced = Number(run.owner_id) === Number(req.user.id) && workspace.active ? await sync(conn, req, run, screen, link, access, workspace) : null;
       out.push({ ...describeRun(run, await conn.query('SELECT state FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]), synced), ...(await ownerOf(req, run)) });
     }
     res.json({ runs: out });
@@ -350,8 +349,7 @@ module.exports = function buildRouter(coreApi) {
   router.get('/models/:rid', ...guard, withConn('Failed to read the modelling run', async (req, res, conn) => {
     const { run, screen, link, access } = await runOf(conn, req);
     const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
-    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
-    const synced = Number(run.owner_id) === Number(req.user.id) ? await sync(conn, req, run, screen, link, access, workspace) : null;
+    const synced = Number(run.owner_id) === Number(req.user.id) && workspace.active ? await sync(conn, req, run, screen, link, access, workspace) : null;
     const jobs = await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? ORDER BY fold_ord', [run.id]);
     const folds = await foldRows(conn, screen.id);
     res.json({

@@ -309,6 +309,19 @@ module.exports = function buildRouter(coreApi) {
 
   // Brings the stored states of a screen up to date from Slurm and from the
   // files its jobs left; reads the results of folds that have just finished.
+  // What the page shows of a screen: refreshed from its files when they can be
+  // reached; otherwise as last stored (the numbers and scores are in the
+  // database), with a line saying why the files cannot be read now.
+  async function partsFor(conn, req, screen, link, workspace) {
+    if (workspace.active) return refresh(conn, req, screen, link, workspace);
+    return {
+      batches: await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ? ORDER BY seq', [screen.id]),
+      folds: await conn.query('SELECT id, ord, batch_id, state, seconds, residues, scores_json, chains_json FROM alphapulldown_screen_folds WHERE screen_id = ?', [screen.id]),
+      statusErrors: [`${storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }).replace(/\.$/, '')}, so this is shown as last stored.`],
+      problems: []
+    };
+  }
+
   async function refresh(conn, req, screen, link, workspace) {
     const dir = screenPath(workspace, link, screen);
     const root = workspace.path;
@@ -482,8 +495,8 @@ module.exports = function buildRouter(coreApi) {
       // the storage the screen's link keeps its files in (the project owner's, for a member)
       if (!workspaces.has(Number(link.id))) workspaces.set(Number(link.id), await storage.workspaceOfLink(coreApi, req.user, link, { write: false }));
       const workspace = workspaces.get(Number(link.id));
-      if (!workspace.active) continue;
-      screens.push(await describedFor(conn, req, row, await refresh(conn, req, row, link, workspace)));
+      // a screen is listed even when its files cannot be reached just now
+      screens.push(await describedFor(conn, req, row, await partsFor(conn, req, row, link, workspace)));
     }
     res.json({ screens });
   }));
@@ -492,16 +505,14 @@ module.exports = function buildRouter(coreApi) {
   router.get('/screens/:sid', ...guard, withConn('Failed to read the screen', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req);
     const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
-    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
-    res.json(await describedFor(conn, req, screen, await refresh(conn, req, screen, link, workspace)));
+    res.json(await describedFor(conn, req, screen, await partsFor(conn, req, screen, link, workspace)));
   }));
 
   // GET /screens/:sid/folds - every fold with its state and numbers
   router.get('/screens/:sid/folds', ...guard, withConn('Failed to read the folds', async (req, res, conn) => {
     const { screen, link } = await screenOf(conn, req);
     const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
-    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
-    const parts = await refresh(conn, req, screen, link, workspace);
+    const parts = await partsFor(conn, req, screen, link, workspace);
     const rows = await conn.query('SELECT * FROM alphapulldown_screen_folds WHERE screen_id = ? ORDER BY ord LIMIT ?', [screen.id, MAX_FOLDS_LISTED]);
     res.json({
       screen: await describedFor(conn, req, screen, parts),
