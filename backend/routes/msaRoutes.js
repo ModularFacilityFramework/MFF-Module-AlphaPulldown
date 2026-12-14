@@ -24,7 +24,7 @@ const projectItems = require('../services/projectItems');
 const plan = require('../services/msaPlan');
 const library = require('../services/libraryService');
 const libraryPaths = require('../services/libraryPaths');
-const { namesWithFeatures } = require('../services/featureFiles');
+const { namesWithFeatures, namesWithWorkingFeatures } = require('../services/featureFiles');
 const reuse = require('../services/featureReuse');
 const msaStore = require('../services/msaStore');
 const serviceSettings = require('../services/serviceSettings');
@@ -198,7 +198,7 @@ module.exports = function buildRouter(coreApi) {
       done = proteins.filter(p => held.has(reuse.shaOf(p.sequence))).length;
     } else if (workspace.active) {
       featuresDir = path.join(storage.linkDir(workspace.path, storage.plannedLink(project, workspace)), FEATURES_DIRNAME);
-      const own = await namesWithFeatures(workspace.path, featuresDir);
+      const own = await namesWithWorkingFeatures(workspace.path, featuresDir);
       const shared = new Map();
       for (const group of groups) shared.set(group.dir, await namesWithFeatures(config.libraryDir, group.dir));
       // A shared feature is never rebuilt, so "search again" only concerns the user's own proteins.

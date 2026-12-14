@@ -89,3 +89,29 @@ test('a batch queued for a proteome\'s own set is turned to the store', async ()
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('a link that points at nothing is no feature, and is made again from the store', async () => {
+  const { root, kept } = setup();
+  try {
+    const libraryDir = root;
+    const key = path.basename(kept);
+    const file = `${msaStore.stemOf(sha(A))}_af3_input.json.xz`;
+    fs.writeFileSync(path.join(kept, file), 'features');
+    fs.writeFileSync(path.join(kept, 'index', `${sha(A)}.json`), JSON.stringify({ sha256: sha(A), file }));
+    const project = path.join(root, 'project', 'features');
+    fs.mkdirSync(project, { recursive: true });
+    // what the library looked like before it moved
+    fs.symlinkSync(path.join(root, 'gone', 'mine_af3_input.json.xz'), path.join(project, 'mine_af3_input.json.xz'));
+    fs.symlinkSync(path.join(kept, file), path.join(project, 'fine_af3_input.json.xz'));
+    const featureFiles = require('./featureFiles');
+    assert.deepStrictEqual([...await featureFiles.namesWithFeatures(root, project)].sort(), ['fine', 'mine']);
+    assert.deepStrictEqual([...await featureFiles.namesWithWorkingFeatures(root, project)], ['fine']);
+    const linked = await msaStore.relinkBroken(root, project, libraryDir, { key, dataDir: '/db' }, [{ name: 'mine', sequence: A }, { name: 'fine', sequence: A }, { name: 'none', sequence: 'GGGG' }]);
+    assert.deepStrictEqual([...linked], ['mine']);
+    assert.strictEqual(fs.readlinkSync(path.join(project, 'mine_af3_input.json.xz')), path.join(kept, file));
+    assert.deepStrictEqual([...await featureFiles.namesWithWorkingFeatures(root, project)].sort(), ['fine', 'mine']);
+    assert.ok(!fs.existsSync(path.join(project, 'none_af3_input.json.xz')));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

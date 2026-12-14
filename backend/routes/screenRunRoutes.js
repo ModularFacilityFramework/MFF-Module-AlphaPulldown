@@ -18,7 +18,7 @@ const { httpError, makeHelpers } = require('../services/routeHelpers');
 const science = require('../services/scienceProjects');
 const library = require('../services/libraryService');
 const libraryPaths = require('../services/libraryPaths');
-const { namesWithFeatures, existingFolders } = require('../services/featureFiles');
+const { namesWithFeatures, namesWithWorkingFeatures, existingFolders } = require('../services/featureFiles');
 const msaStore = require('../services/msaStore');
 const reuse = require('../services/featureReuse');
 const siteConfig = require('../services/siteConfig');
@@ -135,10 +135,15 @@ module.exports = function buildRouter(coreApi) {
     let shelf = null; // the shared store, and what this screen takes from it
     if (workspace.active && built.folds.length > 0) {
       const featuresDir = ownLink ? path.join(storage.linkDir(workspace.path, storage.plannedLink(ownLink, workspace)), 'features') : null;
-      const own = featuresDir ? await namesWithFeatures(workspace.path, featuresDir) : new Set();
       const inProteome = new Map(input.rows.map(r => [r.name, r.inProteome]));
       const used = new Set(built.folds.filter(f => !f.tooBig).flatMap(f => f.chains.map(c => c.name)));
       const key = await msaStore.keyFor(settings.data_dir, input.config.featureSetTag);
+      // links of the project's own folder that point at nothing (the library moved) are made again from the store; a dead link is no feature
+      if (write && key && featuresDir) {
+        const wanted = input.rows.filter(r => used.has(r.name)).map(r => ({ name: r.name, sequence: r.sequence }));
+        await msaStore.relinkBroken(workspace.path, featuresDir, input.config.libraryDir, { key, dataDir: settings.data_dir }, wanted).catch(() => null);
+      }
+      const own = featuresDir ? await namesWithWorkingFeatures(workspace.path, featuresDir) : new Set();
       if (key) {
         // by sequence, whatever a protein is called and whoever computed it
         const proteins = input.rows.filter(r => used.has(r.name)).map(r => ({ name: r.name, length: r.length, sequence: r.sequence }));
@@ -587,6 +592,25 @@ module.exports = function buildRouter(coreApi) {
     }
   }));
 
+  // Before folds are run again: the links of their proteins that point at nothing (the library moved since the screen was made) are made again from the shared store, in the folders the screen reads its features from.
+  async function relinkForFolds(conn, rootPath, featureDirs, settings, rows) {
+    try {
+      const config = await library.loadConfig(conn);
+      const key = config.configured ? await msaStore.keyFor(settings.data_dir, config.featureSetTag) : '';
+      if (!key) return;
+      const proteins = new Map();
+      for (const row of rows) {
+        for (const chain of parseJson(row.chains_json, [])) if (chain && chain.name && chain.sequence) proteins.set(chain.name, { name: chain.name, sequence: chain.sequence });
+      }
+      for (const dir of featureDirs) {
+        const inside = await workspaceFiles.readdir(rootPath, dir).then(() => true, () => false);
+        if (inside) await msaStore.relinkBroken(rootPath, dir, config.libraryDir, { key, dataDir: settings.data_dir }, [...proteins.values()]);
+      }
+    } catch (err) {
+      console.warn(`Could not link the features again before running the folds: ${err.message}`);
+    }
+  }
+
   // POST /screens/:sid/resume - folds that were stopped (a job ran out of time
   // or was cancelled) or whose job was never sent are put into new jobs. Folds
   // that are whole are never made again. { failed: true } also takes the folds
@@ -614,7 +638,8 @@ module.exports = function buildRouter(coreApi) {
     const dir = screenPath(workspace, link, screen);
     const featureDirs = (await readTextIfExists(workspace.path, path.join(dir, 'batch-1', 'feature_dirs.txt'))).split('\n').filter(Boolean);
     if (featureDirs.length === 0) throw httpError(409, 'The folders of this screen\'s features are not known any more.');
-    const rows = await conn.query(`SELECT ord, spec, residues FROM alphapulldown_screen_folds WHERE screen_id = ? AND ord IN (${left.map(() => '?').join(', ')}) ORDER BY ord`, [screen.id, ...left.map(f => f.ord)]);
+    const rows = await conn.query(`SELECT ord, spec, residues, chains_json FROM alphapulldown_screen_folds WHERE screen_id = ? AND ord IN (${left.map(() => '?').join(', ')}) ORDER BY ord`, [screen.id, ...left.map(f => f.ord)]);
+    await relinkForFolds(conn, workspace.path, featureDirs, settings, rows);
     const smallMax = site.gresLarge ? site.smallMaxResidues : 0;
     const batches = screenPlan.splitBatches(rows, smallMax);
     const firstSeq = Math.max(0, ...parts.batches.map(b => b.seq)) + 1;

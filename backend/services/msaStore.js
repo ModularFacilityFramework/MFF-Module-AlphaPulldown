@@ -19,6 +19,7 @@ const library = require('./libraryStore');
 const paths = require('./libraryPaths');
 const reuse = require('./featureReuse');
 const { featureNameOf } = require('./msaPlan');
+const { isBrokenLink } = require('./featureFiles');
 
 const EXTENSIONS = ['json.xz', 'json'];
 // what other modules read to find the store
@@ -88,6 +89,8 @@ async function linkInto(rootPath, featuresDir, libraryDir, key, proteins, { repl
   const linked = new Set();
   if (proteins.length === 0) return linked;
   await files.mkdir(rootPath, featuresDir);
+  // the folder is checked once; a link in it is only ever replaced (renamed over), never written through
+  await files.assertInside(rootPath, featuresDir);
   for (const protein of proteins) {
     if (!protein.sequence || featureNameOf(`${protein.name}_af3_input.json`) !== protein.name) continue;
     const sha = reuse.shaOf(protein.sequence);
@@ -95,7 +98,6 @@ async function linkInto(rootPath, featuresDir, libraryDir, key, proteins, { repl
     const found = await fileOf(libraryDir, key, sha);
     if (!found) continue;
     const link = path.join(featuresDir, `${protein.name}_af3_input.${found.ext}`);
-    await files.assertInside(rootPath, link);
     const there = await fsp.lstat(link).catch(() => null);
     if (there && !there.isSymbolicLink() && !(replaceFiles && there.isFile())) continue;
     const tmp = path.join(featuresDir, `.link.${crypto.randomBytes(8).toString('hex')}`);
@@ -108,6 +110,31 @@ async function linkInto(rootPath, featuresDir, libraryDir, key, proteins, { repl
     linked.add(protein.name);
   }
   return linked;
+}
+
+// Gives again their names to proteins whose link in `featuresDir` points at
+// nothing (the store or the library moved since): the store's file for the
+// sequence is linked in its place, after copying the protein into the store
+// from another feature set when the store does not hold it yet. Links that
+// work, and names with no link, are left alone. Resolves to the names linked.
+async function relinkBroken(rootPath, featuresDir, libraryDir, { key, dataDir }, proteins) {
+  const broken = [];
+  if (proteins.length === 0) return new Set();
+  const present = await fsp.lstat(featuresDir).catch(() => null);
+  if (!present) return new Set();
+  await files.assertInside(rootPath, featuresDir);
+  for (const protein of proteins) {
+    if (!protein.sequence || featureNameOf(`${protein.name}_af3_input.json`) !== protein.name) continue;
+    for (const ext of EXTENSIONS) {
+      const link = path.join(featuresDir, `${protein.name}_af3_input.${ext}`);
+      if (await isBrokenLink(link)) { broken.push(protein); break; }
+    }
+  }
+  if (broken.length === 0) return new Set();
+  const have = await held(libraryDir, key);
+  const absent = broken.filter(p => !have.has(reuse.shaOf(p.sequence)));
+  if (absent.length > 0) await bring(libraryDir, key, await reuse.find(libraryDir, { dataDir, targetKey: key, proteins: absent }));
+  return linkInto(rootPath, featuresDir, libraryDir, key, broken);
 }
 
 // Copies proteins reuse.find found elsewhere into the store (nothing is
@@ -201,4 +228,4 @@ async function absorbLibrary(libraryDir, key, { dataDir }) {
   return totals;
 }
 
-module.exports = { MARKER, stemOf, keyFor, ensure, held, fileOf, linkInto, bring, absorbFolder, absorbLibrary };
+module.exports = { MARKER, stemOf, keyFor, ensure, held, fileOf, linkInto, relinkBroken, bring, absorbFolder, absorbLibrary };

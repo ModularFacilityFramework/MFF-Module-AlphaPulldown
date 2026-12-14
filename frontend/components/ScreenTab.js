@@ -63,7 +63,16 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
       </div>
     );
   }
-  if (lists === null) return error ? <p className={styles.errorText}>{error}</p> : <p className={styles.muted}>Reading the saved lists…</p>;
+  // the screens and runs made already show even when the saved lists cannot be read (and while they are read)
+  if (lists === null) {
+    return (
+      <div className={styles.panel}>
+        {error ? <p className={styles.errorText}>{error}</p> : <p className={styles.muted}>Reading the saved lists…</p>}
+        {project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
+        <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
+      </div>
+    );
+  }
   if (lists.length === 0) {
     return (
       <div className={styles.panel}>

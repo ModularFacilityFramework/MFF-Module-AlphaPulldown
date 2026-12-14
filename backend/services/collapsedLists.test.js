@@ -45,4 +45,8 @@ test('screens and MSA runs already made are shown to everybody who reads the pro
   assert.match(tab, /canEdit === false && project && <MsaTab /);
   const unconfirmed = tab.slice(tab.indexOf("target.status !== 'confirmed'"), tab.indexOf('if (lists === null)'));
   assert.match(unconfirmed, /<ScreenRuns /);
+  // the saved lists failing to load (or still loading) does not take the screens away
+  const unread = tab.slice(tab.indexOf('if (lists === null)'), tab.indexOf('if (lists.length === 0)'));
+  assert.match(unread, /<ScreenRuns /);
+  assert.match(unread, /<MsaTab [^>]*canEdit=\{false\}/);
 });
