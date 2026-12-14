@@ -129,7 +129,7 @@ function Results({ coreApi, run }) {
 }
 
 function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) {
-  const locked = canEdit === false || (screen && screen.mine === false);
+  const locked = canEdit === false || (screen && screen.canChange === false);
   const { api } = coreApi;
   const sid = screen.id;
   const [engines, setEngines] = usePageState(`modelling:engines:${sid}`, ['alphafold3'], v => Array.isArray(v));

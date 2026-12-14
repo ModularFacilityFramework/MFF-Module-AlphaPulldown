@@ -213,9 +213,9 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
               {screens.length > 1 && (open.id === s.id
                 ? <span className={styles.muted}>Results below</span>
                 : <button type="button" className={styles.btnGray} onClick={() => setOpenId(s.id)}>Show results</button>)}{' '}
-              {canEdit !== false && s.mine !== false && s.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}
-              {canEdit !== false && s.mine !== false && !s.active && c.stopped > 0 && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`))}>{`Continue the ${count(c.stopped)} stopped fold${c.stopped === 1 ? '' : 's'}`}</button>}{' '}
-              {canEdit !== false && s.mine !== false && !s.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
+              {canEdit !== false && s.canChange !== false && s.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}
+              {canEdit !== false && s.canChange !== false && !s.active && c.stopped > 0 && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`))}>{`Continue the ${count(c.stopped)} stopped fold${c.stopped === 1 ? '' : 's'}`}</button>}{' '}
+              {canEdit !== false && s.canChange !== false && !s.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
               {(s.problems || []).map(p => (
                 <div key={p.batch} className={styles.errorText} data-problem>
                   {`Batch ${p.batch}${p.jobId ? ` (Slurm job ${p.jobId})` : ''}, ${count(p.folds)} fold${p.folds === 1 ? '' : 's'} not finished: ${p.reason}`}

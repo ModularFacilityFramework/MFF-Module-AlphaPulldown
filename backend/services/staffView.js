@@ -16,9 +16,13 @@ const isOwner = (req, row) => Number(row.owner_id) === Number(req.user.id);
 // that (requireAccess) before they come here.
 const mayRead = () => true;
 
-// Refuses what only the owner may do.
+// Who may change or stop it: the user who made it, and administrators and
+// developers, who act on every user's items (user's standing rule 14/12/2026).
+const mayChange = (req, row) => isOwner(req, row) || seesAll(req.user);
+
+// Refuses what only its maker, an administrator or a developer may do.
 function mustBeOwner(req, row, what) {
-  if (!isOwner(req, row)) throw httpError(403, `This belongs to another user, so only its owner can ${what}.`);
+  if (!mayChange(req, row)) throw httpError(403, `This belongs to another user, so only its owner, an administrator or a developer can ${what}.`);
 }
 
 // Nothing is filtered by who made it: whoever reads the project reads it all.
@@ -60,14 +64,15 @@ async function placeOf(coreApi, conn, req, project, row) {
   const own = Number(row.project_id) === Number(project.id);
   const link = own ? project : await science.linkById(conn, row.project_id);
   if (isOwner(req, row)) {
-    return { project: own ? project : { ...link, name: project.name, science: project.science }, req, workspace: await storage.workspaceOfLink(coreApi, req.user, link, { write: true }), mine: true };
+    return { project: own ? project : { ...link, name: project.name, science: project.science }, req, workspace: await storage.workspaceOfLink(coreApi, req.user, link, { write: true }), mine: true, canChange: true };
   }
   return {
     project: { ...link, name: project.name, science: { ...project.science, canWrite: false } },
     req: { ...req, headers: { ...req.headers, authorization: tokenFor(req, row.owner_id) } },
     workspace: await storage.workspaceOfLink(coreApi, req.user, link, { write: false }),
-    mine: false
+    mine: false,
+    canChange: seesAll(req.user)
   };
 }
 
-module.exports = { linkIdsFor, placeOf, seesAll, isOwner, mayRead, mustBeOwner, ownerClause, tokenFor, workspaceFor, callWithToken };
+module.exports = { linkIdsFor, placeOf, seesAll, isOwner, mayChange, mayRead, mustBeOwner, ownerClause, tokenFor, workspaceFor, callWithToken };

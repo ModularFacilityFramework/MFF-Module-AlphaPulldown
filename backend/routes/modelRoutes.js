@@ -15,7 +15,7 @@ const makeScreenAccess = require('../services/screenAccess');
 const shortlist = require('../services/screenShortlist');
 const model = require('../services/modelPlan');
 const siteConfig = require('../services/siteConfig');
-const { mayRead, mustBeOwner } = require('../services/staffView');
+const { mayRead, mustBeOwner, seesAll } = require('../services/staffView');
 const storage = require('../services/projectStorage');
 const { nameLookup } = require('../services/people');
 const { buildSummary } = require('../services/summaryRows');
@@ -320,7 +320,7 @@ module.exports = function buildRouter(coreApi) {
   // whose run it is, when it is not the caller's
   async function ownerOf(req, run) {
     const mine = Number(run.owner_id) === Number(req.user.id);
-    return { mine, ownerName: mine ? '' : (await nameLookup(coreApi))(run.owner_id) };
+    return { mine, canChange: mine || seesAll(req.user), ownerName: mine ? '' : (await nameLookup(coreApi))(run.owner_id) };
   }
 
   function describeRun(run, jobs, sync_) {

@@ -11,7 +11,7 @@ const workspaceFiles = require('../services/workspaceFiles');
 const { getRequestContext } = require('../services/requestContext');
 const { loadSettings } = require('../services/settingsStore');
 const slurm = require('../services/slurmClient');
-const { tokenFor } = require('../services/staffView');
+const { tokenFor, seesAll } = require('../services/staffView');
 const makeAccessTarget = require('../services/targetAccess');
 const { nameLookup } = require('../services/people');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
@@ -443,7 +443,7 @@ module.exports = function buildRouter(coreApi) {
   async function describedFor(conn, req, screen, parts) {
     const out = await describeWithTime(conn, screen, parts);
     const mine = Number(screen.owner_id) === Number(req.user.id);
-    return { ...out, mine, ownerName: mine ? '' : (await nameLookup(coreApi))(screen.owner_id) };
+    return { ...out, mine, canChange: mine || seesAll(req.user), ownerName: mine ? '' : (await nameLookup(coreApi))(screen.owner_id) };
   }
 
   function describeScreen(screen, parts, samples = null) {

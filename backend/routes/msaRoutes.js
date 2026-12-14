@@ -457,7 +457,7 @@ module.exports = function buildRouter(coreApi) {
         run = await attachEnvironment(conn, run, place.workspace.path, dir);
         timings = plan.parseTimings(await readTextIfExists(place.workspace.path, path.join(dir, 'timings.tsv')));
       }
-      runs.push({ ...describeRun(run, timings, statusError), mine: place.mine, ownerName: place.mine ? '' : name(row.owner_id) });
+      runs.push({ ...describeRun(run, timings, statusError), mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : name(row.owner_id) });
     }
     res.json({ runs, ingestedNow });
   }));
@@ -480,7 +480,7 @@ module.exports = function buildRouter(coreApi) {
       .filter(t => t.status === 'failed' || t.status === 'oom')
       .slice(0, MAX_FAILED_LISTED)
       .map(t => ({ index: t.index, name: names[t.index - 1] || '', length: t.length, status: t.status, exit: t.exit, seconds: t.seconds }));
-    res.json({ ...describeRun(run, timings, statusError), failed, mine: place.mine, ownerName: place.mine ? '' : (await nameLookup(coreApi))(found.owner_id) });
+    res.json({ ...describeRun(run, timings, statusError), failed, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : (await nameLookup(coreApi))(found.owner_id) });
   }));
 
   // GET /api/alphapulldown/projects/:id/msa/runs/:runId/log?file=slurm.out|slurm.err|protein&index=N

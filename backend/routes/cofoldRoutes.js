@@ -539,7 +539,7 @@ module.exports = function buildRouter(coreApi) {
     const samples = runs.length > 0 ? await loadSamples(conn, 'fold') : [];
     const out = [];
     for (const { row, sync, place } of runs) {
-      out.push({ ...(await describeRun(conn, row, sync, samples)), mine: place.mine, ownerName: place.mine ? '' : name(row.owner_id) });
+      out.push({ ...(await describeRun(conn, row, sync, samples)), mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : name(row.owner_id) });
     }
     res.json({ runs: out, ingestedNow });
   }));
@@ -588,6 +588,7 @@ module.exports = function buildRouter(coreApi) {
       ...(await describeRun(conn, run, sync, await loadSamples(conn, 'fold'))),
       ingestedNow: sync ? sync.ingestedNow : 0,
       mine: place.mine,
+      canChange: place.canChange,
       ownerName: place.mine ? '' : (await nameLookup(coreApi))(run.owner_id)
     });
   }));

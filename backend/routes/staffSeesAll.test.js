@@ -106,15 +106,22 @@ test('the list of a bait\'s screens holds everybody\'s for everybody who reads t
   assert.strictEqual((await call('GET', '/targets/1/screens', { user: JOHAN })).body.screens.length, 1);
 });
 
-test('staff may look but not change: cancel, resume and delete stay with the owner', async t => {
+test('only its maker, an administrator or a developer changes a screen or run; a member who only reads is refused', async t => {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'staff-'));
   t.after(() => fs.rmSync(workspace, { recursive: true, force: true }));
   const { call } = await appFor(t, workspace);
   for (const [method, url] of [['POST', '/screens/5/cancel'], ['POST', '/screens/5/resume'], ['DELETE', '/screens/5'], ['POST', '/models/9/cancel'], ['DELETE', '/models/9'], ['POST', '/models/9/retry']]) {
-    const answer = await call(method, url, { role: 'administrator' });
+    const answer = await call(method, url, { user: 3 });
     assert.strictEqual(answer.status, 403, `${method} ${url}`);
     assert.match(answer.body.error || answer.body.message || '', /only its owner/);
+    for (const role of ['administrator', 'developer']) {
+      const staff = await call(method, url, { role, user: 3 });
+      assert.notStrictEqual(staff.status, 403, `${role} ${method} ${url}`);
+    }
   }
+  const staff = await call('GET', '/screens/5', { role: 'administrator' });
+  assert.deepStrictEqual([staff.body.mine, staff.body.canChange], [false, true]);
+  assert.deepStrictEqual([(await call('GET', '/screens/5', { user: 3 })).body.canChange], [false]);
 });
 
 test('the modelling runs of another user\'s screen are read by everybody who reads the project', async t => {
