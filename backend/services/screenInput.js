@@ -8,6 +8,7 @@ const service = require('./targetService');
 const makeAccessTarget = require('./targetAccess');
 const { screenRows } = require('./screenSequences');
 const { httpError } = require('./httpError');
+const candidateLists = require('./candidateLists');
 
 module.exports = function makeScreenInput(coreApi) {
   const accessTarget = makeAccessTarget(coreApi);
@@ -15,9 +16,11 @@ module.exports = function makeScreenInput(coreApi) {
   // { row, access, config, proteome, list, rows, notFound }. write: the caller
   // will change something in the project.
   return async function loadScreenInput(conn, req, listId, { write = false } = {}) {
-    const { row, access } = await accessTarget(conn, req, { write });
+    const { row, access, link } = await accessTarget(conn, req, { write });
     if (row.status !== 'confirmed') throw httpError(409, 'Confirm the bait first.');
-    const lists = await conn.query('SELECT * FROM alphapulldown_candidate_lists WHERE id = ? AND target_id = ?', [Number(listId), row.id]);
+    // a list of the bait's project, made for its genome
+    const found = candidateLists.visible({ row, link });
+    const lists = await conn.query(`SELECT l.* FROM alphapulldown_candidate_lists l ${found.where} AND l.id = ?`, [...found.params, Number(listId)]);
     const list = lists[0];
     if (!list) throw httpError(404, 'That list of candidates is not there.');
     const config = await library.loadConfig(conn);

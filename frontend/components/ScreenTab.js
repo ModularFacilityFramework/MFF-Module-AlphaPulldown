@@ -81,7 +81,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
       <label className={styles.controls}>
         <span>Candidates</span>
         <select className={styles.select} value={chosen} onChange={e => setListId(Number(e.target.value))} aria-label="Saved list of candidates">
-          {lists.map(l => <option key={l.id} value={l.id}>{`${l.name} (${count(l.entries)})`}</option>)}
+          {lists.map(l => <option key={l.id} value={l.id}>{`${l.name} (${count(l.entries)})${l.madeFor && l.madeForId !== targetId ? `, made on bait ${l.madeFor}` : ''}`}</option>)}
         </select>
       </label>
       {error && <p className={styles.errorText} role="alert">{error}</p>}

@@ -22,6 +22,7 @@ const msaStore = require('../services/msaStore');
 const reuse = require('../services/featureReuse');
 const siteConfig = require('../services/siteConfig');
 const makeScreenInput = require('../services/screenInput');
+const candidateLists = require('../services/candidateLists');
 const makeScreenAccess = require('../services/screenAccess');
 const msaPlan = require('../services/msaPlan');
 const screenPlan = require('../services/screenPlan');
@@ -277,7 +278,11 @@ module.exports = function buildRouter(coreApi) {
       const record = {
         module: { id: manifest.id, version: manifest.version },
         predictor: info.predictor, options: info.options, patterns: req.body.patterns, maxResidues: info.maxResidues,
-        list: { id: info.input.list.id, name: info.input.list.name },
+        // the list as it was when the screen was made: a later change to the list does not touch this
+        list: {
+          id: info.input.list.id, name: info.input.list.name, entries: info.input.list.entries,
+          savedAt: info.input.list.updated_at ? new Date(info.input.list.updated_at).toISOString() : null, sha256: candidateLists.contentKey(info.input.list)
+        },
         proteome: { upid: info.input.proteome.upid, release: info.input.proteome.release_name, subset: info.input.proteome.subset, sha256: info.input.proteome.sha256 },
         featureDirs: info.shelf ? [info.shelf.key] : featureDirs.map(d => path.basename(d)),
         environment: info.settings.env_name, createdAt: new Date().toISOString()

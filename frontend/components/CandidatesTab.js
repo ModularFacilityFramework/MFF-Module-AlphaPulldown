@@ -217,7 +217,7 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
   }
 
   function deleteList(list) {
-    if (!window.confirm(`Delete the saved list "${list.name}"? This cannot be undone.`)) return;
+    if (!window.confirm(`Delete the saved list "${list.name}"? Every bait of the project loses it. This cannot be undone.`)) return;
     api.delete(`${url}/candidate-lists/${list.id}`)
       .then(() => {
         if (work.listId === list.id) setWork(w => ({ ...w, listId: null }));
@@ -344,8 +344,8 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
         </>
       )}
 
-      <h4 className={shared.sectionTitle}>Saved lists</h4>
-      <SavedLists lists={context.lists} openId={work.listId} readOnly={context.readOnly} busy={saving} onOpen={openList} onExport={exportSaved} onDelete={deleteList} />
+      <h4 className={shared.sectionTitle}>Saved lists of this project</h4>
+      <SavedLists lists={context.lists} baitId={target.id} openId={work.listId} readOnly={context.readOnly} busy={saving} onOpen={openList} onExport={exportSaved} onDelete={deleteList} />
     </div>
   );
 }

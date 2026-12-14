@@ -261,7 +261,8 @@ async function validateTarget(conn, targetRow, userId) {
 }
 
 async function deleteTarget(conn, targetId) {
-  await conn.query('DELETE FROM alphapulldown_candidate_lists WHERE target_id = ?', [targetId]);
+  // a list of a Science project stays: the project's other baits may use it
+  await conn.query('DELETE FROM alphapulldown_candidate_lists WHERE target_id = ? AND science_project_id IS NULL', [targetId]);
   await conn.query('DELETE FROM alphapulldown_target_events WHERE target_id = ?', [targetId]);
   await conn.query('DELETE FROM alphapulldown_target_chains WHERE target_id = ?', [targetId]);
   await conn.query('DELETE FROM alphapulldown_targets WHERE id = ?', [targetId]);

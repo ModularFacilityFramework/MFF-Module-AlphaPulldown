@@ -15,11 +15,15 @@ const { LOCATION_CHOICES } = require('../services/uniprotAnnotation');
 const { splitOfRelease } = require('../services/proteinSets');
 const { makeHelpers, httpError } = require('../services/routeHelpers');
 
-const MAX_LISTS = 50;
-const NAME_MAX = 100;
+const candidateLists = require('../services/candidateLists');
+
+const MAX_LISTS = 200;
+const NAME_MAX = candidateLists.NAME_MAX;
 
 function listSummary(row) {
   return {
+    madeFor: row.made_for || '',
+    madeForId: row.target_id === null || row.target_id === undefined ? null : Number(row.target_id),
     id: Number(row.id),
     name: row.name,
     ownerId: Number(row.owner_id),
@@ -43,12 +47,12 @@ module.exports = function buildRouter(coreApi) {
   // The confirmed bait of :tid, as the caller may use it, with its chains.
   async function confirmedBait(req, { write = false } = {}) {
     return db(async conn => {
-      const { row, access } = await accessTarget(conn, req, { write });
+      const { row, access, link } = await accessTarget(conn, req, { write });
       if (row.status !== 'confirmed') throw httpError(409, 'Confirm the bait first.');
       if (!row.genome_upid) throw httpError(409, 'The bait has no genome.');
       const target = await service.loadFull(conn, row);
       const signature = service.signatureOf({ chains: target.chains, genomeUpid: row.genome_upid });
-      return { row, access, target, signature };
+      return { row, link, access, target, signature };
     });
   }
 
@@ -159,11 +163,7 @@ module.exports = function buildRouter(coreApi) {
     const data = await db(async conn => {
       const config = await library.loadConfig(conn);
       const versions = config.configured ? await versionRows(conn, bait.row.genome_upid) : [];
-      const lists = await conn.query(
-        `SELECT id, target_id, owner_id, name, proteome_id, upid, release_name, entries, reviewed, unreviewed, bait_signature, created_at, updated_at
-         FROM alphapulldown_candidate_lists WHERE target_id = ? ORDER BY name`,
-        [bait.row.id]
-      );
+      const lists = await visibleLists(conn, bait);
       return { config, versions, lists };
     });
     const versions = [];
@@ -177,7 +177,7 @@ module.exports = function buildRouter(coreApi) {
       problem: data.config.configured ? '' : data.config.problem || 'The shared library folder is not set.',
       readOnly: !bait.access.canWrite,
       versions,
-      lists: data.lists.map(row => ({ ...listSummary(row), baitChanged: row.bait_signature !== bait.signature })),
+      lists: data.lists.map(row => ({ ...listSummary(row), baitChanged: Number(row.target_id) === Number(bait.row.id) && row.bait_signature !== bait.signature })),
       locationChoices: LOCATION_CHOICES,
       maxRows: filters.MAX_ROWS
     });
@@ -261,8 +261,26 @@ module.exports = function buildRouter(coreApi) {
     send(res, String((req.body || {}).name || bait.target.name), (req.body || {}).format, result, sequencesOf(model), bait.target.name);
   }));
 
-  async function findList(conn, baitId, id) {
-    const rows = await conn.query('SELECT * FROM alphapulldown_candidate_lists WHERE id = ? AND target_id = ?', [Number(id) || 0, baitId]);
+  // The lists this bait may use: its project's (made for its genome), by name.
+  // Lists saved before they belonged to a project are taken into it first.
+  async function visibleLists(conn, bait) {
+    const sid = Number(bait.link && bait.link.science_project_id) || 0;
+    if (sid) await candidateLists.ensureProject(conn, sid);
+    const found = candidateLists.visible(bait);
+    return conn.query(
+      `SELECT l.id, l.target_id, l.owner_id, l.name, l.proteome_id, l.upid, l.release_name, l.entries, l.reviewed, l.unreviewed, l.bait_signature, l.created_at, l.updated_at,
+              t.name AS made_for
+         FROM alphapulldown_candidate_lists l LEFT JOIN alphapulldown_targets t ON t.id = l.target_id ${found.where} ORDER BY l.name`,
+      found.params
+    );
+  }
+
+  async function findList(conn, bait, id) {
+    const found = candidateLists.visible(bait);
+    const rows = await conn.query(
+      `SELECT l.*, t.name AS made_for FROM alphapulldown_candidate_lists l LEFT JOIN alphapulldown_targets t ON t.id = l.target_id ${found.where} AND l.id = ?`,
+      [...found.params, Number(id) || 0]
+    );
     if (!rows[0]) throw httpError(404, 'That list no longer exists.');
     return rows[0];
   }
@@ -285,24 +303,30 @@ module.exports = function buildRouter(coreApi) {
     const { definition, ...kept } = result;
     const values = [name, row.id, row.upid, row.release_name, row.subset, final.count + outsideCount, final.reviewed, final.unreviewed, bait.signature, JSON.stringify(definition), JSON.stringify(kept)];
     const id = await db(async conn => {
-      const clash = await conn.query('SELECT id FROM alphapulldown_candidate_lists WHERE target_id = ? AND name = ? AND id <> ?', [bait.row.id, name, existingId || 0]);
-      if (clash.length) throw httpError(409, 'This bait already has a list with that name.');
+      // names are unique in the project, whatever the genome
+      const sid = Number(bait.link && bait.link.science_project_id) || 0;
+      const scope = sid ? '(science_project_id = ? OR target_id = ?)' : 'target_id = ?';
+      const scopeParams = sid ? [sid, bait.row.id] : [bait.row.id];
+      const clash = await conn.query(`SELECT id FROM alphapulldown_candidate_lists WHERE ${scope} AND name = ? AND id <> ?`, [...scopeParams, name, existingId || 0]);
+      if (clash.length) throw httpError(409, sid ? 'This project already has a list with that name.' : 'This bait already has a list with that name.');
       if (existingId) {
-        await findList(conn, bait.row.id, existingId);
+        const old = await findList(conn, bait, existingId);
+        // the list changes for every bait that uses it; a screen already run keeps what it recorded.
+        // bait_signature is about the bait the list was made on, so only that bait changes it
         await conn.query(
           `UPDATE alphapulldown_candidate_lists SET name = ?, proteome_id = ?, upid = ?, release_name = ?, subset = ?, entries = ?, reviewed = ?, unreviewed = ?,
-             bait_signature = ?, definition_json = ?, result_json = ?, updated_at = NOW() WHERE id = ?`,
-          [...values, Number(existingId)]
+             bait_signature = IF(target_id = ?, ?, bait_signature), definition_json = ?, result_json = ?, updated_at = NOW() WHERE id = ?`,
+          [values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], bait.row.id, values[8], values[9], values[10], Number(old.id)]
         );
         return Number(existingId);
       }
-      const count = await conn.query('SELECT COUNT(*) AS n FROM alphapulldown_candidate_lists WHERE target_id = ?', [bait.row.id]);
-      if (Number(count[0].n) >= MAX_LISTS) throw httpError(400, `A bait can have at most ${MAX_LISTS} lists.`);
+      const count = await conn.query(`SELECT COUNT(*) AS n FROM alphapulldown_candidate_lists WHERE ${scope}`, scopeParams);
+      if (Number(count[0].n) >= MAX_LISTS) throw httpError(400, `${sid ? 'A project' : 'A bait'} can have at most ${MAX_LISTS} lists.`);
       const made = await conn.query(
         `INSERT INTO alphapulldown_candidate_lists
-           (target_id, owner_id, name, proteome_id, upid, release_name, subset, entries, reviewed, unreviewed, bait_signature, definition_json, result_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [bait.row.id, req.user.id, ...values]
+           (target_id, owner_id, name, proteome_id, upid, release_name, subset, entries, reviewed, unreviewed, bait_signature, definition_json, result_json, science_project_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [bait.row.id, req.user.id, ...values, sid || null]
       );
       return Number(made.insertId);
     });
@@ -316,11 +340,11 @@ module.exports = function buildRouter(coreApi) {
   // GET /targets/:tid/candidate-lists/:lid - a saved list as it was saved.
   router.get('/targets/:tid/candidate-lists/:lid', ...guard, handle('Failed to read the list', async (req, res) => {
     const bait = await confirmedBait(req);
-    const row = await db(conn => findList(conn, bait.row.id, req.params.lid));
+    const row = await db(conn => findList(conn, bait, req.params.lid));
     const result = exporter.storedResult(row);
     res.json({
       ...listSummary(row),
-      baitChanged: row.bait_signature !== bait.signature,
+      baitChanged: Number(row.target_id) === Number(bait.row.id) && row.bait_signature !== bait.signature,
       result: { ...result, total: result.rows.length, methods: exporter.methodsText(result, bait.target.name) }
     });
   }));
@@ -328,7 +352,7 @@ module.exports = function buildRouter(coreApi) {
   // GET /targets/:tid/candidate-lists/:lid/export?format=csv|fasta|methods
   router.get('/targets/:tid/candidate-lists/:lid/export', ...guard, handle('Failed to export the list', async (req, res) => {
     const bait = await confirmedBait(req);
-    const row = await db(conn => findList(conn, bait.row.id, req.params.lid));
+    const row = await db(conn => findList(conn, bait, req.params.lid));
     const result = exporter.storedResult(row);
     let sequences = new Map();
     if (req.query.format === 'fasta') {
@@ -345,7 +369,7 @@ module.exports = function buildRouter(coreApi) {
   router.delete('/targets/:tid/candidate-lists/:lid', ...guard, handle('Failed to delete the list', async (req, res) => {
     const bait = await confirmedBait(req, { write: true });
     await db(async conn => {
-      const row = await findList(conn, bait.row.id, req.params.lid);
+      const row = await findList(conn, bait, req.params.lid);
       await conn.query('DELETE FROM alphapulldown_candidate_lists WHERE id = ?', [row.id]);
       await service.addEvent(conn, bait.row.id, req.user.id, 'candidates_deleted', { list: Number(row.id), name: row.name });
     });

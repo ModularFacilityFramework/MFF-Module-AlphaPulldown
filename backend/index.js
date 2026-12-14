@@ -9,6 +9,7 @@ const scienceMove = require('./services/scienceMove');
 const dates = require('./services/dates');
 const siteConfig = require('./services/siteConfig');
 const featureSetIdentity = require('./services/featureSetIdentity');
+const candidateLists = require('./services/candidateLists');
 const { offeredRoutes } = require('./services/offeredRoutes');
 const buildSettingsRouter = require('./routes/settingsRoutes');
 const buildProjectRouter = require('./routes/projectRoutes');
@@ -56,6 +57,10 @@ module.exports = function register(coreApi) {
   // Fix what names a feature set and record the database folder now in force
   // (the folder can move without renaming any set).
   featureSetIdentity.ensure(moduleApi.pool).catch(err => console.error('[alphapulldown] feature set identity:', err.message));
+  // Lists saved on one bait become the project's, identical ones merged.
+  candidateLists.ensureAll(moduleApi.pool)
+    .then(done => { if (done.adopted > 0) console.log(`[alphapulldown] candidate lists taken into their projects: ${done.adopted}, merged ${done.merged}, renamed ${done.renamed}`); })
+    .catch(err => console.error('[alphapulldown] candidate lists of the projects:', err.message));
   // Old projects of this module are moved into Science in the background.
   scienceMove.start(moduleApi);
   return {

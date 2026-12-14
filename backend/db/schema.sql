@@ -439,7 +439,11 @@ CREATE TABLE IF NOT EXISTS alphapulldown_library_downloads (
   KEY idx_download_upid (upid, variant)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- Saved lists of candidate proteins to screen against a bait. definition_json
+-- Saved lists of candidate proteins to screen against a bait. A list belongs
+-- to the Science project (science_project_id, NULL for a bait with no project
+-- yet) and can be used for every bait of the project that has its genome;
+-- target_id is the bait it was made on. Names are unique within a project
+-- (kept by the routes: the key below is the older per-bait one). definition_json
 -- is every filter and setting as the user left them; result_json is what they
 -- gave when the list was saved (the counts after each step, the proteome and
 -- annotation versions, the bait's own proteins and every row), so the list and
@@ -462,8 +466,10 @@ CREATE TABLE IF NOT EXISTS alphapulldown_candidate_lists (
   result_json MEDIUMTEXT NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  science_project_id BIGINT NULL,
   UNIQUE KEY uniq_candidate_name (target_id, name),
-  KEY idx_candidate_target (target_id)
+  KEY idx_candidate_target (target_id),
+  KEY idx_candidate_science_project (science_project_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- Precomputing the features of a whole proteome into the shared library, one

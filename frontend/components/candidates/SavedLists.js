@@ -1,11 +1,12 @@
-// The lists saved for this bait.
+// The lists saved in this bait's project: every list of the project made for
+// this bait's genome can be used here, whichever bait it was made on.
 import React from 'react';
 import shared from '../../styles/SequencesTab.module.css';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { count, splitText } from '../../utils/libraryFormat';
 import { formatDateTime } from '../../utils/dates';
 
-function SavedLists({ lists, openId, readOnly, busy, onOpen, onExport, onDelete }) {
+function SavedLists({ lists, baitId, openId, readOnly, busy, onOpen, onExport, onDelete }) {
   const table = useSortedRows(lists, {
     name: l => l.name,
     proteins: { value: l => l.entries, type: 'number' },
@@ -13,7 +14,7 @@ function SavedLists({ lists, openId, readOnly, busy, onOpen, onExport, onDelete 
     saved: { value: l => l.updatedAt, type: 'date' }
   }, { rememberAs: 'alphapulldown.candidates.saved' });
 
-  if (lists.length === 0) return <p className={shared.muted}>No list saved for this bait yet.</p>;
+  if (lists.length === 0) return <p className={shared.muted}>No list saved in this project for this genome yet.</p>;
   return (
     <div className={shared.tableWrapper}>
       <table className={shared.table}>
@@ -29,7 +30,7 @@ function SavedLists({ lists, openId, readOnly, busy, onOpen, onExport, onDelete 
         <tbody>
           {table.rows.map(list => (
             <tr key={list.id} data-list={list.id}>
-              <td>{list.name}{list.id === openId ? <span className={shared.muted}> (open)</span> : null}{list.baitChanged ? <div className={shared.muted}>The bait has changed since this was saved.</div> : null}</td>
+              <td>{list.name}{list.id === openId ? <span className={shared.muted}> (open)</span> : null}{list.madeFor && list.madeForId !== baitId ? <div className={shared.muted}>{`Made on bait ${list.madeFor}`}</div> : null}{list.baitChanged ? <div className={shared.muted}>The bait has changed since this was saved.</div> : null}</td>
               <td>{`${count(list.entries)}: ${splitText(list.reviewed, list.unreviewed)}`}</td>
               <td>{list.release.replace(/i$/, ' with isoforms')}</td>
               <td>{formatDateTime(list.updatedAt)}</td>
