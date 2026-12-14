@@ -5,6 +5,7 @@
 const express = require('express');
 const manifest = require('../module.manifest.json');
 const createPool = require('./config/database');
+const { lazyPool } = require('./services/lazyPool');
 const scienceMove = require('./services/scienceMove');
 const dates = require('./services/dates');
 const siteConfig = require('./services/siteConfig');
@@ -35,7 +36,7 @@ module.exports = function register(coreApi) {
   // createPool needs coreApi.getModuleConfig(), which is only bound to this
   // module's own id once register() is actually called - can't build the
   // pool at require() time like before (see config/database.js).
-  const moduleApi = { ...coreApi, pool: createPool(coreApi) };
+  const moduleApi = { ...coreApi, pool: lazyPool(createPool(coreApi)) };
   const router = express.Router();
   router.use(offeredRoutes);
   router.use(buildSettingsRouter(moduleApi));

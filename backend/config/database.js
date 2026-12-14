@@ -17,7 +17,7 @@ module.exports = function createPool(coreApi) {
     user: cfg.DB_USER,
     password: cfg.DB_PASSWORD,
     database: cfg.DB_NAME,
-    connectionLimit: Number(cfg.DB_CONNECTION_LIMIT) || 5,
+    connectionLimit: Number(cfg.DB_CONNECTION_LIMIT) || 10,
     bigIntAsNumber: true,
     insertIdAsNumber: true
   });
