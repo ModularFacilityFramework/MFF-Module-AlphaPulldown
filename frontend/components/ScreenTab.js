@@ -59,7 +59,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
       <div className={styles.panel}>
         <p>Confirm the bait first.</p>
         {onNavigate && <button type="button" className={styles.btnBlue} onClick={() => onNavigate('target')}>Go to the Bait tab</button>}
-        {target && <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />}
+        {target && <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />}
       </div>
     );
   }
@@ -69,7 +69,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
       <div className={styles.panel}>
         {error ? <p className={styles.errorText}>{error}</p> : <p className={styles.muted}>Reading the saved lists…</p>}
         {project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
-        <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
+        <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
       </div>
     );
   }
@@ -79,7 +79,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
         <p>Save a list of candidates first: the features are made for the bait and for the proteins of one saved list.</p>
         {onNavigate && <button type="button" className={styles.btnBlue} onClick={() => onNavigate('baits')}>Go to the Candidates tab</button>}
         {project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
-        <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
+        <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
       </div>
     );
   }
@@ -109,7 +109,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
       {canEdit === false && project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
       {prepared && !preparing && <ScreenPlanner key={`${target.id}:${prepared.listId}`} coreApi={coreApi} target={target} listId={prepared.listId} onStarted={setNewestId} />}
       {canEdit === false && <p className={styles.hint}>{READ_ONLY_REASON}</p>}
-      <ScreenRuns coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
+      <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
     </div>
   );
 }

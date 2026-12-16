@@ -249,7 +249,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
               );
             })}
           </ul>
-          {open && <Results coreApi={coreApi} run={open} />}
+          {open && <Results key={open.id} coreApi={coreApi} run={open} />}
         </div>
       )}
     </div>

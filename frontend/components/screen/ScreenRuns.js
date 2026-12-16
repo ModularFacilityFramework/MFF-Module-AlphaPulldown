@@ -177,9 +177,12 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
   const [error, setError] = useState('');
   const [openId, setOpenId] = usePageState(`screen:open:${targetId}`, null, v => v === null || Number.isInteger(v));
 
+  // an answer for a bait the page has left is dropped: it must not replace the screens of the bait now shown
+  const current = useRef(targetId);
+  current.current = targetId;
   const load = useCallback(() => api.get(`/alphapulldown/targets/${targetId}/screens`)
-    .then(res => { setScreens(res.data.screens); setError(''); })
-    .catch(err => setError(message(err))), [api, targetId]);
+    .then(res => { if (current.current === targetId) { setScreens(res.data.screens); setError(''); } })
+    .catch(err => { if (current.current === targetId) setError(message(err)); }), [api, targetId]);
 
   useEffect(() => { load(); }, [load, newestId]);
   const anyActive = !!screens && screens.some(s => s.active);
