@@ -504,7 +504,7 @@ module.exports = function buildRouter(coreApi) {
       if (!workspaces.has(Number(link.id))) workspaces.set(Number(link.id), await storage.workspaceOfLink(coreApi, req.user, link, { write: false }));
       const workspace = workspaces.get(Number(link.id));
       // a screen is listed even when its files cannot be reached just now
-      screens.push(await describedFor(conn, req, row, await partsFor(conn, req, row, link, workspace)));
+      screens.push({ ...(await describedFor(conn, req, row, await partsFor(conn, req, row, link, workspace))), scienceProjectId: Number(link.science_project_id) });
     }
     res.json({ screens });
   }));

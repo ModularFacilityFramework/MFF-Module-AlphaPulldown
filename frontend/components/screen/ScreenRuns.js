@@ -9,6 +9,8 @@ import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import ResultsPlot, { PLOT_SCORES, pairName } from './ResultsPlot';
 import { BestPanel, SendTicked, useTicked } from './SendToAbcfold';
+import OpenInMoorhen from '../OpenInMoorhen';
+import { fetchFoldModels } from '../../utils/foldModels';
 import { STATE_TEXT, estimateText, foldsToCsv, formatScore, judgeValue } from '../../utils/screenPatterns';
 
 const message = err => err.response?.data?.error || err.message;
@@ -109,6 +111,7 @@ function Results({ coreApi, screen, canSend }) {
 
   if (error && !data) return <p className={styles.errorText}>{error}</p>;
   if (!data) return <p className={styles.muted}>Reading the results…</p>;
+  const tickedDone = ticked.filter(ord => data.folds.some(f => f.ord === ord && f.state === 'done'));
   const opened = openOrd === null ? null : data.folds.find(f => f.ord === openOrd) || null;
   return (
     <div>
@@ -120,7 +123,8 @@ function Results({ coreApi, screen, canSend }) {
         <label>Search <input className={styles.input} type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
         <label className={styles.checkboxField}><input type="checkbox" checked={hideControls} onChange={e => setHideControls(e.target.checked)} /><span>Hide the controls</span></label>
         <button type="button" className={styles.btnGray} onClick={() => download(`${screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, foldsToCsv(table.rows))}>Download as CSV</button>
-        <SendTicked api={api} screen={screen} ticked={ticked.filter(ord => data.folds.some(f => f.ord === ord && f.state === 'done'))} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
+        <SendTicked api={api} screen={screen} ticked={tickedDone} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
+        <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={tickedDone.length === 0} label="Open the ticked in Moorhen" getFiles={() => fetchFoldModels(api, screen, data.folds.filter(f => tickedDone.includes(f.ord)))} />
       </div>
       <BestPanel api={api} screen={{ ...screen, counts: data.screen ? data.screen.counts : screen.counts }} canSend={canSend} refreshKey={sentCount} />
       {data.truncated && <p className={styles.warningBanner}>Only the first folds are listed.</p>}

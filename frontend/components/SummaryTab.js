@@ -13,6 +13,8 @@ import SummaryGraphs, { bestOf } from './screen/SummaryGraphs';
 import BestModels from './screen/BestModels';
 import ScreenMethods from './screen/ScreenMethods';
 import { SendTicked, useTicked } from './screen/SendToAbcfold';
+import OpenInMoorhen from './OpenInMoorhen';
+import { fetchFoldModels } from '../utils/foldModels';
 import { formatScore } from '../utils/screenPatterns';
 import { FLAG_TEXT, engineLabel } from '../utils/modelling';
 
@@ -169,13 +171,14 @@ function Summary({ coreApi, screen, canSend }) {
     </label>
   );
   const best = bestOf(data.rows);
+  const tickedRows = ticked.filter(ord => data.rows.some(r => r.ord === ord));
   return (
     <div>
       <Part name="graphs" sid={sid} title="Graphs of the scores" help={<HelpIcon page="summary" anchor="graphs" label="Help on the graphs" />}>
         <SummaryGraphs rows={data.rows} />
       </Part>
       <Part name="models" sid={sid} title={`The ${best.length} best folds in 3D`} help={null}>
-        <BestModels api={api} screenId={sid} best={best} />
+        <BestModels coreApi={coreApi} screen={screen} best={best} />
       </Part>
       <Part name="methods" sid={sid} title="Materials and methods" help={null}>
         <ScreenMethods api={api} screenId={sid} refreshKey={sentCount} />
@@ -201,7 +204,8 @@ function Summary({ coreApi, screen, canSend }) {
         <label className={styles.checkboxField}><input type="checkbox" checked={onlyShortlist} onChange={e => setOnlyShortlist(e.target.checked)} /><span>Shortlist only</span></label>
         <label className={styles.checkboxField}><input type="checkbox" checked={hideFlagged} onChange={e => setHideFlagged(e.target.checked)} /><HelpTip tab="summary" tipKey="hide_flagged"><span>Hide flagged</span></HelpTip></label>
         <button type="button" className={styles.btnGray} onClick={() => download(`${data.screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}_summary.csv`, csvOf(data.engines, table.rows))}>Download as CSV</button>
-        <SendTicked api={api} screen={screen} ticked={ticked.filter(ord => data.rows.some(r => r.ord === ord))} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
+        <SendTicked api={api} screen={screen} ticked={tickedRows} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
+        <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={tickedRows.length === 0} label="Open the ticked in Moorhen" getFiles={() => fetchFoldModels(api, screen, data.rows.filter(r => tickedRows.includes(r.ord)))} />
       </div>
       <p className={styles.hint}>{`${count(table.rows.length)} of ${count(data.rows.length)} folds shown. Click a row for all the folds of that candidate.`}</p>
       <div className={styles.tableWrapper}>

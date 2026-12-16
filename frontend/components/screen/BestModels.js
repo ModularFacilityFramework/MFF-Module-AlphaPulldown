@@ -7,12 +7,15 @@ import StructureView from '../modelling/StructureView';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 import { formatScore } from '../../utils/screenPatterns';
+import OpenInMoorhen, { extensionOf, moorhenName } from '../OpenInMoorhen';
 
 const message = err => err.response?.data?.error || err.message;
 const AT_ONCE = 3;
 const label = (r, i) => `${i + 1}. ${r.candidate || `fold ${r.ord}`} (${r.pattern}) · interface ipTM ${formatScore(r.criteria.interfaceIptm)}`;
 
-function BestModels({ api, screenId, best }) {
+function BestModels({ coreApi, screen, best }) {
+  const { api } = coreApi;
+  const screenId = screen.id;
   const [models, setModels] = useState({});
   const [picked, setPicked] = usePageState(`summary:model:${screenId}`, null, v => v === null || Number.isInteger(v));
   const wanted = best.map(r => r.ord).join(',');
@@ -37,6 +40,8 @@ function BestModels({ api, screenId, best }) {
   const chosen = best.find(r => r.ord === picked) || best[0];
   const model = models[chosen.ord];
   const loaded = best.filter(r => models[r.ord] && models[r.ord].text).length;
+  // the models already read, as files for Moorhen
+  const fileOf = rows => Promise.resolve(rows.filter(r => models[r.ord] && models[r.ord].text).map(r => ({ name: `${moorhenName(screen.name, r.candidate || 'fold', r.ord)}.${extensionOf(models[r.ord].text)}`, text: models[r.ord].text })));
   return (
     <div data-best-models>
       <div className={styles.controls}>
@@ -46,6 +51,8 @@ function BestModels({ api, screenId, best }) {
           </select>
         </label>
         <span className={styles.hint}>{`${loaded} of ${best.length} models loaded`}</span>
+        <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={!model || !model.text} label="Open this model in Moorhen" getFiles={() => fileOf([chosen])} />
+        <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={loaded === 0} label={`Open the ${loaded} loaded in Moorhen`} getFiles={() => fileOf(best)} />
         <HelpIcon page="summary" anchor="models" label="Help on the models" />
       </div>
       {!model && <p className={styles.muted}>Reading the model…</p>}

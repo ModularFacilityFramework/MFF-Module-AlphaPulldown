@@ -4,6 +4,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import styles from '../../styles/SequencesTab.module.css';
 import { usePageState } from '../../utils/pageState';
+import OpenInMoorhen, { moorhenName } from '../OpenInMoorhen';
 import { HelpIcon } from '../../utils/help';
 import modelStyles from '../../styles/ModelJob.module.css';
 import { formatDateTime } from '../../utils/dates';
@@ -48,7 +49,7 @@ function Log({ api, base, which }) {
   );
 }
 
-function ModelJob({ coreApi, run, foldOrd, onClose }) {
+function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
   const { api } = coreApi;
   const base = `/alphapulldown/models/${run.id}/jobs/${foldOrd}`;
   const [job, setJob] = useState(null);
@@ -173,7 +174,8 @@ function ModelJob({ coreApi, run, foldOrd, onClose }) {
               {structure.text !== null && structure.key === chosen.key && (
                 <div>
                   <StructureView text={structure.text} rememberAs="alphapulldown.modelling.structure" />
-                  <button type="button" className={styles.btnBlue} onClick={download}>Download the model</button>
+                  <button type="button" className={styles.btnBlue} onClick={download}>Download the model</button>{' '}
+                  <OpenInMoorhen coreApi={coreApi} projectId={projectId} label="Open in Moorhen" getFiles={() => [{ name: `${moorhenName(run.name, job.candidate || 'fold', chosen.engine, `s${chosen.seed}`, chosen.sample)}.${chosenFile.endsWith('.pdb') ? 'pdb' : 'cif'}`, text: structure.text }]} />
                 </div>
               )}
             </div>

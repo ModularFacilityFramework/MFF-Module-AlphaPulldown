@@ -50,7 +50,7 @@ const SOURCE_TEXT = {
   'auto-best': 'the best folds (interface ipTM of at least 0.6, the 10 best), sent automatically when the screen ended'
 };
 
-function Results({ coreApi, run }) {
+function Results({ coreApi, run, projectId }) {
   const { api } = coreApi;
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
@@ -140,7 +140,7 @@ function Results({ coreApi, run }) {
           </tbody>
         </table>
       </div>
-      {jobOrd !== null && rows.some(j => j.foldOrd === jobOrd) && <ModelJob key={`${run.id}:${jobOrd}`} coreApi={coreApi} run={run} foldOrd={jobOrd} onClose={() => setJobOrd(null)} />}
+      {jobOrd !== null && rows.some(j => j.foldOrd === jobOrd) && <ModelJob key={`${run.id}:${jobOrd}`} coreApi={coreApi} run={run} foldOrd={jobOrd} projectId={projectId} onClose={() => setJobOrd(null)} />}
     </div>
   );
 }
@@ -260,7 +260,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
               );
             })}
           </ul>
-          {open && <Results key={open.id} coreApi={coreApi} run={open} />}
+          {open && <Results key={open.id} coreApi={coreApi} run={open} projectId={screen.scienceProjectId} />}
         </div>
       )}
     </div>
