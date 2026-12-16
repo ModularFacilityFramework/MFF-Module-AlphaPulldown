@@ -97,4 +97,14 @@ async function getDiagnosis(coreApi, token, jobId) {
   return { success: true, data: r.data || {} };
 }
 
-module.exports = { createJob, getJobStatus, getScores, getFile, getDiagnosis, cancelQueued };
+// A ticket to open a job's report page (POST /jobs/:id/report-ticket): { ticket, entry }.
+// The ticket is the credential of the page, so it is asked for at each click and passed on, never kept.
+async function getReportTicket(coreApi, token, jobId) {
+  const r = await callWithToken(coreApi, token, 'abcfold', 'POST', `/jobs/${encodeURIComponent(jobId)}/report-ticket`);
+  if (!r.ok) return { success: false, error: r.status === 404 ? 'ABCFold has no report for this job (it was run without one, or has not finished).' : (r.error || `ABCFold answered ${r.status}`), status: r.status };
+  const data = r.data || {};
+  if (typeof data.ticket !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(data.ticket)) return { success: false, error: 'ABCFold gave no usable report ticket.', status: 502 };
+  return { success: true, ticket: data.ticket, entry: typeof data.entry === 'string' && /^[A-Za-z0-9_./-]+$/.test(data.entry) ? data.entry : 'index.html' };
+}
+
+module.exports = { createJob, getJobStatus, getScores, getFile, getDiagnosis, getReportTicket, cancelQueued };

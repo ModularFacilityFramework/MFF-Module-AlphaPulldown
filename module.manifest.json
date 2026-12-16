@@ -1,7 +1,7 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.141",
+  "version": "0.1.142",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
@@ -79,6 +79,10 @@
     {
       "method": "POST",
       "path": "/screens/:sid/models/preview"
+    },
+    {
+      "method": "POST",
+      "path": "/models/:rid/jobs/:ord/report"
     }
   ],
   "requires": [

@@ -460,6 +460,16 @@ module.exports = function buildRouter(coreApi) {
 
   const reason = got => (got.status === 404 ? 'The ABCFold module does not have this job any more.' : got.error);
 
+  // POST /models/:rid/jobs/:ord/report - a ticket to open the job's report page in the ABCFold module,
+  // asked for at each click (ABCFold decides again whether the caller may read the job)
+  router.post('/models/:rid/jobs/:ord/report', ...guard, withConn('Failed to open the report', async (req, res, conn) => {
+    const { job } = await jobOf(conn, req);
+    if (!job.abcfold_job_id) throw httpError(404, 'This job was not sent to ABCFold.');
+    const got = await abcfold.getReportTicket(coreApi, req.headers.authorization, job.abcfold_job_id);
+    if (!got.success) throw httpError(got.status === 404 ? 404 : 502, reason(got));
+    res.json({ abcfoldJobId: String(job.abcfold_job_id), ticket: got.ticket, entry: got.entry });
+  }));
+
   // GET /models/:rid/jobs/:ord - the models of one job with their numbers, and
   // what stopped it when it did not finish
   router.get('/models/:rid/jobs/:ord', ...guard, withConn('Failed to read the job', async (req, res, conn) => {

@@ -56,6 +56,7 @@ function ModelJob({ coreApi, run, foldOrd, onClose }) {
   const [picked, setPicked] = usePageState(`modelling:model:${run.id}:${foldOrd}`, '', v => typeof v === 'string');
   const [logName, setLogName] = usePageState(`modelling:log:${run.id}:${foldOrd}`, '', v => v === '' || v === 'out' || v === 'err');
   const [structure, setStructure] = useState({ key: '', text: null, error: '' });
+  const [reportError, setReportError] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -99,13 +100,29 @@ function ModelJob({ coreApi, run, foldOrd, onClose }) {
     save(`${run.name}_${job.candidate || 'fold'}_${chosen.engine}_s${chosen.seed}_${chosen.sample}.${extension}`.replace(/[^A-Za-z0-9_.-]+/g, '_'), new Blob([structure.text], { type: 'text/plain' }));
   };
   const clash = models.some(m => m.clash);
+  // The ABCFold report page, in a new tab (the one place MFF opens one): a fresh ticket at each click,
+  // and the address built from the one this module's route was asked at.
+  const openReport = () => {
+    setReportError('');
+    const tab = window.open('', '_blank');
+    const asked = `${base}/report`;
+    api.post(asked)
+      .then(res => {
+        const here = typeof api.getUri === 'function' ? api.getUri({ url: asked }) : `${(api.defaults && api.defaults.baseURL) || ''}${asked}`;
+        const url = here.replace(asked, `/abcfold/jobs/${encodeURIComponent(res.data.abcfoldJobId)}/report/${encodeURIComponent(res.data.ticket)}/${res.data.entry}`);
+        if (tab) tab.location.href = url; else window.open(url, '_blank');
+      })
+      .catch(err => { if (tab) tab.close(); setReportError(message(err)); });
+  };
   return (
     <div className={styles.panel} data-model-job>
       <p>
         <strong>{job.candidate || `Fold ${job.foldOrd}`}</strong>{` · ${job.pattern} · ${jobStateText(job)}`}
         {job.startedAt ? ` · started ${formatDateTime(job.startedAt)}` : ''}{job.endedAt ? ` · ended ${formatDateTime(job.endedAt)}` : ''}{' '}
+        {job.abcfoldJobId && <button type="button" className={styles.btnBlue} onClick={openReport}>Open the ABCFold report in a new tab</button>}{' '}
         <button type="button" className={styles.btnGray} onClick={onClose}>Close</button>
       </p>
+      {reportError && <p className={styles.errorText} role="alert">{reportError}</p>}
       {job.error && <p className={styles.warningBanner}>{job.error}</p>}
       {job.problem && <p className={styles.warningBanner}>{`The scores could not be read just now: ${job.problem}`}</p>}
       {job.diagnosis && (job.diagnosis.failureReason || job.diagnosis.stage) && (
