@@ -361,5 +361,7 @@ module.exports = {
   cofoldRunRecord,
   cleanEnvironment,
   withEnvironment,
-  methodsText
+  methodsText,
+  featureSentence,
+  listNames
 };

@@ -461,6 +461,9 @@ module.exports = function buildRouter(coreApi) {
   async function describedFor(conn, req, screen, parts) {
     const out = await describeWithTime(conn, screen, parts);
     const mine = Number(screen.owner_id) === Number(req.user.id);
+    // a screen that has ended sends its best folds to ABCFold, once (see modelRoutes)
+    const left = out.counts.pending + out.counts.running;
+    if (mine && !out.active && left === 0 && out.counts.done > 0 && typeof coreApi.afterScreenEnded === 'function') await coreApi.afterScreenEnded(conn, req, screen, out.counts.done);
     return { ...out, mine, canChange: mine || seesAll(req.user), ownerName: mine ? '' : (await nameLookup(coreApi))(screen.owner_id) };
   }
 

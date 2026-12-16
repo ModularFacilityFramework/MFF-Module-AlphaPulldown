@@ -43,6 +43,13 @@ function csvOf(run, rows) {
   return `${[head.join(','), ...lines].join('\n')}\n`;
 }
 
+const SOURCE_TEXT = {
+  shortlist: 'the shortlist',
+  hand: 'folds ticked by hand',
+  best: 'the best folds (interface ipTM of at least 0.6, the 10 best), sent by hand',
+  'auto-best': 'the best folds (interface ipTM of at least 0.6, the 10 best), sent automatically when the screen ended'
+};
+
 function Results({ coreApi, run }) {
   const { api } = coreApi;
   const [data, setData] = useState(null);
@@ -65,7 +72,8 @@ function Results({ coreApi, run }) {
       candidate: { value: j => j.candidate || '', type: 'text' },
       pattern: { value: j => j.pattern, type: 'text' },
       state: { value: j => jobStateText(j), type: 'text' },
-      screen: { value: j => (j.screenScores ? j.screenScores.interfaceIptmBest : null), type: 'number' }
+      screen: { value: j => (j.screenScores ? j.screenScores.interfaceIptmBest : null), type: 'number' },
+      place: { value: j => j.screenRank, type: 'number' }
     };
     run.engines.forEach(e => {
       out[`${e}:interface`] = { value: j => { const s = engineOf(j, e); return s ? s.interfaceIptm : null; }, type: 'number' };
@@ -95,6 +103,7 @@ function Results({ coreApi, run }) {
               <SortHeader table={table} column="pattern">Fold</SortHeader>
               <SortHeader table={table} column="state">State</SortHeader>
               <SortHeader table={table} column="screen" className={styles.numeric}>Screen interface ipTM</SortHeader>
+              <SortHeader table={table} column="place" className={styles.numeric}>Place on the screen</SortHeader>
               {run.engines.map(e => (
                 <React.Fragment key={e}>
                   <SortHeader table={table} column={`${e}:interface`} className={styles.numeric}>{`${engineLabel(e)} interface ipTM`}</SortHeader>
@@ -112,6 +121,7 @@ function Results({ coreApi, run }) {
                 <td title={j.spec}>{j.pattern}</td>
                 <td title={j.error || undefined}>{jobStateText(j)}</td>
                 <td className={styles.numeric}>{j.screenScores ? formatScore(j.screenScores.interfaceIptmBest) : ''}</td>
+                <td className={styles.numeric} title={data.rankedFolds ? `of ${data.rankedFolds} finished folds with an interface ipTM` : undefined}>{j.screenRank || ''}</td>
                 {run.engines.map(e => {
                   const s = engineOf(j, e);
                   return (
@@ -240,6 +250,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
                 <li key={r.id}>
                   <strong>{r.name}</strong>{` · ${formatDateTime(r.createdAt)} · ${r.engines.map(engineLabel).join(', ')} · ${count(c.done)} of ${count(r.total)} done${r.ownerName ? ` · made by ${r.ownerName}` : ''}`}
                   {c.queued + c.running > 0 ? `, ${count(c.running)} running, ${count(c.queued)} waiting` : ''}{c.failed > 0 ? `, ${count(c.failed)} failed` : ''}{r.cancelled ? ' · cancelled' : ''}
+                  {` · ${SOURCE_TEXT[r.source] || SOURCE_TEXT.shortlist}`}
                   {r.statusError ? ` · ${r.statusError}` : ''}{' '}
                   <button type="button" className={styles.btnGray} onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}
                   {!locked && c.failed > 0 && !r.cancelled && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}

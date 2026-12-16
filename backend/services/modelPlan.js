@@ -23,11 +23,11 @@ function effectiveTemplates(options) {
   return options.engines.length === 1 && options.engines[0] === 'alphafold3' && options.templates;
 }
 
-function problemsOf(options, members) {
+function problemsOf(options, members, { chosen = false } = {}) {
   const problems = [];
   if (options.engines.length === 0) problems.push('Choose at least one engine.');
-  if (members.length === 0) problems.push('The shortlist is empty. Choose folds first.');
-  if (members.length > MAX_JOBS) problems.push(`A run holds at most ${MAX_JOBS} folds; shorten the shortlist.`);
+  if (members.length === 0) problems.push(chosen ? 'No finished fold is chosen.' : 'The shortlist is empty. Choose folds first.');
+  if (members.length > MAX_JOBS) problems.push(chosen ? `A run holds at most ${MAX_JOBS} folds; choose fewer.` : `A run holds at most ${MAX_JOBS} folds; shorten the shortlist.`);
   return problems;
 }
 

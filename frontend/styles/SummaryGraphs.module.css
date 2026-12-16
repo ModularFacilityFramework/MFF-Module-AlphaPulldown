@@ -1,0 +1,17 @@
+.graphs { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0; }
+.figure { margin: 0; flex: 1 1 380px; max-width: 620px; }
+.title { font-weight: 600; color: var(--ink); margin-bottom: 4px; }
+.svg { width: 100%; height: auto; display: block; font-size: 11px; background: var(--surface); }
+.grid { stroke: var(--line); stroke-width: 1; }
+.tick { fill: var(--ink-muted); font-size: 11px; }
+.label { fill: var(--ink); font-size: 11px; }
+.markBrand { fill: var(--brand); }
+.markMuted { fill: var(--ink-muted); opacity: 0.55; }
+.cut { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 4 3; }
+.dotBrand { fill: var(--brand); stroke: var(--surface); stroke-width: 2; }
+.dotMuted { fill: var(--ink-muted); opacity: 0.6; stroke: var(--surface); stroke-width: 2; }
+.legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 4px; color: var(--ink-muted); font-size: 0.9em; }
+.swatch { display: inline-block; width: 12px; height: 12px; border-radius: 6px; margin-right: 4px; vertical-align: middle; }
+.swatchBrand { background: var(--brand); }
+.swatchMuted { background: var(--ink-muted); opacity: 0.6; }
+.muted { color: var(--ink-muted); }

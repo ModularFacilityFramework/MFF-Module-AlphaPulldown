@@ -20,6 +20,12 @@ const storage = require('../services/projectStorage');
 const { nameLookup } = require('../services/people');
 const { buildSummary } = require('../services/summaryRows');
 const detail = require('../services/modelDetail');
+const best = require('../services/bestPick');
+const { screenMethods } = require('../services/screenMethods');
+const provenance = require('../services/provenance');
+const libraryStore = require('../services/libraryStore');
+const libraryPaths = require('../services/libraryPaths');
+const manifest = require('../../module.manifest.json');
 
 const MAX_FOLDS_READ = 5000;
 const SUBMITS_PER_SYNC = 8;
@@ -42,6 +48,7 @@ const wholeList = value => (Array.isArray(value) ? value.filter(Number.isInteger
 module.exports = function buildRouter(coreApi) {
   const router = express.Router();
   const guard = [coreApi.authenticateToken, coreApi.requirePage('modelling')];
+  const screenGuard = [coreApi.authenticateToken, coreApi.requirePage('alphapulldown')];
   const summaryGuard = [coreApi.authenticateToken, coreApi.requirePage('summary')];
   const { withConn } = makeHelpers(coreApi);
   const { screenOf, screenPath } = makeScreenAccess(coreApi);
@@ -133,29 +140,33 @@ module.exports = function buildRouter(coreApi) {
     return new Map(rows.map(r => [r.name, r.sequence]));
   }
 
-  async function prepare(conn, req, body, { write }) {
+  // ords: the folds asked for by hand (or the best ones); without it, the screen's shortlist
+  async function prepare(conn, req, body, { write, ords = null }) {
     const found = await screenOf(conn, req, { write });
     const workspace = await storage.workspaceOfLink(coreApi, req.user, found.link, { write });
     if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(found.link) }));
     const saved = await savedShortlist(conn, found.screen);
     const everyFold = await foldRows(conn, found.screen.id);
     // a shortlist nobody has changed is the default rule's
-    const members = saved ? parseJson(saved.members_json, []) : shortlist.membersOf(everyFold, shortlist.DEFAULT_RULE);
+    const finished = new Set(everyFold.filter(f => f.state === 'done' && f.scores).map(f => f.ord));
+    const members = ords
+      ? [...new Set(ords)].filter(ord => finished.has(ord))
+      : (saved ? parseJson(saved.members_json, []) : shortlist.membersOf(everyFold, shortlist.DEFAULT_RULE));
     const options = model.cleanOptions(body || {});
     const folds = everyFold.filter(f => members.includes(f.ord));
     const dir = screenPath(workspace, found.link, found.screen);
     const dirsText = await workspaceFiles.readFile(workspace.path, path.join(dir, 'batch-1', 'feature_dirs.txt'), 'utf8', { maxBytes: 64 * 1024 }).catch(() => '');
     const dirs = dirsText.split('\n').filter(Boolean);
     const sequences = await sequencesFor(conn, found.link, folds);
-    const problems = model.problemsOf(options, members);
+    const problems = model.problemsOf(options, members, { chosen: !!ords });
     const withSequences = folds.map(f => ({ ...f, chains: f.chains.map(c => ({ ...c, sequence: c.sequence || sequences.get(c.name) || '' })) }));
-    if (withSequences.some(f => f.chains.some(c => !c.sequence))) problems.push('A protein of the shortlist is no longer in the project, so its sequence cannot be sent. Run the screen again.');
-    return { ...found, workspace, options, folds: withSequences, members, dirs, problems, saved: !!saved };
+    if (withSequences.some(f => f.chains.some(c => !c.sequence))) problems.push('A protein of the folds is no longer in the project, so its sequence cannot be sent. Run the screen again.');
+    return { ...found, workspace, options, folds: withSequences, members, dirs, problems, saved: !!saved, everyFold };
   }
 
   // POST /screens/:sid/models/preview { engines, seeds, templates }
   router.post('/screens/:sid/models/preview', ...guard, withConn('Failed to plan the modelling', async (req, res, conn) => {
-    const info = await prepare(conn, req, req.body, { write: false });
+    const info = await prepare(conn, req, req.body, { write: false, ords: chosenOrds(req.body) });
     const find = await featuresFinder(info.dirs, [siteConfig.libraryDir(), info.workspace.path]);
     const proteins = [...new Set(info.folds.flatMap(f => f.chains.map(c => c.name)))];
     let withFeatures = 0;
@@ -173,14 +184,15 @@ module.exports = function buildRouter(coreApi) {
     });
   }));
 
-  // POST /screens/:sid/models { engines, seeds, templates, name }
-  router.post('/screens/:sid/models', ...guard, withConn('Failed to start the modelling', async (req, res, conn) => {
-    const info = await prepare(conn, req, req.body, { write: true });
-    if (info.problems.length > 0) throw httpError(400, info.problems[0]);
-    const name = String((req.body || {}).name || '').trim().slice(0, 100) || `${info.screen.name} (shortlist)`;
+  // fold numbers asked for in a body, or null for the screen's shortlist
+  const chosenOrds = body => (body && Array.isArray(body.folds) ? wholeList(body.folds) : null);
+
+  // One modelling run for the folds `info` holds, sent to ABCFold at once as far as it will take them.
+  // source: 'shortlist', 'hand', 'best' or 'auto-best' (told on the page); extra is kept with the run.
+  async function createRun(conn, req, info, { name, source, extra = {} }) {
     const created = await conn.query(
       'INSERT INTO alphapulldown_model_runs (screen_id, owner_id, name, engines_json, options_json) VALUES (?, ?, ?, ?, ?)',
-      [info.screen.id, req.user.id, name, JSON.stringify(info.options.engines), JSON.stringify({ seeds: info.options.seeds, templates: info.options.templates })]
+      [info.screen.id, req.user.id, name, JSON.stringify(info.options.engines), JSON.stringify({ seeds: info.options.seeds, templates: info.options.templates, source, ...extra })]
     );
     const runId = Number(created.insertId);
     await conn.query(
@@ -189,8 +201,75 @@ module.exports = function buildRouter(coreApi) {
     );
     const run = (await conn.query('SELECT * FROM alphapulldown_model_runs WHERE id = ?', [runId]))[0];
     await sync(conn, req, run, info.screen, info.link, info.access, info.workspace);
-    res.status(201).json({ id: runId });
+    return runId;
+  }
+
+  // POST /screens/:sid/models { engines, seeds, templates, name, folds? } - folds: the fold numbers
+  // chosen by hand (any finished folds); without them, the screen's shortlist
+  router.post('/screens/:sid/models', ...guard, withConn('Failed to start the modelling', async (req, res, conn) => {
+    const ords = chosenOrds(req.body);
+    const info = await prepare(conn, req, req.body, { write: true, ords });
+    if (info.problems.length > 0) throw httpError(400, info.problems[0]);
+    const label = ords ? 'chosen' : 'shortlist';
+    const name = String((req.body || {}).name || '').trim().slice(0, 100) || `${info.screen.name} (${label})`;
+    res.status(201).json({ id: await createRun(conn, req, info, { name, source: ords ? 'hand' : 'shortlist' }) });
   }));
+
+  // What the best folds of the screen are, and the runs made from them already
+  async function bestState(conn, screen) {
+    const folds = await foldRows(conn, screen.id);
+    const picks = best.pickBest(folds);
+    const runs = (await conn.query('SELECT id, name, options_json, created_at FROM alphapulldown_model_runs WHERE screen_id = ? ORDER BY id', [screen.id]))
+      .map(r => ({ id: Number(r.id), name: r.name, createdAt: r.created_at, source: parseJson(r.options_json, {}).source || 'shortlist' }))
+      .filter(r => r.source === 'best' || r.source === 'auto-best');
+    return { folds, picks, runs };
+  }
+
+  // GET /screens/:sid/best - which folds go as the best, with the score and place of each, and what was sent
+  router.get('/screens/:sid/best', ...screenGuard, withConn('Failed to read the best folds', async (req, res, conn) => {
+    const { screen } = await screenOf(conn, req);
+    const state = await bestState(conn, screen);
+    res.json({ rule: { min: best.MIN_INTERFACE_IPTM, top: best.TOP, text: best.ruleText() }, picks: state.picks, runs: state.runs });
+  }));
+
+  // POST /screens/:sid/best - sends the best folds to ABCFold now (again, when asked again)
+  router.post('/screens/:sid/best', ...guard, withConn('Failed to send the best folds', async (req, res, conn) => {
+    const { screen } = await screenOf(conn, req, { write: true });
+    const state = await bestState(conn, screen);
+    if (state.picks.length === 0) throw httpError(400, `No finished fold has an ${best.ruleText().split(',')[0]}.`);
+    const info = await prepare(conn, req, best.BEST_OPTIONS, { write: true, ords: state.picks.map(p => p.ord) });
+    if (info.problems.length > 0) throw httpError(400, info.problems[0]);
+    const id = await createRun(conn, req, info, { name: `${screen.name} (best)`.slice(0, 100), source: 'best' });
+    res.status(201).json({ id, sent: state.picks.length });
+  }));
+
+  // Called when a screen has ended (by the screen routes, in the owner's own request): sends its best
+  // folds once. The screen has a run of source 'auto-best' or 'best' from then on, and a person may send again.
+  const autoSending = new Set();
+  // screens looked at with nothing to send, by how many folds had finished: not read again until that changes
+  const nothingToSend = new Map();
+  async function sendBestOnce(conn, req, screen, doneCount) {
+    if (autoSending.has(screen.id) || Number(screen.owner_id) !== Number(req.user.id) || nothingToSend.get(screen.id) === doneCount) return null;
+    autoSending.add(screen.id);
+    try {
+      const sent = await conn.query("SELECT id FROM alphapulldown_model_runs WHERE screen_id = ? AND (options_json LIKE '%\"source\":\"best\"%' OR options_json LIKE '%\"source\":\"auto-best\"%') LIMIT 1", [screen.id]);
+      if (sent.length > 0) { nothingToSend.set(screen.id, doneCount); return null; }
+      const state = await bestState(conn, screen);
+      // every finished fold's numbers are read first; until then the next request tries again
+      if (state.folds.some(f => f.state === 'done' && !f.scores)) return null;
+      if (state.picks.length === 0) { nothingToSend.set(screen.id, doneCount); return null; }
+      req.params.sid = String(screen.id);
+      const info = await prepare(conn, req, best.BEST_OPTIONS, { write: true, ords: state.picks.map(p => p.ord) });
+      if (info.problems.length > 0) return null;
+      return await createRun(conn, req, info, { name: `${screen.name} (best)`.slice(0, 100), source: 'auto-best' });
+    } catch (err) {
+      console.warn('[alphapulldown] the best folds of a screen were not sent automatically:', err.message);
+      return null;
+    } finally {
+      autoSending.delete(screen.id);
+    }
+  }
+  if (coreApi.afterScreenEnded === undefined) coreApi.afterScreenEnded = sendBestOnce;
 
   // The run named by :rid and its screen: anybody's in a project the caller
   // reads (only its owner changes it).
@@ -326,6 +405,7 @@ module.exports = function buildRouter(coreApi) {
     return {
       id: Number(run.id), screenId: Number(run.screen_id), name: run.name, createdAt: run.created_at,
       engines: parseJson(run.engines_json, []), options: parseJson(run.options_json, {}),
+      source: parseJson(run.options_json, {}).source || 'shortlist',
       cancelled: !!run.cancelled_at, counts: c, total: jobs.length,
       active: !run.cancelled_at && jobs.some(j => !model.isFinishedState(j.state)),
       statusError: (sync_ && sync_.statusError) || null, submitError: (sync_ && sync_.submitError) || null
@@ -353,15 +433,17 @@ module.exports = function buildRouter(coreApi) {
     const synced = Number(run.owner_id) === Number(req.user.id) && workspace.active ? await sync(conn, req, run, screen, link, access, workspace) : null;
     const jobs = await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? ORDER BY fold_ord', [run.id]);
     const folds = await foldRows(conn, screen.id);
+    const places = new Map(best.rankByInterface(folds).map(r => [r.ord, r.rank]));
     res.json({
       ...describeRun(run, jobs, synced),
+      rankedFolds: places.size,
       ...(await ownerOf(req, run)),
       jobs: jobs.map(j => {
         const fold = folds.find(f => f.ord === j.fold_ord) || {};
         return {
           foldOrd: j.fold_ord, candidate: fold.candidate || null, spec: fold.spec || '', pattern: fold.pattern || '',
           state: j.state, abcfoldJobId: j.abcfold_job_id, error: j.last_error, startedAt: j.started_at, endedAt: j.ended_at,
-          screenScores: fold.scores || null, engines: (parseJson(j.scores_json, null) || { engines: [] }).engines
+          screenScores: fold.scores || null, screenRank: places.get(j.fold_ord) || null, engines: (parseJson(j.scores_json, null) || { engines: [] }).engines
         };
       })
     });
@@ -496,6 +578,33 @@ module.exports = function buildRouter(coreApi) {
       if (scores) jobs.set(r.fold_ord, { state: r.state, engines: scores.engines || [] }); // the newest run's wins
     });
     res.json({ screen: { id: Number(screen.id), name: screen.name }, rule, ...buildSummary({ folds, jobs, rule, members, engineKeys: [...engineKeys] }) });
+  }));
+
+  // GET /screens/:sid/methods - the materials and methods passage of the screen, from what was recorded
+  router.get('/screens/:sid/methods', ...summaryGuard, withConn('Failed to write the methods', async (req, res, conn) => {
+    const { screen } = await screenOf(conn, req);
+    const record = parseJson(screen.provenance_json, null) || {};
+    const counts = { total: 0, done: 0, failed: 0, oom: 0, stopped: 0, too_big: 0 };
+    (await conn.query('SELECT state, COUNT(*) AS n FROM alphapulldown_screen_folds WHERE screen_id = ? GROUP BY state', [screen.id])).forEach(r => {
+      counts.total += Number(r.n);
+      if (r.state in counts) counts[r.state] = Number(r.n);
+    });
+    // the environment its features were made in, from the feature set the screen used
+    let environment = null;
+    const key = Array.isArray(record.featureDirs) && record.featureDirs.length === 1 ? record.featureDirs[0] : null;
+    if (key && /^[A-Za-z0-9_.-]+$/.test(key) && siteConfig.libraryDir()) {
+      const raw = await libraryStore.readJson(siteConfig.libraryDir(), path.join(libraryPaths.featureSetDir(siteConfig.libraryDir(), key), 'environment.json')).catch(() => null);
+      environment = provenance.cleanEnvironment(raw);
+    }
+    const runs = [];
+    for (const run of await conn.query('SELECT id, engines_json, options_json FROM alphapulldown_model_runs WHERE screen_id = ? ORDER BY id', [screen.id])) {
+      const [{ n }] = await conn.query('SELECT COUNT(*) AS n FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]);
+      runs.push({ engines: parseJson(run.engines_json, []), options: parseJson(run.options_json, {}), total: Number(n) });
+    }
+    res.json(screenMethods({
+      screen: { name: screen.name, predictor: screen.predictor, options: parseJson(screen.options_json, {}), patterns: parseJson(screen.patterns_json, []), maxResidues: screen.max_residues, provenance: record },
+      environment, counts, runs, moduleVersion: manifest.version
+    }));
   }));
 
   // DELETE /models/:rid - the record only (the ABCFold jobs stay in the ABCFold module)

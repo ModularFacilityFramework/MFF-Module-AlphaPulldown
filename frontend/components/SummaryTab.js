@@ -9,6 +9,10 @@ import { formatDateTime } from '../utils/dates';
 import { count } from '../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import CollapsibleList, { candidatesText } from './CollapsibleList';
+import SummaryGraphs, { bestOf } from './screen/SummaryGraphs';
+import BestModels from './screen/BestModels';
+import ScreenMethods from './screen/ScreenMethods';
+import { SendTicked, useTicked } from './screen/SendToAbcfold';
 import { formatScore } from '../utils/screenPatterns';
 import { FLAG_TEXT, engineLabel } from '../utils/modelling';
 
@@ -80,9 +84,25 @@ function Detail({ data, row }) {
   );
 }
 
-function Summary({ coreApi, screen }) {
+// A part of the page that can be folded, kept per user.
+function Part({ name, sid, title, help, children }) {
+  const [open, setOpen] = usePageState(`summary:part:${name}:${sid}`, true, v => typeof v === 'boolean');
+  return (
+    <div>
+      <h4 className={styles.sectionTitle}>
+        <button type="button" className={styles.btnGray} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
+        {' '}{title} {help}
+      </h4>
+      {open && children}
+    </div>
+  );
+}
+
+function Summary({ coreApi, screen, canSend }) {
   const { api } = coreApi;
   const sid = screen.id;
+  const { ticked, toggle, clear } = useTicked(sid);
+  const [sentCount, setSentCount] = useState(0);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [search, setSearch] = usePageState(`summary:search:${sid}`, '', v => typeof v === 'string');
@@ -148,8 +168,18 @@ function Summary({ coreApi, screen }) {
       <input className={styles.input} style={{ width }} inputMode="decimal" value={value} onChange={e => set(e.target.value)} aria-label={label} />
     </label>
   );
+  const best = bestOf(data.rows);
   return (
     <div>
+      <Part name="graphs" sid={sid} title="Graphs of the scores" help={<HelpIcon page="summary" anchor="graphs" label="Help on the graphs" />}>
+        <SummaryGraphs rows={data.rows} />
+      </Part>
+      <Part name="models" sid={sid} title={`The ${best.length} best folds in 3D`} help={null}>
+        <BestModels api={api} screenId={sid} best={best} />
+      </Part>
+      <Part name="methods" sid={sid} title="Materials and methods" help={null}>
+        <ScreenMethods api={api} screenId={sid} refreshKey={sentCount} />
+      </Part>
       <p className={styles.hint}>
         {`${count(data.counts.done)} finished folds, ${count(data.counts.modelled)} modelled, ${count(data.counts.onShortlist)} on the shortlist`}
         {data.counts.notDone > 0 ? `; ${count(data.counts.notDone)} not finished` : ''}.
@@ -171,12 +201,14 @@ function Summary({ coreApi, screen }) {
         <label className={styles.checkboxField}><input type="checkbox" checked={onlyShortlist} onChange={e => setOnlyShortlist(e.target.checked)} /><span>Shortlist only</span></label>
         <label className={styles.checkboxField}><input type="checkbox" checked={hideFlagged} onChange={e => setHideFlagged(e.target.checked)} /><HelpTip tab="summary" tipKey="hide_flagged"><span>Hide flagged</span></HelpTip></label>
         <button type="button" className={styles.btnGray} onClick={() => download(`${data.screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}_summary.csv`, csvOf(data.engines, table.rows))}>Download as CSV</button>
+        <SendTicked api={api} screen={screen} ticked={ticked.filter(ord => data.rows.some(r => r.ord === ord))} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
       </div>
       <p className={styles.hint}>{`${count(table.rows.length)} of ${count(data.rows.length)} folds shown. Click a row for all the folds of that candidate.`}</p>
       <div className={styles.tableWrapper}>
         <table className={styles.table}>
           <thead>
             <tr>
+              <th>Send</th>
               <SortHeader table={table} column="composite" className={styles.numeric}>Combined</SortHeader>
               <SortHeader table={table} column="candidate">Candidate</SortHeader>
               <SortHeader table={table} column="description">Protein</SortHeader>
@@ -198,6 +230,7 @@ function Summary({ coreApi, screen }) {
           <tbody>
             {table.rows.map(r => (
               <tr key={r.ord} onClick={() => setOpenOrd(openOrd === r.ord ? null : r.ord)} style={{ cursor: 'pointer', fontWeight: r.onShortlist ? 600 : undefined }} aria-selected={openOrd === r.ord}>
+                <td onClick={e => e.stopPropagation()}><input type="checkbox" checked={ticked.includes(r.ord)} onChange={() => toggle(r.ord)} aria-label={`Send ${r.candidate || `fold ${r.ord}`} to ABCFold`} /></td>
                 <td className={styles.numeric}>{formatScore(r.composite)}</td>
                 <td className={styles.mono}>{r.candidate}</td>
                 <td>{r.description}</td>
@@ -225,7 +258,7 @@ function Summary({ coreApi, screen }) {
   );
 }
 
-function SummaryTab({ coreApi, target, onNavigate }) {
+function SummaryTab({ coreApi, target, onNavigate, canEdit }) {
   const { api } = coreApi;
   const targetId = target ? target.id : null;
   const [screens, setScreens] = useState(null);
@@ -262,7 +295,7 @@ function SummaryTab({ coreApi, target, onNavigate }) {
           {usable.map(s => <option key={s.id} value={s.id}>{`${s.name} · ${formatDateTime(s.createdAt)}`}</option>)}
         </select>
       </label>
-      <Summary key={chosen.id} coreApi={coreApi} screen={chosen} />
+      <Summary key={chosen.id} coreApi={coreApi} screen={chosen} canSend={canEdit !== false && chosen.canChange !== false} />
     </div>
   );
 }

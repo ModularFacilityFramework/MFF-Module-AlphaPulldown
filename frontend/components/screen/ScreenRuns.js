@@ -8,6 +8,7 @@ import { formatDateTime } from '../../utils/dates';
 import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import ResultsPlot, { PLOT_SCORES, pairName } from './ResultsPlot';
+import { BestPanel, SendTicked, useTicked } from './SendToAbcfold';
 import { STATE_TEXT, estimateText, foldsToCsv, formatScore, judgeValue } from '../../utils/screenPatterns';
 
 const message = err => err.response?.data?.error || err.message;
@@ -62,8 +63,10 @@ function ResultDetail({ coreApi, screen, fold, onClose }) {
   );
 }
 
-function Results({ coreApi, screen }) {
+function Results({ coreApi, screen, canSend }) {
   const { api } = coreApi;
+  const { ticked, toggle, clear } = useTicked(screen.id);
+  const [sentCount, setSentCount] = useState(0);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
   const [stateFilter, setStateFilter] = usePageState(`screen:filter-state:${screen.targetId}`, 'all', v => typeof v === 'string');
@@ -117,7 +120,9 @@ function Results({ coreApi, screen }) {
         <label>Search <input className={styles.input} type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
         <label className={styles.checkboxField}><input type="checkbox" checked={hideControls} onChange={e => setHideControls(e.target.checked)} /><span>Hide the controls</span></label>
         <button type="button" className={styles.btnGray} onClick={() => download(`${screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, foldsToCsv(table.rows))}>Download as CSV</button>
+        <SendTicked api={api} screen={screen} ticked={ticked.filter(ord => data.folds.some(f => f.ord === ord && f.state === 'done'))} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
       </div>
+      <BestPanel api={api} screen={{ ...screen, counts: data.screen ? data.screen.counts : screen.counts }} canSend={canSend} refreshKey={sentCount} />
       {data.truncated && <p className={styles.warningBanner}>Only the first folds are listed.</p>}
       <ResultsPlot folds={table.rows} openOrd={openOrd} onOpen={setOpenOrd} />
       {opened && <ResultDetail coreApi={coreApi} screen={screen} fold={opened} onClose={() => setOpenOrd(null)} />}
@@ -129,6 +134,7 @@ function Results({ coreApi, screen }) {
         <table className={styles.table}>
           <thead>
             <tr>
+              <th>Send</th>
               <SortHeader table={table} column="candidate">Candidate</SortHeader>
               <SortHeader table={table} column="description">Protein</SortHeader>
               <SortHeader table={table} column="pattern">Fold</SortHeader>
@@ -147,6 +153,7 @@ function Results({ coreApi, screen }) {
               const s = f.scores;
               return (
                 <tr key={f.ord}>
+                  <td>{f.state === 'done' && <input type="checkbox" checked={ticked.includes(f.ord)} onChange={() => toggle(f.ord)} aria-label={`Send ${pairName(f)} to ABCFold`} />}</td>
                   <td className={styles.mono}>
                     <button type="button" className={styles.btnGray} aria-pressed={openOrd === f.ord} onClick={() => setOpenOrd(f.ord)}>{pairName(f)}</button>
                   </td>
@@ -229,7 +236,7 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
           );
         })}
       </ul>
-      <Results key={open.id} coreApi={coreApi} screen={open} />
+      <Results key={open.id} coreApi={coreApi} screen={open} canSend={canEdit !== false && open.canChange !== false} />
     </div>
   );
 }
