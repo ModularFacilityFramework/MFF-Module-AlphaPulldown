@@ -46,37 +46,58 @@ function csvOf(engines, rows) {
 }
 
 function Detail({ data, row }) {
-  const same = data.rows.filter(r => r.candidate === row.candidate);
+  // the folds of the candidate and the same-size controls, as one list to sort
+  const rows = [
+    ...data.rows.filter(r => r.candidate === row.candidate).map(r => ({
+      key: `f${r.ord}`, spec: r.spec, label: r.pattern, residues: r.residues, criteria: r.criteria, iptm: r.iptm,
+      engines: r.enginesRun > 0 ? `${r.enginesPassing} of ${r.enginesRun} pass` : '', passing: r.enginesRun > 0 ? r.enginesPassing : null
+    })),
+    ...data.controls.map(c => ({
+      key: `c${c.ord}`, spec: c.spec, label: `${c.control} only, ${c.pattern}`, residues: c.residues, criteria: c.criteria || null, iptm: c.iptm,
+      engines: 'Control', passing: null
+    }))
+  ];
+  const score = pick => r => (r.criteria ? pick(r.criteria) : null);
+  const table = useSortedRows(rows, {
+    fold: { value: r => r.label, type: 'text' },
+    residues: { value: r => r.residues, type: 'number' },
+    interface: { value: score(c => c.interfaceIptm), type: 'number' },
+    ipsae: { value: score(c => c.ipsae), type: 'number' },
+    pdockq2: { value: score(c => c.pdockq2), type: 'number' },
+    pae: { value: score(c => c.pae), type: 'number' },
+    iptm: { value: r => r.iptm, type: 'number' },
+    engines: { value: r => r.passing, type: 'number' }
+  }, { rememberAs: 'alphapulldown.summary.detail' });
+  const shown = (r, key, digits) => (r.criteria ? formatScore(r.criteria[key], digits) : '');
   return (
     <div className={styles.panel}>
       <h4 className={styles.sectionTitle}>{`${row.candidate}${row.description ? ` · ${row.description}` : ''}`}</h4>
       <p className={styles.hint}>All the folds of this candidate in the screen, with the same-size controls below. Folds of different size are compared on the interface scores, not on the whole-complex ipTM.</p>
       <div className={styles.tableWrapper}>
         <table className={styles.table}>
-          <thead><tr><th>Fold</th><th className={styles.numeric}>Residues</th><th className={styles.numeric}>Interface ipTM</th><th className={styles.numeric}>ipSAE</th><th className={styles.numeric}>pDockQ2</th><th className={styles.numeric}>Interface PAE min</th><th className={styles.numeric}>ipTM</th><th>Engines</th></tr></thead>
+          <thead>
+            <tr>
+              <SortHeader table={table} column="fold">Fold</SortHeader>
+              <SortHeader table={table} column="residues" className={styles.numeric}>Residues</SortHeader>
+              <SortHeader table={table} column="interface" className={styles.numeric}>Interface ipTM</SortHeader>
+              <SortHeader table={table} column="ipsae" className={styles.numeric}>ipSAE</SortHeader>
+              <SortHeader table={table} column="pdockq2" className={styles.numeric}>pDockQ2</SortHeader>
+              <SortHeader table={table} column="pae" className={styles.numeric}>Interface PAE min</SortHeader>
+              <SortHeader table={table} column="iptm" className={styles.numeric}>ipTM</SortHeader>
+              <SortHeader table={table} column="engines">Engines</SortHeader>
+            </tr>
+          </thead>
           <tbody>
-            {same.map(r => (
-              <tr key={r.ord}>
-                <td title={r.spec}>{r.pattern}</td>
+            {table.rows.map(r => (
+              <tr key={r.key}>
+                <td title={r.spec}>{r.label}</td>
                 <td className={styles.numeric}>{count(r.residues)}</td>
-                <td className={styles.numeric}>{formatScore(r.criteria.interfaceIptm)}</td>
-                <td className={styles.numeric}>{formatScore(r.criteria.ipsae)}</td>
-                <td className={styles.numeric}>{formatScore(r.criteria.pdockq2)}</td>
-                <td className={styles.numeric}>{formatScore(r.criteria.pae, 1)}</td>
+                <td className={styles.numeric}>{shown(r, 'interfaceIptm')}</td>
+                <td className={styles.numeric}>{shown(r, 'ipsae')}</td>
+                <td className={styles.numeric}>{shown(r, 'pdockq2')}</td>
+                <td className={styles.numeric}>{shown(r, 'pae', 1)}</td>
                 <td className={styles.numeric}>{formatScore(r.iptm)}</td>
-                <td>{r.enginesRun > 0 ? `${r.enginesPassing} of ${r.enginesRun} pass` : ''}</td>
-              </tr>
-            ))}
-            {data.controls.map(c => (
-              <tr key={`c${c.ord}`}>
-                <td title={c.spec}>{`${c.control} only, ${c.pattern}`}</td>
-                <td className={styles.numeric}>{count(c.residues)}</td>
-                <td className={styles.numeric}>{c.criteria ? formatScore(c.criteria.interfaceIptm) : ''}</td>
-                <td className={styles.numeric}>{c.criteria ? formatScore(c.criteria.ipsae) : ''}</td>
-                <td className={styles.numeric}>{c.criteria ? formatScore(c.criteria.pdockq2) : ''}</td>
-                <td className={styles.numeric}>{c.criteria ? formatScore(c.criteria.pae, 1) : ''}</td>
-                <td className={styles.numeric}>{formatScore(c.iptm)}</td>
-                <td>Control</td>
+                <td>{r.engines}</td>
               </tr>
             ))}
           </tbody>

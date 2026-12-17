@@ -11,6 +11,7 @@ import FeaturePanel from './features/FeaturePanel';
 import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 import { HelpIcon, HelpTip } from '../utils/help';
+import { SortHeader, useSortedRows } from '../utils/sortableTable';
 
 const EXISTENCE = [['protein', 'Protein level'], ['transcript', 'Transcript level'], ['homology', 'Homology'], ['predicted', 'Predicted'], ['uncertain', 'Uncertain']];
 
@@ -83,6 +84,69 @@ function lineageText(c) {
   return (c.lineage || []).filter(t => !t.hidden).map(t => `${t.name}${t.rank && t.rank !== 'no rank' ? ` (${t.rank})` : ''}`).join(' > ');
 }
 
+// The files of one release held in the library (all entries, reviewed only).
+function FilesTable({ h }) {
+  const reviewedText = f => (f.subset === 'reviewed' ? splitText(f.entries, 0) : splitText(h.reviewedCount, h.unreviewedCount));
+  const table = useSortedRows(h.files, {
+    file: { value: f => (f.subset === 'reviewed' ? 'Reviewed (Swiss-Prot) only' : 'All entries'), type: 'text' },
+    entries: { value: f => f.entries, type: 'number' },
+    split: { value: f => (f.subset === 'reviewed' ? f.entries : h.reviewedCount), type: 'number' },
+    size: { value: f => f.bytes, type: 'number' },
+    sha: { value: f => f.sha256, type: 'text' }
+  }, { rememberAs: 'alphapulldown.library.files' });
+  return (
+    <div className={styles.tableWrapper}>
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <SortHeader table={table} column="file">File</SortHeader>
+            <SortHeader table={table} column="entries" className={styles.numeric}>Entries</SortHeader>
+            <SortHeader table={table} column="split">Reviewed, unreviewed</SortHeader>
+            <SortHeader table={table} column="size" className={styles.numeric}>Size</SortHeader>
+            <SortHeader table={table} column="sha">SHA-256</SortHeader>
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map(f => (
+            <tr key={f.id}>
+              <td>{f.subset === 'reviewed' ? 'Reviewed (Swiss-Prot) only' : 'All entries'}</td>
+              <td className={styles.numeric}>{count(f.entries)}</td>
+              <td>{reviewedText(f)}</td>
+              <td className={styles.numeric}>{formatBytes(f.bytes)}</td>
+              <td className={styles.mono}>{f.sha256}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// The genome components (chromosomes, plasmids) of a proteome.
+function ComponentsTable({ components }) {
+  const table = useSortedRows(components, {
+    name: { value: k => k.name, type: 'text' },
+    description: { value: k => k.description, type: 'text' },
+    proteins: { value: k => k.proteinCount, type: 'number' }
+  }, { rememberAs: 'alphapulldown.library.components' });
+  return (
+    <div className={styles.tableWrapper}>
+      <table className={styles.table}>
+        <thead>
+          <tr>
+            <SortHeader table={table} column="name">Component</SortHeader>
+            <SortHeader table={table} column="description">Description</SortHeader>
+            <SortHeader table={table} column="proteins" className={styles.numeric}>Proteins</SortHeader>
+          </tr>
+        </thead>
+        <tbody>
+          {table.rows.map(k => <tr key={`${k.name}${k.description}`}><td>{k.name}</td><td>{k.description}</td><td className={styles.numeric}>{count(k.proteinCount)}</td></tr>)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRunsChanged }) {
   const computeFrom = h.files.find(f => f.subset === 'all') || h.files[0];
   const run = (runs || []).find(r => h.files.some(f => f.id === r.proteomeId)) || null;
@@ -101,22 +165,7 @@ function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRun
         ['Projects using it', h.projectProteins > 0 ? `${count(h.projectProteins)} protein(s)` : 'none']
       ]}
       />
-      <div className={styles.tableWrapper}>
-        <table className={styles.table}>
-          <thead><tr><th>File</th><th className={styles.numeric}>Entries</th><th>Reviewed, unreviewed</th><th className={styles.numeric}>Size</th><th>SHA-256</th></tr></thead>
-          <tbody>
-            {h.files.map(f => (
-              <tr key={f.id}>
-                <td>{f.subset === 'reviewed' ? 'Reviewed (Swiss-Prot) only' : 'All entries'}</td>
-                <td className={styles.numeric}>{count(f.entries)}</td>
-                <td>{f.subset === 'reviewed' ? splitText(f.entries, 0) : splitText(h.reviewedCount, h.unreviewedCount)}</td>
-                <td className={styles.numeric}>{formatBytes(f.bytes)}</td>
-                <td className={styles.mono}>{f.sha256}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <FilesTable h={h} />
       {!reviewed && !h.legacy && <p className={styles.hint}>This release has no reviewed (Swiss-Prot) entries, so there is no reviewed-only file.</p>}
       {runs && computeFrom && <FeaturePanel key={computeFrom.id} readOnly={canRun === false} api={api} proteomeId={computeFrom.id} run={run} onChanged={onRunsChanged} />}
       <h4 className={styles.sectionTitle}>Feature set status</h4>
@@ -220,16 +269,7 @@ function ProteomeCard({ api, upid, canManage, canRun, isoforms, onIsoforms, butt
             ['Genes', count(c.geneCount)]
           ]}
           />
-          {c.components.length > 0 && (
-            <div className={styles.tableWrapper}>
-              <table className={styles.table}>
-                <thead><tr><th>Component</th><th>Description</th><th className={styles.numeric}>Proteins</th></tr></thead>
-                <tbody>
-                  {c.components.map(k => <tr key={`${k.name}${k.description}`}><td>{k.name}</td><td>{k.description}</td><td className={styles.numeric}>{count(k.proteinCount)}</td></tr>)}
-                </tbody>
-              </table>
-            </div>
-          )}
+          {c.components.length > 0 && <ComponentsTable components={c.components} />}
         </div>
         <div>
           <strong>Proteins</strong>
