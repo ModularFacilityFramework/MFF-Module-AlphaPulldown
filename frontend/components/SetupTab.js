@@ -116,6 +116,7 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
 
   return (
     <>
+    {canAdminister && <FoldersSettings api={api} locked={canEdit === false} />}
     {canAdminister && <LibrarySettings api={api} locked={canEdit === false} />}
     {canAdminister && <ServiceSettings api={api} locked={canEdit === false} />}
     {canAdminister && <WeightsSettings api={api} locked={canEdit === false} />}
@@ -152,7 +153,7 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
       </div>
       <p className={styles.hint}>
         The step will build features with AlphaPulldown&apos;s AlphaFold 3 data pipeline, which searches local databases
-        (it has no MMseqs2 mode). The database folder is the site's, set in core&apos;s .env, not here. Changing the
+        (it has no MMseqs2 mode). The database folder is the site&apos;s, set by an administrator under Site folders below, not here. Changing the
         template cut-off date (today unless you set one) starts a separate feature set; the old one is kept.
       </p>
 
@@ -198,8 +199,87 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
   );
 }
 
+// Developers and administrators only: the three folders of the site. A folder
+// saved here is the one used; until one is saved, the value in core's .env is
+// (so nothing changes for a site that has only the .env). Clearing a box
+// brings the .env value back. Saving moves no files.
+const FOLDERS = [
+  { key: 'libraryDir', label: 'Shared library folder', tip: 'library_dir', hint: 'Holds every UniProt proteome and every feature set.' },
+  { key: 'geneticDbDir', label: 'Genetic databases folder', tip: 'genetic_databases_dir', hint: 'The databases the feature search reads.' },
+  { key: 'af3WeightsDir', label: 'AlphaFold 3 parameters folder', tip: 'af3_weights_dir', hint: 'The model parameters the screen\'s AlphaFold 3 jobs use.' }
+];
+const SOURCE_TEXT = { setup: 'saved here', env: 'from core\'s .env, nothing saved here yet' };
+
+function FoldersSettings({ api, locked }) {
+  const memory = usePageDraft('setup:folders');
+  const [site, setSite] = useState(null);
+  const [form, setForm] = useState({ libraryDir: '', geneticDbDir: '', af3WeightsDir: '' });
+  const [base, setBase] = useState(null);
+  const [error, setError] = useState('');
+  const [saved, setSaved] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(() => api.get('/alphapulldown/settings/site')
+    .then(res => {
+      const own = Object.fromEntries(FOLDERS.map(f => [f.key, res.data.folders[f.key].saved || '']));
+      const kept = memory.restore(own) || own;
+      setSite(res.data);
+      setBase(own);
+      setForm(kept);
+    })
+    .catch(err => setError(err.response?.data?.error || err.message)), [api, memory]);
+
+  useEffect(() => { load(); }, [load]);
+
+  useEffect(() => {
+    if (base) memory.remember(base, form);
+  }, [base, form, memory]);
+
+  function save(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    setSaved(false);
+    api.put('/alphapulldown/settings/site', form)
+      .then(() => { setSaved(true); return load(); })
+      .catch(err => setError(err.response?.data?.error || err.message))
+      .finally(() => setSaving(false));
+  }
+
+  if (!site) return error ? <p className={styles.fieldError}>{error}</p> : null;
+  return (
+    <form className={styles.form} onSubmit={save}>
+      <h4 className={styles.sectionTitle}>Site folders (administrators) <HelpIcon page="setup" anchor="site-folders" label="Help on the site folders" /></h4>
+      <p className={styles.hint}>
+        Where the shared library, the genetic databases and the AlphaFold 3 parameters are. A folder saved here is the one
+        used; until you save one, the value in core&apos;s .env is. Empty a box and save to go back to the .env value.
+        Saving does not move any file: put the files in place first. Jobs already running find their folders in the
+        library, so change the library folder only when nothing runs.
+      </p>
+      <div className={styles.grid}>
+        {FOLDERS.map(f => {
+          const now = site.folders[f.key];
+          return (
+            <label key={f.key} className={styles.field}>
+              <span><HelpTip tab="setup" tipKey={f.tip} anchor="site-folders">{f.label}</HelpTip></span>
+              <input type="text" value={form[f.key]} placeholder="/path/to/the/folder" onChange={e => { setForm({ ...form, [f.key]: e.target.value }); setSaved(false); }} />
+              <span className={styles.hint}>
+                {now.dir ? `In use: ${now.dir} (${SOURCE_TEXT[now.source] || ''}). ` : ''}{f.hint}
+              </span>
+              {now.problem && <span className={styles.fieldError}>{now.problem}</span>}
+            </label>
+          );
+        })}
+      </div>
+      {error && <p className={styles.fieldError}>{error}</p>}
+      {saved && <p className={styles.success}>Saved.</p>}
+      <button type="submit" className={styles.saveButton} disabled={locked || saving}>{saving ? 'Saving...' : 'Save the site folders'}</button>
+    </form>
+  );
+}
+
 // Developers and administrators only: the feature set tag of the one shared library. Where the library
-// lives is the site's, set in core's .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR).
+// lives is the site's, set under Site folders (FoldersSettings).
 function LibrarySettings({ api, locked }) {
   const memory = usePageDraft('setup:library');
   const [config, setConfig] = useState(null);
@@ -242,7 +322,7 @@ function LibrarySettings({ api, locked }) {
       <h4 className={styles.sectionTitle}>Shared library (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the shared library" /></h4>
       <p className={styles.hint}>
         One folder holds every UniProt proteome and every feature set, one copy for all users. Where it is
-        belongs to the site: it is set in core&apos;s .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR). The folder belongs
+        belongs to the site: it is set under Site folders below. The folder belongs
         to the account that runs mff-core, which alone writes there, except in features/: the accounts that run
         users&apos; Slurm jobs write there too (group-writable, with the group bit inherited). The feature set tag is part of every
         feature set&apos;s name: change it whenever the genetic databases or the AlphaPulldown software are

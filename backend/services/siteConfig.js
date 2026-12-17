@@ -1,15 +1,17 @@
-// The two folders that belong to the site, not to a user: the shared library
-// and the genetic databases. They come from core's one .env as
-// MODULE_ALPHAPULLDOWN_LIBRARY_DIR and MODULE_ALPHAPULLDOWN_GENETIC_DB_DIR,
-// read through coreApi.getModuleConfig() - never from the database, the Setup
-// tab or a default in this code. A missing or unusable value is reported as
-// such; no path is ever guessed. (A value added to .env is seen after core's
-// backend restarts.)
+// The folders that belong to the site, not to a user: the shared library, the
+// genetic databases and the AlphaFold 3 parameters. An administrator sets them
+// in Setup (saved in alphapulldown_site_settings, see siteSettings.js). Until
+// one is saved there, the value in core's one .env (MODULE_ALPHAPULLDOWN_
+// LIBRARY_DIR, _GENETIC_DB_DIR, _AF3_WEIGHTS_DIR, read through
+// coreApi.getModuleConfig()) is the one in force, so nothing changes for a site
+// that has only the .env. No default is written in this code; a missing or
+// unusable value is reported as such and no path is ever guessed. (A value
+// added to .env is seen after core's backend restarts.)
 const fs = require('fs');
 const path = require('path');
 const paths = require('./libraryPaths');
 
-const KEYS = { library: 'LIBRARY_DIR', geneticDb: 'GENETIC_DB_DIR' };
+const KEYS = { library: 'LIBRARY_DIR', geneticDb: 'GENETIC_DB_DIR', af3Weights: 'AF3_WEIGHTS_DIR' };
 const ENV_PREFIX = 'MODULE_ALPHAPULLDOWN_';
 // Optional: where jobs find micromamba. See msaPlan.activationLines.
 const MAMBA_KEYS = { mamba_exe: 'MAMBA_EXE', mamba_root: 'MAMBA_ROOT_PREFIX' };
@@ -41,10 +43,29 @@ function resolveDir(cfg, key, what) {
   return { dir, problem: '' };
 }
 
-function read(cfg = getConfig()) {
+// A site folder: the one saved in Setup when there is one, else core's .env.
+// { dir, problem, source } with source 'setup', 'env' or '' (nothing set).
+function folder(cfg, saved, key, what) {
+  const own = String(saved || '').trim();
+  if (own !== '') {
+    const found = resolveDir({ [key]: own }, key, what);
+    return found.dir
+      ? { dir: found.dir, problem: '', source: 'setup' }
+      : { dir: '', problem: `${what} saved in Setup is not usable: it must be an absolute path of letters, digits, dots, dashes and underscores.`, source: 'setup' };
+  }
+  const found = resolveDir(cfg, key, what);
+  const unset = cfg[key] === undefined || String(cfg[key]).trim() === '';
   return {
-    library: resolveDir(cfg, KEYS.library, 'The library folder'),
-    geneticDb: resolveDir(cfg, KEYS.geneticDb, 'The genetic database folder')
+    dir: found.dir,
+    problem: unset ? `${what} is not set: an administrator sets it in Setup (or ${ENV_PREFIX}${key} in core's .env, then restart core's backend).` : found.problem,
+    source: found.dir ? 'env' : ''
+  };
+}
+
+function read(cfg = getConfig(), saved = stored) {
+  return {
+    library: folder(cfg, saved.libraryDir, KEYS.library, 'The library folder'),
+    geneticDb: folder(cfg, saved.geneticDbDir, KEYS.geneticDb, 'The genetic database folder')
   };
 }
 
@@ -85,7 +106,7 @@ function screenSettings(cfg = getConfig()) {
     const raw = cfg[key];
     return raw !== undefined && WORD.test(String(raw).trim()) ? String(raw).trim() : fallback;
   };
-  const weights = resolveDir(cfg, 'AF3_WEIGHTS_DIR', 'The AlphaFold 3 model parameters folder');
+  const weights = folder(cfg, stored.af3WeightsDir, KEYS.af3Weights, 'The AlphaFold 3 model parameters folder');
   // core's .env overrides the folder saved in Setup
   const fromEnv = cfg.AF2_WEIGHTS_DIR !== undefined && String(cfg.AF2_WEIGHTS_DIR).trim() !== '';
   const af2 = fromEnv || stored.af2WeightsDir
@@ -94,6 +115,7 @@ function screenSettings(cfg = getConfig()) {
   return {
     weightsDir: weights.dir,
     weightsProblem: weights.problem,
+    weightsSource: weights.source,
     af2WeightsDir: af2.dir,
     af2WeightsProblem: af2.problem,
     af2WeightsFromEnv: fromEnv,
@@ -106,4 +128,4 @@ function screenSettings(cfg = getConfig()) {
   };
 }
 
-module.exports = { setStored, KEYS, MAMBA_KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath, mambaSettings, screenSettings, SCREEN_DEFAULTS };
+module.exports = { setStored, folder, KEYS, MAMBA_KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath, mambaSettings, screenSettings, SCREEN_DEFAULTS };

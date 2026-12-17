@@ -116,7 +116,7 @@ function msaResources(settings, toDo) {
 // Reasons a run cannot start yet, as sentences for the user.
 function msaProblems(settings) {
   const problems = [];
-  if (!settings.data_dir) problems.push('The genetic database folder is not set (MODULE_ALPHAPULLDOWN_GENETIC_DB_DIR in core\'s .env).');
+  if (!settings.data_dir) problems.push('The genetic database folder is not set: an administrator sets it in Setup.');
   return problems;
 }
 

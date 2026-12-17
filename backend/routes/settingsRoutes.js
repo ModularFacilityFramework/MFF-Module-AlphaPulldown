@@ -112,7 +112,7 @@ function buildRouter(coreApi) {
     }
   });
 
-  // The settings of the site (staff): where the AlphaFold 2 parameters are.
+  // The settings of the site (staff): the shared folders and where the AlphaFold 2 parameters are.
   const staff = staffOnly('change the site settings');
   router.get('/settings/site', coreApi.authenticateToken, coreApi.requirePage('setup'), staff, async (req, res) => {
     const conn = await coreApi.pool.getConnection();
@@ -128,7 +128,13 @@ function buildRouter(coreApi) {
   router.put('/settings/site', coreApi.authenticateToken, coreApi.requirePage('setup'), staff, async (req, res) => {
     const conn = await coreApi.pool.getConnection();
     try {
-      const { error } = await siteSettings.saveAf2WeightsDir(conn, (req.body || {}).af2WeightsDir, req.user.id);
+      const body = req.body || {};
+      // each part is saved only when it is in the request
+      if (body.af2WeightsDir !== undefined) {
+        const { error } = await siteSettings.saveAf2WeightsDir(conn, body.af2WeightsDir, req.user.id);
+        if (error) return res.status(400).json({ error });
+      }
+      const { error } = await siteSettings.saveFolders(conn, body, req.user.id);
       if (error) return res.status(400).json({ error });
       return res.json(await siteSettings.describe(conn));
     } catch (err) {

@@ -53,3 +53,36 @@ test('pdb_seqres is the file in the database folder, or nothing', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('a folder saved in Setup is the one in force; until then the .env value is, and clearing it brings the .env back', () => {
+  const env = { LIBRARY_DIR: '/data/env-lib', GENETIC_DB_DIR: '/data/env-db' };
+  const before = site.read(env, {});
+  assert.strictEqual(before.library.dir, '/data/env-lib');
+  assert.strictEqual(before.library.source, 'env');
+  const after = site.read(env, { libraryDir: '/data/setup-lib/' });
+  assert.strictEqual(after.library.dir, '/data/setup-lib');
+  assert.strictEqual(after.library.source, 'setup');
+  assert.strictEqual(after.geneticDb.dir, '/data/env-db', 'one saved folder does not touch the other');
+  assert.strictEqual(site.read(env, { libraryDir: '' }).library.dir, '/data/env-lib');
+  const odd = site.read(env, { libraryDir: '/a b' });
+  assert.strictEqual(odd.library.dir, '');
+  assert.match(odd.library.problem, /saved in Setup is not usable/);
+  const none = site.read({}, {});
+  assert.match(none.library.problem, /an administrator sets it in Setup/);
+  assert.strictEqual(none.library.source, '');
+});
+
+test('the AlphaFold 3 folder follows the same rule', () => {
+  site.setStored({ af3WeightsDir: '/data/setup-af3' });
+  try {
+    const saved = site.screenSettings({ AF3_WEIGHTS_DIR: '/data/env-af3' });
+    assert.strictEqual(saved.weightsDir, '/data/setup-af3');
+    assert.strictEqual(saved.weightsSource, 'setup');
+    site.setStored({});
+    const env = site.screenSettings({ AF3_WEIGHTS_DIR: '/data/env-af3' });
+    assert.strictEqual(env.weightsDir, '/data/env-af3');
+    assert.strictEqual(env.weightsSource, 'env');
+  } finally {
+    site.setStored({});
+  }
+});
