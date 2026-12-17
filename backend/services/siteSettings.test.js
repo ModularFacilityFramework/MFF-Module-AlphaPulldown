@@ -75,28 +75,3 @@ test('saving checks the folder, keeps it, and the screen settings then use it; t
     for (const d of [dir, empty]) fs.rmSync(d, { recursive: true, force: true });
   }
 });
-
-test('the shared folders are saved when they exist, refused when they do not, and clearing one hands it back to the .env', async () => {
-  const { saveFolders, describe } = require('./siteSettings');
-  const lib = fs.mkdtempSync(path.join(os.tmpdir(), 'aplib-'));
-  const db = fs.mkdtempSync(path.join(os.tmpdir(), 'apdb-'));
-  const conn = fakeConn();
-  try {
-    assert.match((await saveFolders(conn, { libraryDir: `${lib}/missing` }, 1)).error, /not a folder the server can see/);
-    assert.match((await saveFolders(conn, { libraryDir: 'relative' }, 1)).error, /absolute path/);
-    assert.match((await saveFolders(conn, { libraryDir: lib, geneticDbDir: `${db}/nope` }, 1)).error, /genetic database folder/i);
-    assert.strictEqual(conn.rows.size, 0, 'nothing is saved when one is refused');
-    assert.deepStrictEqual((await saveFolders(conn, { libraryDir: `${lib}/` }, 1)).saved, ['library_dir']);
-    assert.strictEqual(siteConfig.read({ LIBRARY_DIR: '/from/env' }).library.dir, lib);
-    const shown = await describe(conn);
-    assert.strictEqual(shown.folders.libraryDir.saved, lib);
-    await saveFolders(conn, { libraryDir: '' }, 1);
-    assert.strictEqual(siteConfig.read({ LIBRARY_DIR: '/from/env' }).library.dir, '/from/env');
-    await saveFolders(conn, { geneticDbDir: db }, 1);
-    assert.strictEqual(conn.rows.get('genetic_databases_dir'), db);
-    assert.strictEqual(conn.rows.get('library_dir'), '', 'a field that is not in the request is left alone');
-  } finally {
-    siteConfig.setStored({});
-    for (const d of [lib, db]) fs.rmSync(d, { recursive: true, force: true });
-  }
-});

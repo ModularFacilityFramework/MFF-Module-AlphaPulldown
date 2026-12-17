@@ -29,7 +29,6 @@ const buildSpeedRouter = require('./routes/speedRoutes');
 const buildAdminRouter = require('./routes/adminRoutes');
 const buildGeneticDbRouter = require('./routes/geneticDbRoutes');
 const dailyReport = require('./services/dailyReport');
-const siteSettings = require('./services/siteSettings');
 
 module.exports = function register(coreApi) {
   dates.setCoreDates(coreApi.dates);
@@ -67,11 +66,7 @@ module.exports = function register(coreApi) {
   }
   // Fix what names a feature set and record the database folder now in force
   // (the folder can move without renaming any set).
-  // The folders saved in Setup are read first: they are the ones in force over core's .env.
-  siteSettings.ensure(moduleApi.pool)
-    .catch(err => console.error('[alphapulldown] site settings:', err.message))
-    .then(() => featureSetIdentity.ensure(moduleApi.pool))
-    .catch(err => console.error('[alphapulldown] feature set identity:', err.message));
+  featureSetIdentity.ensure(moduleApi.pool).catch(err => console.error('[alphapulldown] feature set identity:', err.message));
   // Lists saved on one bait become the project's, identical ones merged.
   candidateLists.ensureAll(moduleApi.pool)
     .then(done => { if (done.adopted > 0) console.log(`[alphapulldown] candidate lists taken into their projects: ${done.adopted}, merged ${done.merged}, renamed ${done.renamed}`); })
