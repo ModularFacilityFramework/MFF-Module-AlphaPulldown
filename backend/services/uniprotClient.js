@@ -15,7 +15,6 @@ const crypto = require('crypto');
 const BASE = 'https://rest.uniprot.org';
 const USER_AGENT = 'MFF-Module-AlphaPulldown';
 const MAX_DOWNLOAD_BYTES = 300 * 1024 * 1024;
-const ACCESSIONS_PER_REQUEST = 100;
 
 const UPID = /^UP\d{9}$/;
 const ACCESSION = /^[A-Z][0-9][A-Z0-9]{3}[0-9]([A-Z][A-Z0-9]{2}[0-9])?(-\d+)?$/i;
@@ -120,10 +119,6 @@ async function proteomeBatch(query, size, cursor) {
   };
 }
 
-async function proteomePage(query, size) {
-  return (await proteomeBatch(query, size, '')).records;
-}
-
 const REFERENCE_CAP = 2000;
 const PROTEOME_KINDS = ['REFERENCE', 'NON_REFERENCE', 'EXCLUDED'];
 const kindQuery = (base, kind) => `${base} AND proteome_type:${kind}`;
@@ -179,32 +174,6 @@ function decodeToken(text) {
       && Array.isArray(t.counts) && t.counts.length === 3 && t.counts.every(Number.isFinite)) return t;
   } catch (err) { /* falls through */ }
   throw new Error('The rest of the list could not be found; search again');
-}
-
-// The first proteomes of a name: the reference ones first, then the others,
-// the excluded ones last, at most `size` * 2 (the Bait tab's short list).
-async function searchProteomes({ query, size = 25 }) {
-  const q = proteomeSearchQuery(query);
-  if (/^(upid|taxonomy_id):/.test(q)) return proteomePage(q, size);
-  const base = `(${proteomeWordsQuery(q)})`;
-  const [references, others] = await Promise.all([
-    proteomePage(kindQuery(base, 'REFERENCE'), size),
-    proteomePage(`${base} AND NOT proteome_type:REFERENCE`, size)
-  ]);
-  const rest = others.filter(p => !references.some(r => r.upid === p.upid));
-  return [...references, ...rest.filter(p => !p.excluded), ...rest.filter(p => p.excluded)].slice(0, size * 2);
-}
-
-// Returns the FASTA text for the given accessions (UniProt silently omits
-// ones it does not know, so callers compare what came back).
-async function fetchFasta(accessions) {
-  let text = '';
-  for (let i = 0; i < accessions.length; i += ACCESSIONS_PER_REQUEST) {
-    const chunk = accessions.slice(i, i + ACCESSIONS_PER_REQUEST);
-    const res = await request(`${BASE}/uniprotkb/accessions?accessions=${chunk.join(',')}&format=fasta`);
-    text += await res.text();
-  }
-  return text;
 }
 
 // One UniProtKB entry, with what the Bait tab records about it: the
@@ -472,9 +441,7 @@ module.exports = {
   ACCESSION,
   searchProteins,
   searchProteinsBoth,
-  searchProteomes,
   searchProteomesPaged,
-  fetchFasta,
   fetchEntry,
   peekRelease,
   currentRelease,

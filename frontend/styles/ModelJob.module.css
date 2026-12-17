@@ -11,4 +11,3 @@
 .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 2px; margin-right: 4px; vertical-align: middle; }
 .picked { background: var(--surface-hover); }
 .clickRow { cursor: pointer; }
-.cols { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }

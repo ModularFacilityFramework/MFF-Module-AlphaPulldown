@@ -81,5 +81,4 @@ test('the older layout is still addressed as it was written', () => {
 test('a feature set of the isoform variant has its own key', () => {
   const key = paths.featureSetKey({ upid: 'UP000000625', release: '2026_04i', subset: 'all', tag: 'v1', ...CONFIG });
   assert.match(key, /^UP000000625_2026_04i_all_v1_[0-9a-f]{8}$/);
-  assert.strictEqual(paths.featureSetKeyOfPath('/lib', `/lib/features/${key}/x_af3_input.json.xz`), key);
 });

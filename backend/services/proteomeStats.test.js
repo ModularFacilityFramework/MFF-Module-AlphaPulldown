@@ -1,6 +1,13 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { countTable } = require('./proteomeStats');
+const { createAccumulator } = require('./proteomeStats');
+
+// a whole table given as text, fed to the accumulator line by line as the download does
+function countTable(text) {
+  const acc = createAccumulator();
+  for (const line of String(text).split(/\r?\n/)) acc.addLine(line);
+  return acc.result();
+}
 
 const HEADER = ['Entry', 'Reviewed', 'Protein existence', 'Annotation', 'Keywords',
   'Gene Ontology (biological process)', 'Gene Ontology (cellular component)', 'Gene Ontology (molecular function)'].join('\t');

@@ -1,6 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { chainLengths, chainsOfCif, matchChains, expectedChains, scoreFold } = require('./screenScores');
+const { chainsOfCif, matchChains, expectedChains, scoreFold } = require('./screenScores');
+
+// how many residues each chain has, in the order the chains first appear
+function chainLengths(tokenChainIds) {
+  const order = [];
+  const counts = new Map();
+  for (const id of tokenChainIds || []) {
+    if (!counts.has(id)) { counts.set(id, 0); order.push(id); }
+    counts.set(id, counts.get(id) + 1);
+  }
+  return order.map(id => ({ id, length: counts.get(id) }));
+}
 
 // bait OmpF x2 (3 residues each) + candidate P (2 residues): chains A, B, C
 const foldChains = [{ name: 'OmpF', copies: 2, length: 3, role: 'bait' }, { name: 'P', copies: 1, length: 2, role: 'candidate' }];
@@ -10,10 +21,6 @@ const summary = {
   chain_pair_iptm: [[0.9, 0.8, 0.5], [0.8, 0.9, 0.7], [0.6, 0.7, 0.9]],
   chain_pair_pae_min: [[1, 2, 6], [2, 1, 4], [6, 4, 1]]
 };
-
-test('chain lengths come from the token chain ids in order of appearance', () => {
-  assert.deepStrictEqual(chainLengths(tokens), [{ id: 'A', length: 3 }, { id: 'B', length: 3 }, { id: 'C', length: 2 }]);
-});
 
 test('the expected chains repeat each copy', () => {
   assert.deepStrictEqual(expectedChains(foldChains).map(c => c.name), ['OmpF', 'OmpF', 'P']);

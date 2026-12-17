@@ -10,14 +10,12 @@
 const NAME_MAX = 100;
 // Typed text is cut to these before any pattern is run over it.
 const RAW_NAME_MAX = 1000;
-const HEADER_MAX = 2000;
 const MIN_LENGTH = 10;
 const MAX_LENGTH = 20000;
 const WRAP = 60;
 // The 20 standard residues plus X (unknown). U, O, B, Z and J are rejected
 // rather than silently changed: the user decides what they mean.
 const VALID_RESIDUES = /^[ACDEFGHIKLMNPQRSTVWYX]+$/;
-const UNIPROT_HEADER = /^(?:sp|tr)\|([^|\s]+)\|\S*\s*(.*)$/;
 
 // AlphaPulldown rewrites | : ; # in names; this goes further and keeps only
 // characters that are safe in a file name and a list file.
@@ -53,19 +51,6 @@ function parseFasta(text) {
   return records;
 }
 
-// UniProt headers (sp|P0A7Z4|RPOA_ECOLI Protein name OS=... OX=...) become
-// the accession plus the protein name; any other header becomes its first
-// word plus the rest as description.
-function describeHeader(fullHeader) {
-  const header = fullHeader.slice(0, HEADER_MAX);
-  const uniprot = UNIPROT_HEADER.exec(header);
-  if (uniprot) {
-    return { name: sanitizeName(uniprot[1]), description: uniprot[2].replace(/\s+OS=.*$/, '').trim() };
-  }
-  const [first, ...rest] = header.split(/\s+/);
-  return { name: sanitizeName(first), description: rest.join(' ').trim() };
-}
-
 function validateSequence(sequence) {
   const errors = [];
   if (!sequence) return ['empty sequence'];
@@ -76,22 +61,6 @@ function validateSequence(sequence) {
   if (sequence.length < MIN_LENGTH) errors.push(`shorter than ${MIN_LENGTH} residues`);
   if (sequence.length > MAX_LENGTH) errors.push(`longer than ${MAX_LENGTH} residues`);
   return errors;
-}
-
-// One parsed record -> { name, description, sequence, length, errors[] }.
-// fallbackName is used when the header gives no usable name.
-function buildEntry(record, fallbackName) {
-  const described = describeHeader(record.header || '');
-  const name = described.name || sanitizeName(fallbackName);
-  const errors = name ? [] : ['no usable name'];
-  errors.push(...validateSequence(record.sequence));
-  return {
-    name,
-    description: described.description.slice(0, 500),
-    sequence: record.sequence,
-    length: record.sequence.length,
-    errors
-  };
 }
 
 // Makes names unique inside one batch: a repeat becomes name_2, name_3, ...
@@ -115,21 +84,12 @@ function formatFasta(rows) {
   return rows.map(r => `>${r.name}\n${wrap(r.sequence)}\n`).join('');
 }
 
-// One protein per line; a copy number above 1 is written as name:copies
-// (AlphaPulldown's documented syntax, e.g. Q8I2G6:2 for a dimer).
-function formatList(rows) {
-  return rows.map(r => (r.copies > 1 ? `${r.name}:${r.copies}\n` : `${r.name}\n`)).join('');
-}
-
 module.exports = {
   MIN_LENGTH,
   MAX_LENGTH,
   sanitizeName,
   parseFasta,
-  describeHeader,
   validateSequence,
-  buildEntry,
   uniqueNames,
-  formatFasta,
-  formatList
+  formatFasta
 };

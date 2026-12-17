@@ -44,7 +44,6 @@ const INSERT_AT_A_TIME = 300;
 const MAX_FOLDS_LISTED = 5000;
 const MAX_LISTED_SCREENS = 50;
 const RESULTS_READ_PER_REFRESH = 150;
-const LOG_TAIL_BYTES = 64 * 1024;
 const MAX_MODEL_BYTES = 40 * 1024 * 1024;
 const MAX_RUN_FILE_BYTES = 8 * 1024 * 1024;
 const UNKNOWN_STATE = 'UNKNOWN';
@@ -557,42 +556,6 @@ module.exports = function buildRouter(coreApi) {
       throw err;
     }
     res.type('text/plain').send(text);
-  }));
-
-  // GET /screens/:sid/log?file=slurm.out|slurm.err|fold&batch=N&ord=N
-  router.get('/screens/:sid/log', ...guard, withConn('Failed to read the log', async (req, res, conn) => {
-    const { screen, link } = await screenOf(conn, req);
-    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
-    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: !storage.keepLinkInside(link) }));
-    const dir = screenPath(workspace, link, screen);
-    const seq = Number(req.query.batch);
-    if (!Number.isInteger(seq) || seq < 1) throw httpError(400, 'batch is not a batch of this screen');
-    let file;
-    if (req.query.file === 'slurm.out' || req.query.file === 'slurm.err') {
-      file = path.join(dir, `batch-${seq}`, req.query.file);
-    } else if (req.query.file === 'fold') {
-      const index = Number(req.query.index);
-      if (!Number.isInteger(index) || index < 1) throw httpError(400, 'index is not a fold of this batch');
-      file = path.join(dir, `batch-${seq}`, 'logs', `${index}.log`);
-    } else {
-      throw httpError(400, 'file must be slurm.out, slurm.err or fold');
-    }
-    let handle;
-    try {
-      handle = await workspaceFiles.openForRead(workspace.path, file);
-    } catch (err) {
-      if (err.code === 'ENOENT') return res.json({ text: '', truncated: false });
-      throw err;
-    }
-    try {
-      const { size } = await handle.stat();
-      const length = Math.min(size, LOG_TAIL_BYTES);
-      const buffer = Buffer.alloc(length);
-      await handle.read(buffer, 0, length, size - length);
-      res.json({ text: buffer.toString('utf8'), truncated: size > length });
-    } finally {
-      await handle.close();
-    }
   }));
 
   // Before folds are run again: the links of their proteins that point at nothing (the library moved since the screen was made) are made again from the shared store, in the folders the screen reads its features from.

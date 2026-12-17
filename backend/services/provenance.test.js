@@ -57,9 +57,8 @@ test('the methods text names the proteome, the databases, the software and the c
   const feature = prov.withEnvironment(prov.featureRunRecord({
     module: MODULE, settings: SETTINGS, redo: false, groups: [{ proteome: PROTEOME, set: SET, count: 40 }], localProteins: 0, total: 40, createdAt: 'x'
   }), ENVIRONMENT);
-  const cofold = prov.cofoldRunRecord({
-    module: MODULE, mode: 'pulldown', options: { seeds: 3, gpuCount: 1, mmseqs2: 'default', templates: false }, groups: [{ proteome: PROTEOME, set: SET, count: 40 }], localProteins: 0, pairs: 120, createdAt: 'x'
-  });
+  // a prediction run's record, as it is stored: the feature run's facts plus the run's own
+  const cofold = { ...feature, kind: 'cofold', mode: 'pulldown', pairs: 120, options: { seeds: 3, gpuCount: 1, mmseqs2: 'default', templates: false } };
   const { text, missing } = prov.methodsText({ feature, cofold });
   assert.deepStrictEqual(missing, []);
   [

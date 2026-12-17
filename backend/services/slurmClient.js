@@ -19,11 +19,6 @@ const { callWithToken } = require('./staffView');
 
 const SUBMIT_TIMEOUT_MS = 60000;
 
-async function listGpuPartitions(coreApi, token) {
-  const r = await callWithToken(coreApi, token, 'slurm', 'GET', '/external/gpu-partitions');
-  return r.ok ? { data: r.data, status: 200, error: null } : { data: [], status: r.status, error: r.error };
-}
-
 // The job may be queued although no yes came back: no answer at all, or the
 // Slurm module saying it timed out. Such a job is never sent again by itself.
 function mayBeQueued(r) {
@@ -88,4 +83,4 @@ async function cancelJob(coreApi, token, jobId) {
 // it can't serve them back). This module wrote workDir in the first place,
 // so it reads its own files straight off disk itself.
 
-module.exports = { toDate, listGpuPartitions, mayBeQueued, submitJob, refusalText, getJobStatus, cancelJob };
+module.exports = { toDate, mayBeQueued, submitJob, refusalText, getJobStatus, cancelJob };

@@ -89,40 +89,6 @@
   cursor: default;
 }
 
-.addPanel {
-  margin-bottom: 20px;
-}
-
-.subTabBar {
-  display: flex;
-  border-bottom: 1px solid var(--line);
-  background-color: var(--surface-alt);
-}
-
-.subTab {
-  padding: 10px 20px;
-  cursor: pointer;
-  background-color: transparent;
-  border: none;
-  font-size: 13px;
-  color: var(--ink);
-}
-
-.subTabActive {
-  background-color: var(--surface);
-  border: 1px solid var(--line);
-  border-bottom: 2px solid var(--brand);
-  font-weight: bold;
-}
-
-.subPanel {
-  background-color: var(--surface);
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-top: none;
-  border-radius: 0 0 4px 4px;
-}
-
 .panel {
   background-color: var(--surface);
   padding: 20px;
@@ -261,16 +227,6 @@
 .numeric {
   text-align: right;
   white-space: nowrap;
-}
-
-.copiesInput {
-  background-color: var(--surface);
-  color: var(--ink);
-  width: 56px;
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font-size: 12px;
 }
 
 .chip {

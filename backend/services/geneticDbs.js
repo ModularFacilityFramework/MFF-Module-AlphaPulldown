@@ -59,7 +59,6 @@ const CATALOGUE = [
 ];
 
 const byId = id => CATALOGUE.find(d => d.id === id) || null;
-const groupMembers = group => CATALOGUE.filter(d => d.group === group);
 const canUpdate = entry => !!entry.source;
 
 // ---- what is on disk -------------------------------------------------------
@@ -280,6 +279,6 @@ async function listDatabases(root, options) {
 
 module.exports = {
   AF3_SOURCE, PDB_RSYNC, PDB_RSYNC_PORT, PDB_SEQRES_URL, PDB_OBSOLETE_URL, MMCIF_DIR, DIVIDED_DIR, SEQRES_FILE, STATE_DIRNAME,
-  CATALOGUE, byId, groupMembers, canUpdate, walk, createCounter, pdbChangedAt, outsideGroups, listProcesses, datesWarning,
+  CATALOGUE, byId, canUpdate, walk, createCounter, pdbChangedAt, outsideGroups, listProcesses, datesWarning,
   createRemote, describe, listDatabases
 };

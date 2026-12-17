@@ -1,14 +1,22 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { quantile, nearest, lengthBins, estimateRun } = require('./speedEstimator');
-const { describeProteins, describeComplexes } = require('./sequenceStats');
+const { describeLengths } = require('./cofoldPlan');
 
 const sample = (totalLen, runSeconds, extra = {}) => ({
   method: 'local', hardware: 'cpu/8', totalLen, runSeconds, outcome: 'ok', ...extra
 });
 // n finished samples between 100 and 500 aa, all taking `seconds`
 const flatSamples = (n, seconds, extra = {}) => Array.from({ length: n }, (_, i) => sample(100 + Math.floor((i * 400) / n), seconds, extra));
-const proteins = lengths => describeProteins(lengths.map((length, i) => ({ role: 'all', name: `P${i}`, length })));
+const proteins = lengths => describeLengths(lengths);
+// a pulldown of baits and candidates described without listing the pairs
+function pulldown(baits, candidates) {
+  const b = baits.slice().sort((x, y) => x - y);
+  const c = candidates.slice().sort((x, y) => x - y);
+  const sum = list => list.reduce((acc, v) => acc + v, 0);
+  const countLE = (list, x) => list.filter(v => v <= x).length;
+  return { count: b.length * c.length, min: b[0] + c[0], max: b[b.length - 1] + c[c.length - 1], total: c.length * sum(b) + b.length * sum(c), atMost: x => b.reduce((acc, v) => acc + countLE(c, x - v), 0) };
+}
 
 test('quantile interpolates between neighbours', () => {
   assert.strictEqual(quantile([10], 0.9), 10);
@@ -37,10 +45,8 @@ test('identical lengths form a single bin', () => {
 });
 
 test('bins work on a pulldown too large to list', () => {
-  const rows = [];
-  for (let i = 0; i < 20000; i += 1) rows.push({ role: 'candidate', name: `C${i}`, length: 100 + (i % 900), copies: 1 });
-  for (let i = 0; i < 20000; i += 1) rows.push({ role: 'bait', name: `B${i}`, length: 100 + (i % 900), copies: 1 });
-  const complexes = describeComplexes('pulldown', rows);
+  const lengths = Array.from({ length: 20000 }, (_, i) => 100 + (i % 900));
+  const complexes = pulldown(lengths, lengths);
   const bins = lengthBins(complexes);
   assert.strictEqual(bins.reduce((acc, b) => acc + b.count, 0), 400000000);
 });

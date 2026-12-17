@@ -7,7 +7,6 @@
 // the exact sequence only), so nothing is searched again. ABCFold keeps its own
 // queue: it runs a few jobs per user at a time and holds the rest.
 const ENGINES = ['alphafold3', 'boltz', 'chai1', 'openfold3', 'protenix'];
-const ENGINE_LABELS = { alphafold3: 'AlphaFold 3', boltz: 'Boltz', chai1: 'Chai-1', openfold3: 'OpenFold 3', protenix: 'Protenix' };
 const MAX_SEEDS = 10;
 const MAX_JOBS = 200;
 
@@ -130,4 +129,4 @@ function isFinishedState(state) {
   return FINISHED.includes(String(state || '').trim().split(/[\s+]/)[0].toUpperCase());
 }
 
-module.exports = { ENGINES, ENGINE_LABELS, MAX_JOBS, cleanOptions, effectiveTemplates, problemsOf, jobName, chainLetter, buildJobBody, summariseScores, interfaceIptm, chainRoles, isFinishedState };
+module.exports = { ENGINES, MAX_JOBS, cleanOptions, effectiveTemplates, problemsOf, jobName, chainLetter, buildJobBody, summariseScores, interfaceIptm, chainRoles, isFinishedState };

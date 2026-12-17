@@ -139,17 +139,6 @@ function featureSetDir(libraryDir, key) {
 
 const SET_KEY = /^UP\d{9}_\d{4}_\d{2}i?_(all|reviewed)_[A-Za-z0-9][\w.-]{0,31}_[0-9a-f]{8}$/;
 
-// The feature set a file belongs to, from the path of the file (for example
-// where a project's link points): the folder directly under features/, or
-// null for a path outside the library or not inside a set.
-function featureSetKeyOfPath(libraryDir, filePath) {
-  const base = path.join(path.resolve(libraryDir), 'features') + path.sep;
-  const resolved = path.resolve(filePath);
-  if (!resolved.startsWith(base)) return null;
-  const key = resolved.slice(base.length).split(path.sep)[0];
-  return SET_KEY.test(key) || STORE_KEY.test(key) ? key : null;
-}
-
 function isInside(base, candidate) {
   const b = path.resolve(base);
   const c = path.resolve(candidate);
@@ -178,7 +167,6 @@ module.exports = {
   configHash,
   featureSetKey,
   featureSetDir,
-  featureSetKeyOfPath,
   STORE_KEY,
   isInside
 };

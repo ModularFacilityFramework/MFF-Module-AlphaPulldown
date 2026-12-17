@@ -18,17 +18,6 @@ function matrixOf(value, size) {
   return rows.every(Boolean) ? rows : null;
 }
 
-// How many residues each chain has, in the order the chains first appear.
-function chainLengths(tokenChainIds) {
-  const order = [];
-  const counts = new Map();
-  for (const id of tokenChainIds || []) {
-    if (!counts.has(id)) { counts.set(id, 0); order.push(id); }
-    counts.set(id, counts.get(id) + 1);
-  }
-  return order.map(id => ({ id, length: counts.get(id) }));
-}
-
 // The chains the fold line asked for, one per copy, in the order written
 // (AlphaPulldown lists the proteins as given and repeats each copy).
 function expectedChains(foldChains) {
@@ -148,4 +137,4 @@ function chainsOfCif(text) {
   return order.map(id => ({ id, length: residues.get(id).size }));
 }
 
-module.exports = { chainsOfCif, chainLengths, expectedChains, matchChains, scoreFold };
+module.exports = { chainsOfCif, expectedChains, matchChains, scoreFold };

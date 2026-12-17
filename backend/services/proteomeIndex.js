@@ -39,18 +39,4 @@ function parseUniprotFasta(text) {
   return entries;
 }
 
-// Every whitespace-separated word of q must appear in the accession, entry
-// name, gene or description; minLen/maxLen bound the length (inclusive).
-function filterEntries(entries, { q = '', minLen = 0, maxLen = Infinity } = {}) {
-  const words = String(q).toLowerCase().split(/\s+/).filter(Boolean);
-  return entries.filter(e => e.length >= minLen && e.length <= maxLen && words.every(w => e.search.includes(w)));
-}
-
-// What the browser table shows - no sequence text, which would make a page
-// of results tens of times larger.
-function summarize(entry) {
-  const { sequence, search, ...summary } = entry;
-  return summary;
-}
-
-module.exports = { parseUniprotFasta, filterEntries, summarize };
+module.exports = { parseUniprotFasta };

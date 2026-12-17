@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const uniprot = require('./uniprotClient');
 const rules = require('./targetRules');
 const paths = require('./libraryPaths');
-const { sanitizeName, describeHeader } = require('./fastaTools');
+const { sanitizeName } = require('./fastaTools');
 const { readModel, MAX_MODEL_CHAINS, MAX_MODEL_RESIDUES } = require('./modelReader');
 const { compareSequences } = require('./sequenceMatch');
 const { createDownloads, failureWords, LIMITS } = require('./libraryDownloads');
@@ -30,7 +30,6 @@ function random(length, seed) {
 test('a very long name or header is cut before it is cleaned', () => {
   const awkward = `a${'.-'.repeat(2000000)}b`;
   quick(() => assert.ok(sanitizeName(awkward).length <= 100));
-  quick(() => describeHeader(`sp|P12345|X ${' '.repeat(2000000)}x`));
   assert.strictEqual(sanitizeName('  my chain  '), 'my_chain');
 });
 

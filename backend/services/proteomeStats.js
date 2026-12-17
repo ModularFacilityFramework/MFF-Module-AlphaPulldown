@@ -123,11 +123,4 @@ function createAccumulator() {
   return { addLine, result };
 }
 
-// Counts a whole table given as text (used by tests; the download feeds lines).
-function countTable(text) {
-  const acc = createAccumulator();
-  for (const line of String(text).split(/\r?\n/)) acc.addLine(line);
-  return acc.result();
-}
-
-module.exports = { createAccumulator, countTable, LOCATION_GROUPS };
+module.exports = { createAccumulator, LOCATION_GROUPS };

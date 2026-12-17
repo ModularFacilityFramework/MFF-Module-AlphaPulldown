@@ -243,22 +243,6 @@ function featureRunRecord({ module, settings, redo, groups, localProteins, total
   };
 }
 
-// The record of one prediction run: the same proteome/feature-set facts for
-// the proteins it folds, plus the options chosen for the ABCFold module.
-function cofoldRunRecord({ module, mode, options, groups, localProteins, pairs, createdAt }) {
-  return {
-    schema: 1,
-    kind: 'cofold',
-    createdAt,
-    module,
-    mode,
-    pairs,
-    options,
-    proteins: { fromLibrary: groups.reduce((n, g) => n + g.count, 0), local: localProteins },
-    proteomes: proteomeRecords(groups)
-  };
-}
-
 // A job writes environment.json and set.json, so only the expected facts are
 // taken from them, as short texts and numbers.
 function cleanEnvironment(raw) {
@@ -358,7 +342,6 @@ module.exports = {
   describeDatabases,
   proteomeRecords,
   featureRunRecord,
-  cofoldRunRecord,
   cleanEnvironment,
   withEnvironment,
   methodsText,

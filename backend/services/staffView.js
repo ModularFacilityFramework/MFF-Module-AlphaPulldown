@@ -37,12 +37,6 @@ function tokenFor(req, ownerId) {
   return Number(ownerId) === Number(req.user.id) ? req.headers.authorization : { asUser: Number(ownerId) };
 }
 
-// The workspace the owner's files are in.
-async function workspaceFor(coreApi, req, ownerId) {
-  if (Number(ownerId) === Number(req.user.id)) return coreApi.getUserWorkspacePath(req.user);
-  return coreApi.getUserWorkspacePathForUserId(Number(ownerId));
-}
-
 // One module call with either kind of token.
 function callWithToken(coreApi, token, moduleId, method, path, opts) {
   if (token && typeof token === 'object' && token.asUser) return coreApi.callModuleAsUser(token.asUser, moduleId, method, path, opts);
@@ -75,4 +69,4 @@ async function placeOf(coreApi, conn, req, project, row) {
   };
 }
 
-module.exports = { linkIdsFor, placeOf, seesAll, isOwner, mayChange, mayRead, mustBeOwner, ownerClause, tokenFor, workspaceFor, callWithToken };
+module.exports = { linkIdsFor, placeOf, seesAll, isOwner, mayChange, mayRead, mustBeOwner, ownerClause, tokenFor, callWithToken };
