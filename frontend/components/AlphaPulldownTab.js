@@ -37,7 +37,6 @@ import GeneticDatabasesTab from './GeneticDatabasesTab';
 import SpeedTab from './SpeedTab';
 import { PageStateProvider, usePageState } from '../utils/pageState';
 import styles from '../styles/AlphaPulldownTab.module.css';
-import targetStyles from '../styles/TargetTab.module.css';
 import { HelpIcon } from '../utils/help';
 import { useWriteAccess } from '../utils/access';
 
@@ -205,25 +204,20 @@ function ProjectPage({ coreApi, selection, corePages, canAdminister }) {
       {loaded && targetState.readOnlyReason && !(currentProject && currentProject.isTemplate) && <p className="mff-danger-text">{targetState.readOnlyReason}</p>}
       {notice && <p className="mff-danger-text">{notice}</p>}
 
-      <div className="mff-tabs" role="tablist">
-        {visibleTabs.map(tab => {
-          const locked = isLocked(tab);
-          const classes = ['mff-tab', locked ? targetStyles.tabLocked : ''];
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={tab.key === currentTab.key}
-              className={classes.filter(Boolean).join(' ')}
-              onClick={() => { if (!locked) setActiveTab(tab.key); }}
-              aria-disabled={locked}
-              title={locked ? tab.lockedMessage : undefined}
-            >
-              {locked ? `${tab.label} (locked)` : tab.label}
-            </button>
-          );
-        })}
+      <div className="mff-toolbar">
+        {coreApi.ui.Tabs
+          ? (
+            <coreApi.ui.Tabs
+              label="AlphaPulldown"
+              value={currentTab.key}
+              onChange={key => { const tab = visibleTabs.find(t => t.key === key); if (tab && !isLocked(tab)) setActiveTab(key); }}
+              tabs={visibleTabs.map(tab => {
+                const locked = isLocked(tab);
+                return { key: tab.key, label: locked ? `${tab.label} (locked)` : tab.label, disabled: locked, title: locked ? tab.lockedMessage : undefined };
+              })}
+            />
+          )
+          : <span className="mff-muted">Needs MFF-core 0.1.414 for the tabs.</span>}
         <HelpIcon page={currentTab.key} label={`Help on ${currentTab.label}`} />
       </div>
 

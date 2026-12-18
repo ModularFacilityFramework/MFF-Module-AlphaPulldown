@@ -133,11 +133,6 @@
   font-size: 14px;
 }
 
-.tabLocked {
-  color: var(--ink-muted);
-  cursor: not-allowed;
-}
-
 .events {
   font-size: 12px;
   color: var(--ink);
