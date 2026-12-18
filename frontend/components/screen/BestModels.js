@@ -2,7 +2,7 @@
 // ten best by interface ipTM, one chosen at a time. The view is the
 // modelling tab's own.
 import React, { useEffect, useState } from 'react';
-import StructureView from '../modelling/StructureView';
+import ModelViewer from '../modelling/ModelViewer';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 import { formatScore } from '../../utils/screenPatterns';
@@ -56,7 +56,7 @@ function BestModels({ coreApi, screen, best }) {
       </div>
       {!model && <p className="mff-muted">Reading the model…</p>}
       {model && model.error && <p className="mff-danger-text">{model.error}</p>}
-      {model && model.text && <StructureView key={chosen.ord} text={model.text} rememberAs="alphapulldown.summary.structure" />}
+      {model && model.text && <ModelViewer key={chosen.ord} text={model.text} rememberAs="alphapulldown.summary.structure" />}
     </div>
   );
 }

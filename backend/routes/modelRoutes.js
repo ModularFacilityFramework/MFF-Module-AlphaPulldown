@@ -441,7 +441,7 @@ module.exports = function buildRouter(coreApi) {
   router.get('/screens/:sid/model-results', ...guard, withConn('Failed to read the ABCFold results', async (req, res, conn) => {
     const { screen, link, access } = await screenOf(conn, req);
     const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
-    const runs = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE screen_id = ? ORDER BY id DESC LIMIT 30', [screen.id]);
+    const runs = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE screen_id = ? ORDER BY created_at DESC, id DESC LIMIT 30', [screen.id]);
     const byFold = new Map();
     let active = false;
     for (const run of runs) {

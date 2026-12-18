@@ -12,7 +12,8 @@ import { formatScore } from '../../utils/screenPatterns';
 import { engineLabel, jobStateText } from '../../utils/modelling';
 import FailureNote from '../FailureNote';
 import { endedBadly } from '../../utils/failure';
-import StructureView from './StructureView';
+import ModelViewer from './ModelViewer';
+import ReportFrame from './ReportFrame';
 
 const message = err => err.response?.data?.error || err.message;
 const keyOf = (engine, m) => `${engine}:${m.seed}:${m.sample}`;
@@ -181,7 +182,7 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
               {!structure.error && structure.text === null && <p className="mff-muted">Reading the model…</p>}
               {structure.text !== null && structure.key === chosen.key && (
                 <div>
-                  <StructureView text={structure.text} rememberAs="alphapulldown.modelling.structure" />
+                  <ModelViewer text={structure.text} rememberAs="alphapulldown.modelling.structure" />
                   <button type="button" className="mff-btn mff-btn-primary" onClick={download}>Download the model</button>{' '}
                   <OpenInMoorhen coreApi={coreApi} projectId={projectId} label="Open in Moorhen" getFiles={() => [{ name: `${moorhenName(run.name, job.candidate || 'fold', chosen.engine, `s${chosen.seed}`, chosen.sample)}.${chosenFile.endsWith('.pdb') ? 'pdb' : 'cif'}`, text: structure.text }]} />
                 </div>
@@ -189,6 +190,12 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
             </div>
           )}
         </div>
+      )}
+      {job.abcfoldJobId && (
+        <>
+          <div className="mff-box-head"><h4 className="mff-box-title">ABCFold report <HelpIcon page="modelling" anchor="report" label="Help on the report" /></h4></div>
+          <ReportFrame api={api} base={base} ready={job.state === 'COMPLETED'} />
+        </>
       )}
       <div className="mff-box-head"><h4 className="mff-box-title">Logs <HelpIcon page="modelling" anchor="logs" label="Help on the logs" /></h4></div>
       <div className="mff-toolbar">
