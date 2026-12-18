@@ -324,7 +324,32 @@ function logCsv({ events, results, jobs, who, showNodes }) {
   return `﻿${rows.map(row => row.map(cell).join(',')).join('\r\n')}\r\n`;
 }
 
+// Proteins a run finishes in an hour, from the times its jobs recorded
+// (timings.tsv, read into the results). While it goes: what ended in the last
+// hour, over the time it has really been at work (an hour at most). Otherwise
+// all of it over the span from its first start to its last end. null when too
+// little is known: fewer than two searches done, or less than two minutes.
+function rateOf(results, now, going) {
+  const ok = results.filter(r => r.status === 'ok' && r.started_at && r.ended_at)
+    .map(r => ({ start: new Date(r.started_at).getTime(), end: new Date(r.ended_at).getTime() }))
+    .filter(r => Number.isFinite(r.start) && Number.isFinite(r.end));
+  if (ok.length < 2) return null;
+  const first = Math.min(...ok.map(r => r.start));
+  const HOUR = 3600 * 1000;
+  let span;
+  let done;
+  if (going) {
+    span = Math.min(HOUR, now - first);
+    done = ok.filter(r => r.end >= now - span).length;
+  } else {
+    span = Math.max(...ok.map(r => r.end)) - first;
+    done = ok.length;
+  }
+  if (!(span >= 120 * 1000)) return null;
+  return done / (span / HOUR);
+}
+
 module.exports = {
-  MAX_JOBS, QUEUE_WINDOW, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
+  rateOf, MAX_JOBS, QUEUE_WINDOW, GUESS_SECONDS, GUESS_BYTES, NAME, WAITING_AGAIN,
   chooseProteins, batches, batchResources, queueRoom, isLive, jobCounts, runState, neverStarted, counts, stats, expectedTimes, GUESS_TEMPLATE_SECONDS, openWork, openBatches, stateWord, PREEMPTED_STATES, RUNNING_STATES, timeLeft, jobsAtOnce, estimate, logCsv
 };

@@ -134,7 +134,7 @@ module.exports = function buildRouter(coreApi) {
   }
 
   // Where one run stands now.
-  async function standing(config, run, { detail = false, now = false } = {}) {
+  async function standing(config, run, { detail = false, now = false, size = true } = {}) {
     const refreshed = await runs.refresh(run.id, { now });
     const { statusError } = refreshed;
     const mode = run.mode || 'features';
@@ -173,8 +173,8 @@ module.exports = function buildRouter(coreApi) {
     };
     if (!detail) return summary;
     const cpus = new Map(jobs.map(j => [Number(j.id), j.cpus]));
-    const size = await runs.sizeOf(config.libraryDir, at, proteins.filter(p => done.has(p.name)));
-    return { run, jobs, results, summary, failed, retrying, proteins, done, attempts, unassigned, queueScope: refreshed.queue ? refreshed.queue.scope : null, stats: { ...runPlan.stats(results, cpus), bytes: size.bytes } };
+    const measured = size ? await runs.sizeOf(config.libraryDir, at, proteins.filter(p => done.has(p.name))) : { bytes: 0 };
+    return { run, jobs, results, summary, failed, retrying, proteins, done, attempts, unassigned, queueScope: refreshed.queue ? refreshed.queue.scope : null, stats: { ...runPlan.stats(results, cpus), bytes: measured.bytes } };
   }
 
   // Seconds a protein took in earlier runs here with these job settings; null
@@ -423,6 +423,34 @@ module.exports = function buildRouter(coreApi) {
     for (const row of rows) {
       const summary = await standing(config, row);
       if (summary) list.push(summary);
+    }
+    res.json({ runs: list });
+  }));
+
+  // GET /feature-runs/progress - the runs going now and those of the last week,
+  // for the summary at the top of the Library tab: counts, Slurm jobs, rate,
+  // when each began and when it should end. Light: no disk sizes.
+  router.get('/feature-runs/progress', ...gate, handle('Failed to read the progress of the runs', async (req, res) => {
+    const config = await libraryConfig();
+    const rows = await db(conn => conn.query(
+      "SELECT * FROM alphapulldown_feature_runs WHERE status = 'running' OR updated_at >= DATE_SUB(NOW(), INTERVAL 7 DAY) ORDER BY updated_at DESC LIMIT 50"
+    ));
+    const list = [];
+    for (const row of rows) {
+      const found = await standing(config, row, { detail: true, size: false });
+      if (!found) continue;
+      const going = found.summary.state === 'running' || found.summary.state === 'stopping';
+      const clock = await timing(req, found).catch(() => null);
+      const [began] = going ? [null] : await db(conn => conn.query(
+        "SELECT MIN(created_at) AS at FROM alphapulldown_feature_events WHERE run_id = ? AND action IN ('started', 'resumed')", [row.id]
+      ));
+      list.push({
+        ...found.summary,
+        startedAt: going ? (clock ? clock.startedAt : null) : (began ? began.at : null),
+        endedAt: going ? null : row.updated_at,
+        ratePerHour: runPlan.rateOf(found.results, Date.now(), going),
+        estimate: clock && clock.estimate ? { endsAt: clock.estimate.endsAt, leftSeconds: clock.estimate.leftSeconds } : null
+      });
     }
     res.json({ runs: list });
   }));

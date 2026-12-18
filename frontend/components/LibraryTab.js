@@ -13,6 +13,7 @@ import { proteomeRows } from '../utils/proteomeRows';
 import { hasUnsettledStarts, settleStarts, startDownload, startedIds, startOf, useDownloadStarts } from '../utils/downloadStarts';
 import ProteinSetHelp from './ProteinSetHelp';
 import ProteomeList from './ProteomeList';
+import PrecomputeSummary from './PrecomputeSummary';
 import ProteomeCard from './ProteomeCard';
 import DownloadsPanel from './DownloadsPanel';
 import styles from '../styles/SequencesTab.module.css';
@@ -174,6 +175,7 @@ function LibraryTab({ coreApi, canAdminister, canEdit }) {
 
   return (
     <div>
+      <PrecomputeSummary api={api} held={library.proteomes} onOpen={show} />
       {!library.configured && (
         <p className="mff-warning">
           {library.problem}
