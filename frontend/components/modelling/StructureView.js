@@ -1,5 +1,6 @@
 // A small turnable view of a model's backbone: a line through the residues of
-// each chain, coloured by chain or by the model's confidence. Drag to turn it.
+// each chain, coloured by chain or by the model's confidence, inside a
+// transparent surface of the same colours. Drag to turn it.
 // It reads the model text it is given and nothing else.
 import React, { useMemo, useRef, useState } from 'react';
 import styles from '../../styles/ModelJob.module.css';
@@ -19,14 +20,35 @@ const BANDS = [
 const BAND_COLOUR = Object.fromEntries(BANDS.map(b => [b.key, b.colour]));
 const GAP = 8; // Å between neighbouring residues beyond which the chain is broken
 const START = { rx: -0.3, ry: 0.4 };
+// The surface is drawn as the outline of discs around the alpha carbons, a little
+// wider than a side chain reaches, so it is a soft shell, not a computed
+// molecular surface. 35% opaque, so the trace shows through.
+const SURFACE_REACH = 5.5; // angstrom
+const SURFACE_OPACITY = 0.35;
+const SURFACE_MAX_DISCS = 2500;
 
 function StructureView({ text, rememberAs }) {
   const chains = useMemo(() => parseBackbone(text), [text]);
   const [colourBy, setColourBy] = usePageState(`${rememberAs}:colour`, 'chain', v => v === 'chain' || v === 'confidence');
+  const [surface, setSurface] = usePageState(`${rememberAs}:surface`, true, v => typeof v === 'boolean');
   const [turn, setTurn] = useState(START);
   const drag = useRef(null);
 
-  const drawn = useMemo(() => project(chains, turn.rx, turn.ry, SIZE), [chains, turn]);
+  const drawn = useMemo(() => project(chains, turn.rx, turn.ry, SIZE, SURFACE_REACH), [chains, turn]);
+  // the discs of the surface, far side first (the shell is one layer, so the order only sets which colour shows where they meet)
+  const discs = useMemo(() => {
+    if (!surface) return [];
+    const total = drawn.reduce((n, c) => n + c.points.length, 0);
+    const step = Math.max(1, Math.ceil(total / SURFACE_MAX_DISCS));
+    const out = [];
+    drawn.forEach((chain, ci) => {
+      chain.points.forEach((p, i) => {
+        if (i % step !== 0) return;
+        out.push({ key: `${chain.id}-${i}`, x: p.x, y: p.y, z: p.z, r: p.r * Math.sqrt(step), colour: colourBy === 'chain' ? CHAIN_COLOURS[ci % CHAIN_COLOURS.length] : BAND_COLOUR[band(p.b)] });
+      });
+    });
+    return out.sort((p, q) => p.z - q.z);
+  }, [drawn, surface, colourBy]);
   const segments = useMemo(() => {
     const out = [];
     drawn.forEach((chain, ci) => {
@@ -59,10 +81,19 @@ function StructureView({ text, rememberAs }) {
             <option value="confidence">Confidence (pLDDT)</option>
           </select>
         </label>
+        <label className="mff-check">
+          <input type="checkbox" checked={surface} onChange={e => setSurface(e.target.checked)} />
+          <span>Transparent surface</span>
+        </label>
         <button type="button" className="mff-btn" onClick={() => setTurn(START)}>Reset the view</button>
       </div>
       <svg className={styles.view} width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label="Backbone of the model; drag to turn it"
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+        {discs.length > 0 && (
+          <g opacity={SURFACE_OPACITY} data-surface>
+            {discs.map(d => <circle key={d.key} cx={d.x} cy={d.y} r={d.r} style={{ fill: d.colour }} />)}
+          </g>
+        )}
         {segments.map(s => <line key={s.key} x1={s.a.x} y1={s.a.y} x2={s.b.x} y2={s.b.y} strokeWidth="2" strokeLinecap="round" style={{ stroke: s.colour }} />)}
       </svg>
       <div className={styles.legend}>

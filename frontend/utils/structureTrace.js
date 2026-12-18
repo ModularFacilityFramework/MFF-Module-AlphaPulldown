@@ -78,7 +78,8 @@ export function band(b) {
 }
 
 // Turns the points by `rx` (about the horizontal axis) and `ry` (about the vertical one), centred, scaled into a box of `size`.
-export function project(chains, rx, ry, size) {
+// `reachA`: a distance in angstrom that each point also gets in pixels (`r`), for drawing the surface around the residues.
+export function project(chains, rx, ry, size, reachA = 0) {
   const all = chains.flatMap(c => c.points);
   if (all.length === 0) return [];
   const mean = k => all.reduce((n, p) => n + p[k], 0) / all.length;
@@ -97,5 +98,5 @@ export function project(chains, rx, ry, size) {
   }));
   const reach = Math.max(1, ...turned.flatMap(c => c.points.map(p => Math.hypot(p.x, p.y))));
   const scale = (size / 2 - 12) / reach;
-  return turned.map(c => ({ id: c.id, points: c.points.map(p => ({ x: size / 2 + p.x * scale, y: size / 2 - p.y * scale, z: p.z, b: p.b })) }));
+  return turned.map(c => ({ id: c.id, points: c.points.map(p => ({ x: size / 2 + p.x * scale, y: size / 2 - p.y * scale, z: p.z, b: p.b, r: reachA * scale })) }));
 }
