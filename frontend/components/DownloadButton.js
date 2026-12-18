@@ -8,7 +8,7 @@ import React from 'react';
 function DownloadButton({ choice, onClick, forStaff }) {
   const shown = (
     <span>
-      <button type="button" className={choice.disabled ? 'mff-btn mff-btn-small' : 'mff-btn mff-btn-primary mff-btn-small'} onClick={onClick} disabled={choice.disabled}>
+      <button type="button" className={choice.disabled ? 'mff-btn' : 'mff-btn mff-btn-primary'} onClick={onClick} disabled={choice.disabled}>
         {choice.label}
       </button>
       {choice.error && <div className="mff-danger-text" role="alert">{`The download failed: ${choice.error}`}</div>}

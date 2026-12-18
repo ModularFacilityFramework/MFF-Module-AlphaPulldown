@@ -14,7 +14,7 @@ function CollapsibleList({ stateKey, summary, children }) {
   return (
     <div data-collapsible-list>
       <p>
-        <button type="button" className="mff-btn mff-btn-small" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button type="button" className="mff-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? '▾ ' : '▸ '}{summary}
         </button>
         <span className="mff-muted">{open ? ' Close the list' : ' Open the list'}</span>

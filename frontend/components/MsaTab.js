@@ -4,6 +4,7 @@
 // it goes through this module's own /alphapulldown routes; the backend talks
 // to the Slurm module. Only ever touches core through the coreApi prop.
 import React, { useCallback, useEffect, useState } from 'react';
+import Progress from './Progress';
 import MethodsPanel from './MethodsPanel';
 import ProvenanceView from './ProvenanceView';
 import { formatDuration } from './formatDuration';
@@ -74,7 +75,7 @@ function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
             <span>Search again, even for your own proteins that already have features (shared library features are never rebuilt)</span>
           </label>
         )}
-        <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={onStart} disabled={blocked || starting}>
+        <button type="button" className="mff-btn mff-btn-primary" onClick={onStart} disabled={blocked || starting}>
           {starting ? 'Submitting...' : 'Run'}
         </button>
       </div>
@@ -104,11 +105,11 @@ function RunCard({ run, open, onToggle, onCancel, onDelete, busy, canAct = true 
         <span className={badgeClass(run.state)}>{run.state}</span>
         {run.slurmJobId && <span className="mff-muted">{`Slurm job ${run.slurmJobId}`}</span>}
         <span className="mff-spacer" />
-        <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={onToggle}>{open ? 'Hide details' : 'Details'}</button>
-        {canAct && run.active && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" onClick={onCancel} disabled={busy}>Cancel</button>}
-        {canAct && !run.active && <button type="button" className="mff-btn mff-btn-small" onClick={onDelete} disabled={busy}>Delete</button>}
+        <button type="button" className="mff-btn mff-btn-primary" onClick={onToggle}>{open ? 'Hide details' : 'Details'}</button>
+        {canAct && run.active && <button type="button" className="mff-btn mff-btn-danger" onClick={onCancel} disabled={busy}>Cancel</button>}
+        {canAct && !run.active && <button type="button" className="mff-btn" onClick={onDelete} disabled={busy}>Delete</button>}
       </div>
-      <div className={styles.bar}><div className={styles.barFill} style={{ width: `${percent}%` }} /></div>
+      <Progress value={percent} max={100} label="Searched" tone="ok" />
       <div className={styles.runMeta}>
         {`${done.toLocaleString()} of ${run.total.toLocaleString()} done`}
         {run.progress.skipped > 0 ? ` (${run.progress.skipped.toLocaleString()} already had features)` : ''}
@@ -259,7 +260,7 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
       {error && <p className="mff-danger-text">{error}</p>}
       {canEdit !== false && <PlanPanel plan={plan} redo={redo} onRedo={setRedo} onStart={start} starting={starting} />}
 
-      <h4 className={styles.sectionTitle}>Runs</h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Runs</h4></div>
       {runs === null && <p className="mff-muted">Loading...</p>}
       {runs !== null && runs.length === 0 && <p className="mff-empty">No runs yet.</p>}
       {(runs || []).map(run => (

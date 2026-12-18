@@ -45,7 +45,7 @@ function TermPicker({ api, base, query, onQuery, terms, onChange }) {
             const on = terms.some(t => same(t, term));
             return (
               <li key={`${term.type} ${term.id}`}>
-                <button type="button" className="mff-btn mff-btn-small" disabled={on} onClick={() => onChange([...terms, { type: term.type, id: term.id, label: term.label }])}>{on ? 'Added' : 'Add'}</button>
+                <button type="button" className="mff-btn" disabled={on} onClick={() => onChange([...terms, { type: term.type, id: term.id, label: term.label }])}>{on ? 'Added' : 'Add'}</button>
                 <span>{KINDS[term.type]}: {term.label}{term.id !== term.label ? ` (${term.id})` : ''} <span className="mff-muted">{count(term.count)} proteins, {count(term.reviewed)} reviewed</span></span>
               </li>
             );

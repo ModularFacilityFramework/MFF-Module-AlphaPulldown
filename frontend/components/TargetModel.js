@@ -105,12 +105,12 @@ function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession
       {!readOnly && model && !replacing && (
         <div className="mff-toolbar">
           {model.state !== 'accepted' && (
-            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={!canChange || !!busy} onClick={() => run('accept', () => api.post(`${base}/accept`, {}))}>
+            <button type="button" className="mff-btn mff-btn-primary" disabled={!canChange || !!busy} onClick={() => run('accept', () => api.post(`${base}/accept`, {}))}>
               Accept this model
             </button>
           )}
-          <button type="button" className="mff-btn mff-btn-small" disabled={!canChange || !!busy} onClick={() => setReplacing(true)}>Use another model</button>
-          <button type="button" className="mff-btn mff-btn-danger mff-btn-small" disabled={!canChange || !!busy} onClick={() => run('remove', () => api.delete(base))}>Remove model</button>
+          <button type="button" className="mff-btn" disabled={!canChange || !!busy} onClick={() => setReplacing(true)}>Use another model</button>
+          <button type="button" className="mff-btn mff-btn-danger" disabled={!canChange || !!busy} onClick={() => run('remove', () => api.delete(base))}>Remove model</button>
         </div>
       )}
 
@@ -119,14 +119,14 @@ function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession
           {!canChange && <p className="mff-hint">Save the bait first (including any changes to its chains); then add a model.</p>}
           <div className="mff-toolbar">
             <input className="mff-input" type="text" placeholder="PDB entry, e.g. 1CRN" value={pdbId} maxLength={4} onChange={e => setPdbId(e.target.value)} />
-            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={!canChange || !!busy || !pdbId.trim()} onClick={() => run('pdb', () => api.post(`${base}/fetch`, { source: 'pdb', id: pdbId.trim() }))}>
+            <button type="button" className="mff-btn mff-btn-primary" disabled={!canChange || !!busy || !pdbId.trim()} onClick={() => run('pdb', () => api.post(`${base}/fetch`, { source: 'pdb', id: pdbId.trim() }))}>
               {busy === 'pdb' ? 'Fetching...' : 'Fetch from the PDB'}
             </button>
           </div>
           <div className="mff-toolbar">
             <input className="mff-input" type="text" placeholder={firstAccession ? `UniProt accession, e.g. ${firstAccession}` : 'UniProt accession'} value={afAccession} onChange={e => setAfAccession(e.target.value)} />
-            {firstAccession && !afAccession && <button type="button" className="mff-btn mff-btn-small" onClick={() => setAfAccession(firstAccession)}>{`Use ${firstAccession}`}</button>}
-            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={!canChange || !!busy || !afAccession.trim()} onClick={() => run('af', () => api.post(`${base}/fetch`, { source: 'alphafold_db', id: afAccession.trim() }))}>
+            {firstAccession && !afAccession && <button type="button" className="mff-btn" onClick={() => setAfAccession(firstAccession)}>{`Use ${firstAccession}`}</button>}
+            <button type="button" className="mff-btn mff-btn-primary" disabled={!canChange || !!busy || !afAccession.trim()} onClick={() => run('af', () => api.post(`${base}/fetch`, { source: 'alphafold_db', id: afAccession.trim() }))}>
               {busy === 'af' ? 'Fetching...' : 'Fetch from AlphaFold DB'}
             </button>
           </div>
@@ -135,11 +135,11 @@ function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession
               <option value="upload">A model file (mmCIF or PDB)</option>
               <option value="abcfold">A model predicted with ABCFold</option>
             </select>
-            <label className="mff-btn mff-btn-primary mff-btn-small">
+            <label className="mff-btn mff-btn-primary">
               {busy === 'upload' ? 'Reading...' : 'Upload model'}
               <input type="file" accept=".cif,.mmcif,.pdb,.ent,.txt" onChange={upload} disabled={!canChange || !!busy} style={{ display: 'none' }} />
             </label>
-            {replacing && <button type="button" className="mff-btn mff-btn-small" onClick={() => setReplacing(false)}>Keep the current model</button>}
+            {replacing && <button type="button" className="mff-btn" onClick={() => setReplacing(false)}>Keep the current model</button>}
           </div>
         </>
       )}

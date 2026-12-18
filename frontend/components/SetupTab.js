@@ -139,7 +139,7 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
         </p>
       )}
 
-      <h4 className={styles.sectionTitle}>Environment <HelpIcon page="setup" anchor="environment" label="Help on the environment" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Environment <HelpIcon page="setup" anchor="environment" label="Help on the environment" /></h4></div>
       <div className={styles.grid}>
         <label className={styles.field}>
           <span><HelpTip tab="setup" tipKey="env_manager">Environment manager</HelpTip></span>
@@ -156,17 +156,17 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
         template cut-off date (today unless you set one) starts a separate feature set; the old one is kept.
       </p>
 
-      <h4 className={styles.sectionTitle}>Resources per protein searched <HelpIcon page="setup" anchor="resources" label="Help on resources" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Resources per protein searched <HelpIcon page="setup" anchor="resources" label="Help on resources" /></h4></div>
       <div className={styles.grid}>
         {RESOURCE_FIELDS.map(field => renderField(field, form, updateField))}
       </div>
 
-      <h4 className={styles.sectionTitle}>Limits <HelpIcon page="setup" anchor="limits" label="Help on limits" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Limits <HelpIcon page="setup" anchor="limits" label="Help on limits" /></h4></div>
       <div className={styles.grid}>
         {LIMIT_FIELDS.map(field => renderField(field, form, updateField))}
       </div>
 
-      <h4 className={styles.sectionTitle}>From your core account <HelpIcon page="setup" anchor="account" label="Help on your account details" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">From your core account <HelpIcon page="setup" anchor="account" label="Help on your account details" /></h4></div>
       <div className={styles.grid}>
         <label className={styles.field}>
           <span>Account</span>
@@ -239,7 +239,7 @@ function LibrarySettings({ api, locked }) {
   if (!config) return null;
   return (
     <form className={styles.form} onSubmit={save}>
-      <h4 className={styles.sectionTitle}>Shared library (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the shared library" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Shared library (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the shared library" /></h4></div>
       <p className="mff-hint">
         One folder holds every UniProt proteome and every feature set, one copy for all users. Where it is
         belongs to the site: it is set in core&apos;s .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR). The folder belongs
@@ -306,7 +306,7 @@ function WeightsSettings({ api, locked }) {
   if (!site) return error ? <p className={styles.fieldError}>{error}</p> : null;
   return (
     <form className={styles.form} onSubmit={save}>
-      <h4 className={styles.sectionTitle}>AlphaFold 2 parameters (administrators) <HelpIcon page="setup" anchor="af2-weights" label="Help on the AlphaFold 2 parameters" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">AlphaFold 2 parameters (administrators) <HelpIcon page="setup" anchor="af2-weights" label="Help on the AlphaFold 2 parameters" /></h4></div>
       <p className="mff-hint">
         The AlphaFold-Multimer predictor of the screen needs the AlphaFold 2 model parameters. Give the folder that
         holds <code>params/</code>; it must contain the five
@@ -379,7 +379,7 @@ function ServiceSettings({ api, locked }) {
   if (!form) return error ? <p className={styles.fieldError}>{error}</p> : null;
   return (
     <form className={styles.form} onSubmit={save}>
-      <h4 className={styles.sectionTitle}>Precompute service (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the precompute service" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Precompute service (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the precompute service" /></h4></div>
       <p className="mff-hint">
         What the cluster jobs of &quot;Precompute features&quot; ask for. They run as the facility&apos;s service account,
         whoever presses the button, so the environment named here must work for that account. They always go to the

@@ -2,7 +2,6 @@
 // scores and what each modelling engine said, ranked and filterable. Reads what
 // is stored (the Modelling tab brings the engines' numbers up to date).
 import React, { useEffect, useMemo, useState } from 'react';
-import styles from '../styles/SequencesTab.module.css';
 import { usePageState } from '../utils/pageState';
 import { HelpIcon, HelpTip } from '../utils/help';
 import { formatDateTime } from '../utils/dates';
@@ -71,7 +70,7 @@ function Detail({ data, row }) {
   const shown = (r, key, digits) => (r.criteria ? formatScore(r.criteria[key], digits) : '');
   return (
     <div className="mff-box">
-      <h4 className={styles.sectionTitle}>{`${row.candidate}${row.description ? ` · ${row.description}` : ''}`}</h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">{`${row.candidate}${row.description ? ` · ${row.description}` : ''}`}</h4></div>
       <p className="mff-hint">All the folds of this candidate in the screen, with the same-size controls below. Folds of different size are compared on the interface scores, not on the whole-complex ipTM.</p>
       <div className="mff-table-wrap">
         <table className="mff-table">
@@ -112,10 +111,10 @@ function Part({ name, sid, title, help, children }) {
   const [open, setOpen] = usePageState(`summary:part:${name}:${sid}`, true, v => typeof v === 'boolean');
   return (
     <div>
-      <h4 className={styles.sectionTitle}>
-        <button type="button" className="mff-btn mff-btn-small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
+      <div className="mff-box-head"><h4 className="mff-box-title">
+        <button type="button" className="mff-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
         {' '}{title} {help}
-      </h4>
+      </h4></div>
       {open && children}
     </div>
   );
@@ -224,7 +223,7 @@ function Summary({ coreApi, screen, canSend }) {
         <label className="mff-check"><input type="checkbox" checked={onlyModelled} onChange={e => setOnlyModelled(e.target.checked)} /><HelpTip tab="summary" tipKey="only_modelled"><span>Modelled only</span></HelpTip></label>
         <label className="mff-check"><input type="checkbox" checked={onlyShortlist} onChange={e => setOnlyShortlist(e.target.checked)} /><span>Shortlist only</span></label>
         <label className="mff-check"><input type="checkbox" checked={hideFlagged} onChange={e => setHideFlagged(e.target.checked)} /><HelpTip tab="summary" tipKey="hide_flagged"><span>Hide flagged</span></HelpTip></label>
-        <button type="button" className="mff-btn mff-btn-small" onClick={() => download(`${data.screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}_summary.csv`, csvOf(data.engines, table.rows))}>Download as CSV</button>
+        <button type="button" className="mff-btn" onClick={() => download(`${data.screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}_summary.csv`, csvOf(data.engines, table.rows))}>Download as CSV</button>
         <SendTicked api={api} screen={screen} ticked={tickedRows} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
         <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={tickedRows.length === 0} label="Open the ticked in Moorhen" getFiles={() => fetchFoldModels(api, screen, data.rows.filter(r => tickedRows.includes(r.ord)))} />
       </div>
@@ -306,14 +305,14 @@ function SummaryTab({ coreApi, target, onNavigate, canEdit }) {
     return (
       <div className="mff-box">
         <p>No screen of this bait has a finished fold yet. Run the screen first.</p>
-        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('alphapulldown')}>Go to the AlphaPulldown tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary" onClick={() => onNavigate('alphapulldown')}>Go to the AlphaPulldown tab</button>}
       </div>
     );
   }
   const chosen = usable.find(s => s.id === screenId) || usable[0];
   return (
     <div className="mff-box">
-      <h4 className={styles.sectionTitle}>Summary of the screen <HelpIcon page="summary" label="Help on the summary" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Summary of the screen <HelpIcon page="summary" label="Help on the summary" /></h4></div>
       <label className="mff-toolbar">
         <span>Screen</span>
         <select className="mff-input" value={chosen.id} onChange={e => setScreenId(Number(e.target.value))} aria-label="Screen to summarise">

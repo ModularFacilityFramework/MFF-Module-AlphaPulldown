@@ -3,7 +3,6 @@
 // sequence searches are kept. It is a precompute run, so its details are also
 // on the Library tab.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import styles from '../styles/SequencesTab.module.css';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { count } from '../utils/libraryFormat';
 import { formatDateTime } from '../utils/dates';
@@ -119,7 +118,7 @@ function TemplateRedo({ api, updating, canRedo }) {
   if (!data && !error) return null;
   return (
     <div>
-      <h4 className={styles.sectionTitle}>Redo templates <HelpIcon page="databases" anchor="redo-templates" label="Help on redoing templates" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Redo templates <HelpIcon page="databases" anchor="redo-templates" label="Help on redoing templates" /></h4></div>
       {data && <p className="mff-muted">{`The PDB files here last changed on ${formatDateTime(data.pdbChangedAt)}. Features made before that used the older ones.`}</p>}
       {updating && <p className="mff-muted">Wait for the PDB update to end.</p>}
       {error && <div className="mff-error" role="alert">{error}</div>}

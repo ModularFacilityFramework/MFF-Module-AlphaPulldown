@@ -64,7 +64,7 @@ function CandidateTable({ rows, readOnly, onRemove }) {
       {table.rows.length > SHOWN && (
         <div className={shared.pager}>
           <span>{`Showing ${count(shown.length)} of ${count(table.rows.length)}`}</span>
-          <button type="button" className="mff-btn mff-btn-small" onClick={() => setAll(!all)}>{all ? `Show the first ${SHOWN}` : 'Show all'}</button>
+          <button type="button" className="mff-btn" onClick={() => setAll(!all)}>{all ? `Show the first ${SHOWN}` : 'Show all'}</button>
         </div>
       )}
     </>

@@ -2,7 +2,6 @@
 // reach, how many to keep) plus changes by hand. Every change is saved with
 // the screen at once, so the choice is there when the user comes back.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import styles from '../../styles/SequencesTab.module.css';
 import { HelpIcon, HelpTip } from '../../utils/help';
 import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
@@ -107,7 +106,7 @@ function Shortlist({ coreApi, screen, canEdit, onChanged }) {
   if (!data) return <p className="mff-muted">Reading the shortlist…</p>;
   return (
     <div>
-      <h4 className={styles.sectionTitle}>Shortlist <HelpIcon page="modelling" anchor="shortlist" label="Help on the shortlist" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Shortlist <HelpIcon page="modelling" anchor="shortlist" label="Help on the shortlist" /></h4></div>
       <p className="mff-hint">
         The folds that pass the limits are ranked by how they stand among all the folds of the screen on the interface scores
         (interface ipTM, ipSAE, pDockQ2 and interface PAE, each by rank, then averaged), so no single score decides. The best go on. You can add or remove any fold by hand.

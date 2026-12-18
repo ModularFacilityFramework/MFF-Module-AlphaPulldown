@@ -2,7 +2,6 @@
 // shown here: every model with its numbers, the structure of the chosen model,
 // and the job's logs. Nothing here sends the user to the ABCFold module.
 import React, { useEffect, useMemo, useState } from 'react';
-import styles from '../../styles/SequencesTab.module.css';
 import { usePageState, useCoreApi } from '../../utils/pageState';
 import OpenInMoorhen, { moorhenName } from '../OpenInMoorhen';
 import { HelpIcon } from '../../utils/help';
@@ -119,8 +118,8 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
       <p>
         <strong>{job.candidate || `Fold ${job.foldOrd}`}</strong>{` · ${job.pattern} · ${jobStateText(job)}`}
         {job.startedAt ? ` · started ${formatDateTime(job.startedAt)}` : ''}{job.endedAt ? ` · ended ${formatDateTime(job.endedAt)}` : ''}{' '}
-        {job.abcfoldJobId && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={openReport}>Open the ABCFold report in a new tab</button>}{' '}
-        <button type="button" className="mff-btn mff-btn-small" onClick={onClose}>Close</button>
+        {job.abcfoldJobId && <button type="button" className="mff-btn mff-btn-primary" onClick={openReport}>Open the ABCFold report in a new tab</button>}{' '}
+        <button type="button" className="mff-btn" onClick={onClose}>Close</button>
       </p>
       {reportError && <p className="mff-danger-text" role="alert">{reportError}</p>}
       {job.error && <p className="mff-warning">{job.error}</p>}
@@ -130,7 +129,7 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
       )}
       {models.length === 0 ? <p className="mff-muted">{job.state === 'COMPLETED' ? 'ABCFold gave no models for this job.' : 'No model yet.'}</p> : (
         <div>
-          <h4 className={styles.sectionTitle}>Models <HelpIcon page="modelling" anchor="models" label="Help on the models" /></h4>
+          <div className="mff-box-head"><h4 className="mff-box-title">Models <HelpIcon page="modelling" anchor="models" label="Help on the models" /></h4></div>
           {clash && <p className="mff-hint">A model marked "clash" has atoms too close together.</p>}
           <div className="mff-table-wrap">
             <table className="mff-table">
@@ -167,13 +166,13 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
           {chosen && !chosen.file && <p className="mff-muted">ABCFold has no structure file for this model.</p>}
           {chosen && chosen.file && (
             <div>
-              <h4 className={styles.sectionTitle}>{`Structure of ${engineLabel(chosen.engine)}, seed ${chosen.seed}, sample ${chosen.sample}`} <HelpIcon page="modelling" anchor="structure" label="Help on the structure" /></h4>
+              <div className="mff-box-head"><h4 className="mff-box-title">{`Structure of ${engineLabel(chosen.engine)}, seed ${chosen.seed}, sample ${chosen.sample}`} <HelpIcon page="modelling" anchor="structure" label="Help on the structure" /></h4></div>
               {structure.error && <p className="mff-danger-text">{structure.error}</p>}
               {!structure.error && structure.text === null && <p className="mff-muted">Reading the model…</p>}
               {structure.text !== null && structure.key === chosen.key && (
                 <div>
                   <StructureView text={structure.text} rememberAs="alphapulldown.modelling.structure" />
-                  <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={download}>Download the model</button>{' '}
+                  <button type="button" className="mff-btn mff-btn-primary" onClick={download}>Download the model</button>{' '}
                   <OpenInMoorhen coreApi={coreApi} projectId={projectId} label="Open in Moorhen" getFiles={() => [{ name: `${moorhenName(run.name, job.candidate || 'fold', chosen.engine, `s${chosen.seed}`, chosen.sample)}.${chosenFile.endsWith('.pdb') ? 'pdb' : 'cif'}`, text: structure.text }]} />
                 </div>
               )}
@@ -181,10 +180,10 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
           )}
         </div>
       )}
-      <h4 className={styles.sectionTitle}>Logs <HelpIcon page="modelling" anchor="logs" label="Help on the logs" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Logs <HelpIcon page="modelling" anchor="logs" label="Help on the logs" /></h4></div>
       <div className="mff-toolbar">
-        <button type="button" className={logName === 'out' ? 'mff-btn mff-btn-primary mff-btn-small' : 'mff-btn mff-btn-small'} onClick={() => setLogName(logName === 'out' ? '' : 'out')}>Output log</button>
-        <button type="button" className={logName === 'err' ? 'mff-btn mff-btn-primary mff-btn-small' : 'mff-btn mff-btn-small'} onClick={() => setLogName(logName === 'err' ? '' : 'err')}>Error log</button>
+        <button type="button" className={logName === 'out' ? 'mff-btn mff-btn-primary' : 'mff-btn'} onClick={() => setLogName(logName === 'out' ? '' : 'out')}>Output log</button>
+        <button type="button" className={logName === 'err' ? 'mff-btn mff-btn-primary' : 'mff-btn'} onClick={() => setLogName(logName === 'err' ? '' : 'err')}>Error log</button>
       </div>
       {logName && <Log api={api} base={base} which={logName} />}
     </div>

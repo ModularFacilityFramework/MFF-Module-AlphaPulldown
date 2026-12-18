@@ -31,7 +31,7 @@ function ProteinPicker({ api, base, label, buttonText, onPick, chosen }) {
         <ul className={styles.found}>
           {found.map(p => (
             <li key={p.accession}>
-              <button type="button" className="mff-btn mff-btn-small" disabled={chosen.includes(p.accession)} onClick={() => onPick(p.accession)}>
+              <button type="button" className="mff-btn" disabled={chosen.includes(p.accession)} onClick={() => onPick(p.accession)}>
                 {chosen.includes(p.accession) ? 'Chosen' : buttonText}
               </button>
               <span>{[p.gene, p.locusTag, p.accession].filter(Boolean).join(' · ')} — {p.name} <span className="mff-muted">({statusText(p.reviewed)})</span></span>

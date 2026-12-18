@@ -2,13 +2,13 @@
 // what the library holds of it and where, and the text for a methods section.
 // Shown in the window a row of the proteome table opens.
 import React, { useEffect, useState } from 'react';
+import Progress from './Progress';
 import { formatDate, formatDateTime } from '../utils/dates';
 import { formatBytes, count, percentText, splitText, releaseText, safeUrl } from '../utils/libraryFormat';
 import ProteinSetHelp from './ProteinSetHelp';
 import DownloadButton from './DownloadButton';
 import FeatureSets from './FeatureSets';
 import FeaturePanel from './features/FeaturePanel';
-import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 import { HelpIcon, HelpTip } from '../utils/help';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
@@ -36,7 +36,7 @@ function Bars({ items, total }) {
       {items.map(i => (
         <div key={i.label} className={own.barRow}>
           <span>{i.label}</span>
-          <div className={own.barTrack}><div className={own.barFill} style={{ width: `${Math.min(100, (100 * i.count) / max)}%` }} /></div>
+          <Progress value={i.count} max={max} label={i.label} />
           <span>{`${count(i.count)}${total ? ` (${percentText(i.count, total)})` : ''}`}</span>
           {i.reviewed !== undefined && <span className={own.barSplit}>{`${count(i.reviewed)} curated, ${count(i.count - i.reviewed)} automatic`}</span>}
         </div>
@@ -153,7 +153,7 @@ function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRun
   const reviewed = h.files.find(f => f.subset === 'reviewed');
   return (
     <div className={own.cardPanel}>
-      <h4 className={styles.sectionTitle}>{`In the library: release ${releaseText(h.release)}${h.releaseDate ? `, ${formatDate(h.releaseDate)}` : ''}`}</h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">{`In the library: release ${releaseText(h.release)}${h.releaseDate ? `, ${formatDate(h.releaseDate)}` : ''}`}</h4></div>
       <Grid rows={[
         ['Folder', <span key="p" className="mff-mono">{h.path}</span>],
         ['Proteins held', splitText(h.reviewedCount, h.unreviewedCount) || 'reviewed and unreviewed numbers not recorded'],
@@ -168,17 +168,17 @@ function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRun
       <FilesTable h={h} />
       {!reviewed && !h.legacy && <p className="mff-hint">This release has no reviewed (Swiss-Prot) entries, so there is no reviewed-only file.</p>}
       {runs && computeFrom && <FeaturePanel key={computeFrom.id} readOnly={canRun === false} api={api} proteomeId={computeFrom.id} run={run} onChanged={onRunsChanged} />}
-      <h4 className={styles.sectionTitle}>Feature set status</h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Feature set status</h4></div>
       <FeatureSets sets={h.featureSets} />
       {h.citation && (
         <>
-          <h4 className={styles.sectionTitle}>For your methods</h4>
+          <div className="mff-box-head"><h4 className="mff-box-title">For your methods</h4></div>
           <textarea className={own.citation} readOnly value={h.citation} aria-label="Text for the methods section" />
         </>
       )}
       {h.stats && (
         <>
-          <h4 className={styles.sectionTitle}>What the entries say (counted from UniProt when it was downloaded)</h4>
+          <div className="mff-box-head"><h4 className="mff-box-title">What the entries say (counted from UniProt when it was downloaded)</h4></div>
           <p className="mff-hint">
             {h.stats.reviewedEntries === undefined
               ? 'How much of each count is curated or automatic was not recorded for this download.'
@@ -204,7 +204,7 @@ function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRun
       )}
       {canRemove && (
         <p>
-          <button type="button" className="mff-btn mff-btn-small" onClick={() => onRemove(h)} disabled={removing || h.projectProteins > 0} title={h.projectProteins > 0 ? `${h.projectProteins} protein(s) in projects use it` : 'Remove this release from the library. Features already computed from it are kept.'}>
+          <button type="button" className="mff-btn" onClick={() => onRemove(h)} disabled={removing || h.projectProteins > 0} title={h.projectProteins > 0 ? `${h.projectProteins} protein(s) in projects use it` : 'Remove this release from the library. Features already computed from it are kept.'}>
             Remove this release
           </button>
           {' '}
@@ -239,7 +239,7 @@ function ProteomeCard({ api, upid, canManage, canRun, isoforms, onIsoforms, butt
   const scores = latestStats ? latestStats.stats.annotationScore : (facets && facets.annotationScore);
   return (
     <div>
-      <h4 className={styles.sectionTitle}>{`${c.organism} - ${c.upid}`} <HelpIcon page="library" anchor="id-card" label="Help on the ID card" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">{`${c.organism} - ${c.upid}`} <HelpIcon page="library" anchor="id-card" label="Help on the ID card" /></h4></div>
       {data.offline && <p className="mff-warning">{data.offline}</p>}
       <Warnings warnings={data.warnings} />
       <ProteinSetHelp proteome={c} advice={data.advice} />
@@ -302,7 +302,7 @@ function ProteomeCard({ api, upid, canManage, canRun, isoforms, onIsoforms, butt
       </div>
       {!latestStats && <p className="mff-hint">Location, keyword and GO counts are made when the proteome is downloaded.</p>}
 
-      <h4 className={styles.sectionTitle}>Take it into the library <HelpIcon page="library" anchor="download" label="Help on downloading" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Take it into the library <HelpIcon page="library" anchor="download" label="Help on downloading" /></h4></div>
       <p className="mff-hint">
         {'The download keeps all entries and, when there are any, the reviewed ones as a separate file, so you do not have to choose between them now. '}
         {c.reviewedCount === null || c.reviewedCount === undefined ? '' : `This one: ${splitText(c.reviewedCount, c.unreviewedCount)}. `}

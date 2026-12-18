@@ -137,7 +137,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
           </>
         )}
         <span className="mff-spacer" />
-        {!readOnly && count > 1 && <button type="button" className="mff-btn mff-btn-small" onClick={onRemove}>Remove chain</button>}
+        {!readOnly && count > 1 && <button type="button" className="mff-btn" onClick={onRemove}>Remove chain</button>}
       </div>
 
       {chain.origin === 'uniprot' && !readOnly && (
@@ -152,14 +152,14 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); lookup(); } }}
               aria-label={`UniProt accession of chain ${index + 1}`}
             />
-            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => lookup()} disabled={lookupBusy || !accession}>
+            <button type="button" className="mff-btn mff-btn-primary" onClick={() => lookup()} disabled={lookupBusy || !accession}>
               {lookupBusy ? 'Fetching...' : 'Fetch sequence'}
             </button>
             <HelpTip tab="target" tipKey="accession" anchor="chains" />
             <span className="mff-muted">or search</span>
             <form onSubmit={search} className={styles.lookup}>
               <input className="mff-input" type="text" placeholder="Gene or protein name (add the organism to narrow)" value={query} onChange={e => setQuery(e.target.value)} />
-              <button type="submit" className="mff-btn mff-btn-small" disabled={searching || !query.trim()}>{searching ? 'Searching...' : 'Search UniProt'}</button>
+              <button type="submit" className="mff-btn" disabled={searching || !query.trim()}>{searching ? 'Searching...' : 'Search UniProt'}</button>
             </form>
           </div>
           {results && (
@@ -175,7 +175,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
               {shownRows(results, reviewedOnly).length === 0 && <div className={styles.searchRow}>No matches.</div>}
               {shownRows(results, reviewedOnly).map(r => (
                 <div key={r.accession} className={styles.searchRow}>
-                  <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => pick(r)}>Use</button>
+                  <button type="button" className="mff-btn mff-btn-primary" onClick={() => pick(r)}>Use</button>
                   <span className="mff-mono">{r.accession}</span>
                   <span className={`mff-chip ${r.reviewed ? 'mff-chip-ok' : 'mff-chip-warn'}`}>{r.reviewed ? 'reviewed' : 'unreviewed'}</span>
                   <span>{[r.gene, r.name, r.organism, r.length ? `${r.length} aa` : ''].filter(Boolean).join(' - ')}</span>
@@ -214,9 +214,9 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
         <span>{`${length.toLocaleString('en-GB')} residues`}</span>
         <HelpTip tab="target" tipKey="sequence" anchor="sequence" />
         {differs && <span className={styles.edited}>Edited from the UniProt sequence - what is in this box is what is used.</span>}
-        {!readOnly && differs && <button type="button" className="mff-btn mff-btn-small" onClick={() => onChange({ sequence: original })}>Reset to UniProt</button>}
+        {!readOnly && differs && <button type="button" className="mff-btn" onClick={() => onChange({ sequence: original })}>Reset to UniProt</button>}
         {!readOnly && info && info.signalPeptide && !differs && (
-          <button type="button" className="mff-btn mff-btn-small" onClick={removeSignal}>
+          <button type="button" className="mff-btn" onClick={removeSignal}>
             {`Remove signal peptide (residues ${info.signalPeptide.start}-${info.signalPeptide.end})`}
           </button>
         )}

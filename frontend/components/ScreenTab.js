@@ -8,7 +8,6 @@ import React, { useCallback, useEffect, useState } from 'react';
 import MsaTab from './MsaTab';
 import ScreenPlanner from './screen/ScreenPlanner';
 import ScreenRuns from './screen/ScreenRuns';
-import styles from '../styles/SequencesTab.module.css';
 import { usePageState } from '../utils/pageState';
 import { HelpIcon } from '../utils/help';
 import { count } from '../utils/libraryFormat';
@@ -58,7 +57,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
     return (
       <div className="mff-box">
         <p>Confirm the bait first.</p>
-        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('target')}>Go to the Bait tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary" onClick={() => onNavigate('target')}>Go to the Bait tab</button>}
         {target && <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />}
       </div>
     );
@@ -77,7 +76,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
     return (
       <div className="mff-box">
         <p>Save a list of candidates first: the features are made for the bait and for the proteins of one saved list.</p>
-        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('baits')}>Go to the Candidates tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary" onClick={() => onNavigate('baits')}>Go to the Candidates tab</button>}
         {project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
         <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
       </div>
@@ -86,7 +85,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
 
   return (
     <div className="mff-box">
-      <h4 className={styles.sectionTitle}>Features of the bait and the candidates <HelpIcon page="alphapulldown" label="Help on the features" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Features of the bait and the candidates <HelpIcon page="alphapulldown" label="Help on the features" /></h4></div>
       <p className="mff-hint">
         The screen needs the sequence searches of the bait and of every candidate. Those the shared library already has are used as they are;
         the others are computed once and added to the library, for everybody.

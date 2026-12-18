@@ -1,7 +1,6 @@
 // The screens of one bait: how far each is, and the results table of the one
 // that is open (candidates with their scores, sortable, filtered, exported).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import styles from '../../styles/SequencesTab.module.css';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 import { formatDateTime } from '../../utils/dates';
@@ -49,7 +48,7 @@ function ResultDetail({ coreApi, screen, fold, onClose }) {
     <div ref={box} className="mff-box" data-result>
       <p>
         <strong>{pairName(fold)}</strong>{fold.candidateDescription ? ` · ${fold.candidateDescription}` : ''}{' '}
-        <button type="button" className="mff-btn mff-btn-small" onClick={onClose}>Close</button>
+        <button type="button" className="mff-btn" onClick={onClose}>Close</button>
       </p>
       <p className="mff-hint">{`${fold.pattern}, ${count(fold.residues)} residues, ${STATE_TEXT[fold.state] || fold.state}. Proteins: ${fold.spec}`}</p>
       {named.length > 0 && <p>{named.map(([label, value]) => `${label} ${value}`).join(' · ')}{s.hasClash ? ' · clash' : ''}</p>}
@@ -59,7 +58,7 @@ function ResultDetail({ coreApi, screen, fold, onClose }) {
           <p className="mff-hint">{judged.map(([key, value]) => `${key} ${Number(value.toFixed(3))}`).join(' · ')}</p>
         </details>
       )}
-      {s && s.model && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={save}>Download the model</button>}
+      {s && s.model && <button type="button" className="mff-btn mff-btn-primary" onClick={save}>Download the model</button>}
       {error && <p className="mff-danger-text" role="alert">{error}</p>}
     </div>
   );
@@ -122,7 +121,7 @@ function Results({ coreApi, screen, canSend }) {
         </select></label>
         <label>Search <input className="mff-input" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
         <label className="mff-check"><input type="checkbox" checked={hideControls} onChange={e => setHideControls(e.target.checked)} /><span>Hide the controls</span></label>
-        <button type="button" className="mff-btn mff-btn-small" onClick={() => download(`${screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, foldsToCsv(table.rows))}>Download as CSV</button>
+        <button type="button" className="mff-btn" onClick={() => download(`${screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, foldsToCsv(table.rows))}>Download as CSV</button>
         <SendTicked api={api} screen={screen} ticked={tickedDone} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
         <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={tickedDone.length === 0} label="Open the ticked in Moorhen" getFiles={() => fetchFoldModels(api, screen, data.folds.filter(f => tickedDone.includes(f.ord)))} />
       </div>
@@ -212,7 +211,7 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
   const open = screens.find(s => s.id === openId) || screens.find(s => s.counts.done > 0) || screens[0];
   return (
     <div>
-      <h4 className={styles.sectionTitle}>Screens of this bait <HelpIcon page="alphapulldown" anchor="results" label="Help on the results" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Screens of this bait <HelpIcon page="alphapulldown" anchor="results" label="Help on the results" /></h4></div>
       {error && <p className="mff-danger-text" role="alert">{error}</p>}
       <ul>
         {screens.map(s => {
@@ -226,11 +225,11 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
               {s.statusError ? ` · ${s.statusError}` : ''}{' '}
               {screens.length > 1 && (open.id === s.id
                 ? <span className="mff-muted">Results below</span>
-                : <button type="button" className="mff-btn mff-btn-small" onClick={() => setOpenId(s.id)}>Show results</button>)}{' '}
-              {canEdit !== false && s.canChange !== false && s.active && <button type="button" className="mff-btn mff-btn-small" onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}
-              {canEdit !== false && s.canChange !== false && !s.active && c.stopped > 0 && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`))}>{`Continue the ${count(c.stopped)} stopped fold${c.stopped === 1 ? '' : 's'}`}</button>}{' '}
-              {canEdit !== false && s.canChange !== false && !s.active && c.failed > 0 && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`, { failed: true }))}>{`Run the ${count(c.failed)} failed fold${c.failed === 1 ? '' : 's'} again`}</button>}{' '}
-              {canEdit !== false && s.canChange !== false && !s.active && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
+                : <button type="button" className="mff-btn" onClick={() => setOpenId(s.id)}>Show results</button>)}{' '}
+              {canEdit !== false && s.canChange !== false && s.active && <button type="button" className="mff-btn" onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}
+              {canEdit !== false && s.canChange !== false && !s.active && c.stopped > 0 && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`))}>{`Continue the ${count(c.stopped)} stopped fold${c.stopped === 1 ? '' : 's'}`}</button>}{' '}
+              {canEdit !== false && s.canChange !== false && !s.active && c.failed > 0 && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`, { failed: true }))}>{`Run the ${count(c.failed)} failed fold${c.failed === 1 ? '' : 's'} again`}</button>}{' '}
+              {canEdit !== false && s.canChange !== false && !s.active && <button type="button" className="mff-btn mff-btn-danger" onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
               {(s.problems || []).map(p => (
                 <div key={p.batch} className="mff-danger-text" data-problem>
                   {`Batch ${p.batch}${p.jobId ? ` (Slurm job ${p.jobId})` : ''}, ${count(p.folds)} fold${p.folds === 1 ? '' : 's'} not finished: ${p.reason}`}

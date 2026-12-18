@@ -2,9 +2,9 @@
 // that finished, failed or were cut off (a restart starts them again from
 // the beginning: UniProt's stream cannot be resumed).
 import React from 'react';
+import Progress from './Progress';
 import { formatDateTime } from '../utils/dates';
 import { formatBytes, count, splitText, releaseText } from '../utils/libraryFormat';
-import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 import { HelpIcon } from '../utils/help';
 
@@ -41,7 +41,7 @@ function DownloadsPanel({ downloads, held, startFor, onRestart, canDownload }) {
   if (downloads.length === 0) return null;
   return (
     <div>
-      <h4 className={styles.sectionTitle}>Downloads <HelpIcon page="library" anchor="download" label="Help on downloading" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Downloads <HelpIcon page="library" anchor="download" label="Help on downloading" /></h4></div>
       {[...running, ...finished].map(d => {
         const { value, max } = progressOf(d);
         const again = startFor(d);
@@ -54,14 +54,14 @@ function DownloadsPanel({ downloads, held, startFor, onRestart, canDownload }) {
               {d.isoforms && <span className="mff-muted">with isoforms</span>}
               {setOf(d, held) && <span>{setOf(d, held)}</span>}
               {canDownload && (d.state === 'error' || d.state === 'interrupted') && (
-                <button type="button" className={again.busy ? 'mff-btn mff-btn-small' : 'mff-btn mff-btn-primary mff-btn-small'} onClick={() => onRestart(d)} disabled={again.busy}>
+                <button type="button" className={again.busy ? 'mff-btn' : 'mff-btn mff-btn-primary'} onClick={() => onRestart(d)} disabled={again.busy}>
                   {again.busy ? 'Downloading…' : 'Start again'}
                 </button>
               )}
             </div>
             {d.state === 'downloading' && (
               <>
-                <progress className={own.progress} value={value} max={max} aria-label={`Download of ${d.upid}`} />
+                <Progress value={value} max={max} label={`Download of ${d.upid}`} />
                 <div className="mff-hint">
                   {d.expectedEntries > 0 ? `${count(d.entries)} of ${count(d.expectedEntries)} entries, ` : ''}
                   {`${formatBytes(d.bytes)}${d.estimatedBytes ? ` of about ${formatBytes(d.estimatedBytes)} (estimate)` : ''}. `}

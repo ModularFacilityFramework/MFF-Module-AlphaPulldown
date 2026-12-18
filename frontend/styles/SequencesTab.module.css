@@ -6,13 +6,6 @@
   width: 90px;
 }
 
-.sectionTitle {
-  margin: 20px 0 8px;
-  font-size: 14px;
-  font-weight: normal;
-  color: var(--ink);
-}
-
 .bannerClose {
   background: none;
   border: none;

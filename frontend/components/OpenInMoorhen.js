@@ -54,7 +54,7 @@ function OpenInMoorhen({ coreApi, projectId, getFiles, label, disabled }) {
   };
   return (
     <span data-open-moorhen>
-      <button type="button" className="mff-btn mff-btn-small" disabled={disabled || state.busy} onClick={open}>{state.busy ? 'Opening…' : label}</button>
+      <button type="button" className="mff-btn" disabled={disabled || state.busy} onClick={open}>{state.busy ? 'Opening…' : label}</button>
       {state.error && <span className="mff-danger-text" role="alert">{` ${state.error}`}</span>}
     </span>
   );

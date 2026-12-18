@@ -54,7 +54,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
 
   return (
     <div>
-      <h4 className={styles.sectionTitle}>What to fold <HelpIcon page="alphapulldown" anchor="screen" label="Help on the screen" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">What to fold <HelpIcon page="alphapulldown" anchor="screen" label="Help on the screen" /></h4></div>
       <p className="mff-hint">
         {`Each candidate is folded with the bait by ${predictor === 'multimer' ? 'AlphaFold-Multimer' : 'AlphaFold 3'}, using the features above.`} Choose how many copies of each to fold together.
         Folds of different sizes are compared on their interface scores, not on the whole-complex score.
@@ -97,13 +97,13 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
           <input className={`mff-input ${styles.inputNarrow}`} type="number" min="1" max="50" aria-label="Bait copies" value={f.bait} onChange={e => setFree(i, { bait: asNumber(e.target.value) })} />
           <span>and candidate x</span>
           <input className={`mff-input ${styles.inputNarrow}`} type="number" min="1" max="50" aria-label="Candidate copies" value={f.candidate} onChange={e => setFree(i, { candidate: asNumber(e.target.value) })} />
-          <button type="button" className="mff-btn mff-btn-small" onClick={() => set({ free: choices.free.filter((_, k) => k !== i) })}>Remove</button>
+          <button type="button" className="mff-btn" onClick={() => set({ free: choices.free.filter((_, k) => k !== i) })}>Remove</button>
         </div>
       ))}
-      <p><button type="button" className="mff-btn mff-btn-small" onClick={() => set({ free: [...choices.free, { bait: 1, candidate: 1 }] })}>Add exact numbers of copies</button></p>
+      <p><button type="button" className="mff-btn" onClick={() => set({ free: [...choices.free, { bait: 1, candidate: 1 }] })}>Add exact numbers of copies</button></p>
 
       <p>
-        <button type="button" className="mff-btn mff-btn-small" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>{moreOpen ? 'Hide' : 'Show'} size limit and prediction options</button>
+        <button type="button" className="mff-btn" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>{moreOpen ? 'Hide' : 'Show'} size limit and prediction options</button>
       </p>
       {moreOpen && (
         <div className="mff-toolbar">
@@ -148,7 +148,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
         </div>
       )}
       <p>
-        <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={blocked || patterns.length === 0} onClick={start}>{starting ? 'Starting…' : 'Start the screen'}</button>
+        <button type="button" className="mff-btn mff-btn-primary" disabled={blocked || patterns.length === 0} onClick={start}>{starting ? 'Starting…' : 'Start the screen'}</button>
       </p>
     </div>
   );

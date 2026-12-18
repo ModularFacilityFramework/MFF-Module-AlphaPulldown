@@ -28,10 +28,10 @@ function seconds(value) {
 
 function Tile({ value, label, sub }) {
   return (
-    <div className={styles.tile}>
-      <div className={styles.tileValue}>{value}</div>
-      <div className={styles.tileLabel}>{label}</div>
-      {sub && <div className={styles.tileSub}>{sub}</div>}
+    <div className="mff-tile">
+      <span>{label}</span>
+      <strong>{value}</strong>
+      {sub && <small>{sub}</small>}
     </div>
   );
 }
@@ -39,7 +39,7 @@ function Tile({ value, label, sub }) {
 function Overview({ summary }) {
   const total = summary.totals.msa.samples + summary.totals.fold.samples + summary.totals.screen.samples;
   return (
-    <div className={styles.tiles}>
+    <div className="mff-tiles">
       <Tile value={fmt(total)} label="Samples recorded" sub={summary.firstDay ? `${formatDate(summary.firstDay)} to ${formatDate(summary.lastDay)}` : 'none yet'} />
       {Object.keys(STAGE_TITLES).map(stage => {
         const t = summary.totals[stage];
@@ -233,7 +233,7 @@ function SpeedTab({ coreApi }) {
         No user, project, protein name or sequence is stored. New jobs cannot be started yet, so these come from earlier ones.
       </p>
       <div className="mff-toolbar">
-        <button type="button" className="mff-btn mff-btn-small" onClick={load} disabled={loading}>{loading ? 'Refreshing...' : 'Refresh'}</button>
+        <button type="button" className="mff-btn" onClick={load} disabled={loading}>{loading ? 'Refreshing...' : 'Refresh'}</button>
         {error && <span className="mff-danger-text">{error}</span>}
       </div>
 

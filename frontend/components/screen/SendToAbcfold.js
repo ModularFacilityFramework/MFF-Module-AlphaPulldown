@@ -3,7 +3,6 @@
 // best), which also go by themselves when the screen ends. The page says which
 // folds went and why. No question is asked before anything is sent.
 import React, { useCallback, useEffect, useState } from 'react';
-import styles from '../../styles/SequencesTab.module.css';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 import { formatDateTime } from '../../utils/dates';
@@ -35,7 +34,7 @@ export function SendTicked({ api, screen, ticked, onSent, canSend }) {
   };
   return (
     <span data-send-ticked>
-      <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={!canSend || state.busy || ticked.length === 0} onClick={send}>
+      <button type="button" className="mff-btn mff-btn-primary" disabled={!canSend || state.busy || ticked.length === 0} onClick={send}>
         {state.busy ? 'Sending…' : `Send to ABCFold${ticked.length > 0 ? ` (${ticked.length} ticked)` : ''}`}
       </button>
       {state.text && <span className="mff-hint">{` ${state.text}`}</span>}
@@ -74,10 +73,10 @@ export function BestPanel({ api, screen, canSend, refreshKey }) {
   if (!data) return error ? <p className="mff-danger-text">{error}</p> : null;
   return (
     <div data-best>
-      <h4 className={styles.sectionTitle}>
-        <button type="button" className="mff-btn mff-btn-small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
+      <div className="mff-box-head"><h4 className="mff-box-title">
+        <button type="button" className="mff-btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
         {' '}The best folds for ABCFold <HelpIcon page="alphapulldown" anchor="best" label="Help on the best folds" />
-      </h4>
+      </h4></div>
       <p className="mff-hint">
         {`The best folds go to ABCFold (AlphaFold 3) by themselves when the screen ends: ${data.rule.text}. ${picks.length === 0 ? 'No finished fold passes yet.' : `${picks.length} fold${picks.length === 1 ? ' passes' : 's pass'} now.`}`}
       </p>
@@ -85,7 +84,7 @@ export function BestPanel({ api, screen, canSend, refreshKey }) {
         <p key={r.id} className="mff-hint">{`${r.name}: ${SOURCE_TEXT[r.source] || r.source}, ${formatDateTime(r.createdAt)}.`}</p>
       ))}
       {error && <p className="mff-danger-text" role="alert">{error}</p>}
-      <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={!canSend || busy || picks.length === 0} onClick={send}>{busy ? 'Sending…' : 'Send the best to ABCFold'}</button>
+      <button type="button" className="mff-btn mff-btn-primary" disabled={!canSend || busy || picks.length === 0} onClick={send}>{busy ? 'Sending…' : 'Send the best to ABCFold'}</button>
       {open && picks.length > 0 && (
         <div className="mff-table-wrap">
           <table className="mff-table">

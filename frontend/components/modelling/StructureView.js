@@ -59,7 +59,7 @@ function StructureView({ text, rememberAs }) {
             <option value="confidence">Confidence (pLDDT)</option>
           </select>
         </label>
-        <button type="button" className="mff-btn mff-btn-small" onClick={() => setTurn(START)}>Reset the view</button>
+        <button type="button" className="mff-btn" onClick={() => setTurn(START)}>Reset the view</button>
       </div>
       <svg className={styles.view} width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label="Backbone of the model; drag to turn it"
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>

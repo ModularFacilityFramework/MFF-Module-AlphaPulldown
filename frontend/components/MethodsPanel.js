@@ -31,7 +31,7 @@ function MethodsPanel({ api, projectId, refreshKey }) {
         <>
           <p className={styles.summary}>{data.methods}</p>
           {data.missing.map(text => <p key={text} className="mff-warning">{text}</p>)}
-          <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={copy}>{copied ? 'Copied' : 'Copy text'}</button>
+          <button type="button" className="mff-btn mff-btn-primary" onClick={copy}>{copied ? 'Copied' : 'Copy text'}</button>
         </>
       )}
     </details>

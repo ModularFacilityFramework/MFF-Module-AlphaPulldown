@@ -83,13 +83,13 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
         <>
           <div className="mff-toolbar">
             <input className="mff-input" aria-label="UniProt accession" placeholder="UniProt accession, e.g. P00646" value={accession} onChange={e => setAccession(e.target.value)} />
-            <button type="button" className="mff-btn mff-btn-small" disabled={busy || !accession.trim() || full} onClick={lookUp}>{busy ? 'Looking...' : 'Look up'}</button>
+            <button type="button" className="mff-btn" disabled={busy || !accession.trim() || full} onClick={lookUp}>{busy ? 'Looking...' : 'Look up'}</button>
             <HelpTip tab="baits" tipKey="outside_lookup" anchor="outside" />
           </div>
           {found && (
             <div className="mff-toolbar">
               <span>{`${found.accession}: ${found.name || found.entry}, ${found.organism}, ${count(found.length)} residues`}</span>
-              <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={addFound}>Add to the list</button>
+              <button type="button" className="mff-btn mff-btn-primary" onClick={addFound}>Add to the list</button>
             </div>
           )}
           <div className="mff-toolbar">
@@ -97,7 +97,7 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
           </div>
           <textarea className="mff-input mff-input-block mff-mono" aria-label="Pasted sequence" placeholder="Paste a sequence (plain or FASTA)" rows={3} value={pasted} onChange={e => setPasted(e.target.value)} />
           <div className="mff-toolbar">
-            <button type="button" className="mff-btn mff-btn-small" disabled={!pasted.trim() || full} onClick={addPasted}>Add the pasted sequence</button>
+            <button type="button" className="mff-btn" disabled={!pasted.trim() || full} onClick={addPasted}>Add the pasted sequence</button>
             <HelpTip tab="baits" tipKey="outside_paste" anchor="outside" />
           </div>
         </>

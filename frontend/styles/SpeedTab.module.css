@@ -2,39 +2,6 @@
   color: var(--danger);
 }
 
-.tiles {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.tile {
-  min-width: 140px;
-  padding: 10px 14px;
-  background-color: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-}
-
-.tileValue {
-  font-size: 16px;
-  font-weight: bold;
-  color: var(--ink);
-}
-
-.tileLabel {
-  font-size: 11px;
-  color: var(--ink-muted);
-  margin-top: 2px;
-}
-
-.tileSub {
-  font-size: 11px;
-  color: var(--ink-muted);
-  margin-top: 2px;
-}
-
 .activity {
   display: flex;
   align-items: flex-end;

@@ -46,13 +46,6 @@
   cursor: default;
 }
 
-.sectionTitle {
-  margin: 20px 0 8px;
-  font-size: 14px;
-  font-weight: normal;
-  color: var(--ink);
-}
-
 .fieldError {
   color: var(--danger);
   font-size: 13px;

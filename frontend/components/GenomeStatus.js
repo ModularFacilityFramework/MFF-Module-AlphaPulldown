@@ -5,6 +5,7 @@
 // size. The button is the Library's own. onReady is called when a download has
 // landed.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import Progress from './Progress';
 import { count, formatBytes, splitText, releaseText } from '../utils/libraryFormat';
 import { buttonState, heldReleases, isDownloading, latestDownload } from '../utils/releaseState';
 import { hasUnsettledStarts, settleStarts, startDownload, startOf, useDownloadStarts } from '../utils/downloadStarts';
@@ -109,11 +110,10 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
       {!held && !library.configured && <p className="mff-danger-text">{`${library.problem} The proteome cannot be downloaded until then.`}</p>}
       {running && (
         <div>
-          <progress
-            className={own.progress}
+          <Progress
             value={download && download.expectedEntries ? download.entries : 0}
             max={(download && download.expectedEntries) || 1}
-            aria-label={`Download of ${upid}`}
+            label={`Download of ${upid}`}
           />
           <div className="mff-hint">
             {`Downloading into the shared library${download && download.expectedEntries ? `: ${count(download.entries)} of ${count(download.expectedEntries)} entries` : ''}. It goes on if you leave this page.`}

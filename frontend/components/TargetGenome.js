@@ -87,9 +87,9 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, onChoose }) {
               value={text}
               onChange={e => setText(e.target.value)}
             />
-            <button type="submit" className="mff-btn mff-btn-primary mff-btn-small" disabled={busy || !text.trim()}>{busy ? 'Searching...' : 'Search genomes'}</button>
+            <button type="submit" className="mff-btn mff-btn-primary" disabled={busy || !text.trim()}>{busy ? 'Searching...' : 'Search genomes'}</button>
             {taxa.length > 0 && (
-              <button type="button" className="mff-btn mff-btn-small" onClick={suggest} disabled={busy}>Suggest from my chains</button>
+              <button type="button" className="mff-btn" onClick={suggest} disabled={busy}>Suggest from my chains</button>
             )}
           </form>
           {error && <p className="mff-danger-text">{error}</p>}

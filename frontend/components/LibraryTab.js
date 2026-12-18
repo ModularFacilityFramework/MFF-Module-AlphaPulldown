@@ -192,7 +192,7 @@ function LibraryTab({ coreApi, canAdminister, canEdit }) {
 
       <DownloadsPanel downloads={downloads || []} held={library.proteomes} startFor={startFor} onRestart={restart} canDownload={canDownload} />
 
-      <h4 className={styles.sectionTitle}>Proteomes <HelpIcon page="library" anchor="table" label="Help on the table" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Proteomes <HelpIcon page="library" anchor="table" label="Help on the table" /></h4></div>
       <form className="mff-toolbar" onSubmit={find}>
         <input
           className={`mff-input ${styles.inputWide}`}
@@ -202,9 +202,9 @@ function LibraryTab({ coreApi, canAdminister, canEdit }) {
           onChange={e => setQuery(e.target.value)}
           aria-label="Search proteomes"
         />
-        <button type="submit" className="mff-btn mff-btn-primary mff-btn-small" disabled={finding || !query.trim()}>{finding ? 'Searching...' : 'Search UniProt'}</button>
+        <button type="submit" className="mff-btn mff-btn-primary" disabled={finding || !query.trim()}>{finding ? 'Searching...' : 'Search UniProt'}</button>
         <HelpTip tab="library" tipKey="search" anchor="find" />
-        {(query || found) && <button type="button" className="mff-btn mff-btn-small" onClick={() => { setQuery(''); search.clear(); }}>Show all</button>}
+        {(query || found) && <button type="button" className="mff-btn" onClick={() => { setQuery(''); search.clear(); }}>Show all</button>}
       </form>
 
       <ProteinSetHelp />

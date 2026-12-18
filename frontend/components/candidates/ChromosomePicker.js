@@ -35,7 +35,7 @@ function ChromosomePicker({ replicons, definition, change, result }) {
   const step = active && result ? result.steps.find(s => s.key === 'chromosome') : null;
   return (
     <div className={styles.chromosomeBox} ref={box}>
-      <button type="button" className={`mff-btn mff-btn-small ${active ? styles.chromosomeOn : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+      <button type="button" className={`mff-btn ${active ? styles.chromosomeOn : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         {`Chromosomes: ${active ? `${ticked.length} of ${choices.length}` : 'all'} ${open ? '▴' : '▾'}`}
       </button>
       {step && <span className={styles.sectionCount}>{stepText(step)}</span>}
@@ -61,9 +61,9 @@ function ChromosomePicker({ replicons, definition, change, result }) {
             );
           })}
           <div className={styles.row}>
-            <button type="button" className="mff-btn mff-btn-small" onClick={() => set(choices)}>Tick all</button>
-            <button type="button" className="mff-btn mff-btn-small" onClick={() => set([])}>All (no filter)</button>
-            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => setOpen(false)}>Close</button>
+            <button type="button" className="mff-btn" onClick={() => set(choices)}>Tick all</button>
+            <button type="button" className="mff-btn" onClick={() => set([])}>All (no filter)</button>
+            <button type="button" className="mff-btn mff-btn-primary" onClick={() => setOpen(false)}>Close</button>
           </div>
         </div>
       )}

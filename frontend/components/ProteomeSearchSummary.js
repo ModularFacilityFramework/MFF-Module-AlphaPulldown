@@ -11,7 +11,7 @@ function ProteomeSearchSummary({ found, shown, finding, onMore }) {
     <p className="mff-hint" data-search-count>
       {`${count(found.total)} proteomes match "${found.q}" (${count(found.referenceTotal || 0)} reference); ${count(found.results.length)} loaded, ${count(shown)} shown. Type in the box to narrow the list.`}
       {found.next && (
-        <>{' '}<button type="button" className="mff-btn mff-btn-small" onClick={onMore} disabled={finding}>{finding ? 'Loading...' : `Show ${count(Math.min(PAGE_SIZE, found.total - found.results.length))} more`}</button></>
+        <>{' '}<button type="button" className="mff-btn" onClick={onMore} disabled={finding}>{finding ? 'Loading...' : `Show ${count(Math.min(PAGE_SIZE, found.total - found.results.length))} more`}</button></>
       )}
     </p>
   );

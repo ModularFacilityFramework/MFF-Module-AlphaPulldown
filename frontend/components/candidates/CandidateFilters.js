@@ -144,7 +144,7 @@ function CandidateFilters({ api, base, definition: d, change, set, info, result,
       <Section {...section('hand')} title="Add by hand" anchor="hand" on={d.added.length > 0} summary={d.added.length ? `${count(d.added.length)} added` : ''}>
         <ProteinPicker api={api} base={base} label="Find a protein to add" buttonText="Add" chosen={picked}
           onPick={accession => set({ added: [...d.added, accession], removed: d.removed.filter(a => a !== accession) })} />
-        {d.added.length > 0 && <button type="button" className="mff-btn mff-btn-small" onClick={() => set({ added: [] })}>Take out all hand additions</button>}
+        {d.added.length > 0 && <button type="button" className="mff-btn" onClick={() => set({ added: [] })}>Take out all hand additions</button>}
       </Section>
 
       <div className={styles.row}>

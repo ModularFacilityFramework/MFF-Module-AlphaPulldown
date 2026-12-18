@@ -3,7 +3,6 @@
 // few of a person's jobs at a time, so a large run finishes over hours without
 // the page open; every time this page is opened it catches up.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import styles from '../../styles/SequencesTab.module.css';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon, HelpTip } from '../../utils/help';
 import { formatDateTime } from '../../utils/dates';
@@ -92,7 +91,7 @@ function Results({ coreApi, run, projectId }) {
       {data.statusError && <p className="mff-warning">{`The ABCFold module could not be asked just now: ${data.statusError}`}</p>}
       {data.submitError && <p className="mff-warning">{data.submitError}</p>}
       <div className="mff-toolbar">
-        <button type="button" className="mff-btn mff-btn-small" onClick={() => download(`${run.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, csvOf(run, table.rows))}>Download as CSV</button>
+        <button type="button" className="mff-btn" onClick={() => download(`${run.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, csvOf(run, table.rows))}>Download as CSV</button>
       </div>
       {anyUnchecked && <p className="mff-hint">The interface ipTM of a model with several chains has not yet been compared with a model checked by hand; read it as a guide.</p>}
       <div className="mff-table-wrap">
@@ -206,7 +205,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
 
   return (
     <div>
-      <h4 className={styles.sectionTitle}>Model the shortlist <HelpIcon page="modelling" anchor="engines" label="Help on the engines" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Model the shortlist <HelpIcon page="modelling" anchor="engines" label="Help on the engines" /></h4></div>
       <div className="mff-toolbar">
         {ENGINES.map(e => (
           <label key={e.key} className="mff-check">
@@ -238,11 +237,11 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
         </p>
       )}
       {error && <p className="mff-danger-text" role="alert">{error}</p>}
-      <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={locked || starting || ready.length === 0} onClick={start}>{starting ? 'Starting…' : ready.length > 1 ? `Model the ${count(ready.length)} shortlists` : 'Model the shortlist'}</button>
+      <button type="button" className="mff-btn mff-btn-primary" disabled={locked || starting || ready.length === 0} onClick={start}>{starting ? 'Starting…' : ready.length > 1 ? `Model the ${count(ready.length)} shortlists` : 'Model the shortlist'}</button>
 
       {runs && runs.length > 0 && (
         <div>
-          <h4 className={styles.sectionTitle}>Modelling runs <HelpIcon page="modelling" anchor="results" label="Help on the results" /></h4>
+          <div className="mff-box-head"><h4 className="mff-box-title">Modelling runs <HelpIcon page="modelling" anchor="results" label="Help on the results" /></h4></div>
           <ul>
             {runs.map(r => {
               const c = r.counts;
@@ -252,10 +251,10 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
                   {c.queued + c.running > 0 ? `, ${count(c.running)} running, ${count(c.queued)} waiting` : ''}{c.failed > 0 ? `, ${count(c.failed)} failed` : ''}{r.cancelled ? ' · cancelled' : ''}
                   {` · ${SOURCE_TEXT[r.source] || SOURCE_TEXT.shortlist}`}
                   {r.statusError ? ` · ${r.statusError}` : ''}{' '}
-                  <button type="button" className="mff-btn mff-btn-small" onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}
-                  {!locked && c.failed > 0 && !r.cancelled && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}
-                  {!locked && r.active && <button type="button" className="mff-btn mff-btn-small" onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`))}>Stop</button>}{' '}
-                  {!locked && !r.active && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" onClick={() => { if (window.confirm('Delete this run from the list? The jobs stay in the ABCFold module.')) act(api.delete(`/alphapulldown/models/${r.id}`)); }}>Delete</button>}
+                  <button type="button" className="mff-btn" onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}
+                  {!locked && c.failed > 0 && !r.cancelled && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}
+                  {!locked && r.active && <button type="button" className="mff-btn" onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`))}>Stop</button>}{' '}
+                  {!locked && !r.active && <button type="button" className="mff-btn mff-btn-danger" onClick={() => { if (window.confirm('Delete this run from the list? The jobs stay in the ABCFold module.')) act(api.delete(`/alphapulldown/models/${r.id}`)); }}>Delete</button>}
                 </li>
               );
             })}

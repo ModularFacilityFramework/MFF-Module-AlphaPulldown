@@ -27,7 +27,7 @@ function ScreenMethods({ api, screenId, refreshKey }) {
     <div data-methods>
       <p>{data.text}</p>
       {data.missing.map(m => <p key={m} className="mff-hint">{m}</p>)}
-      <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={copy}>{copied ? 'Copied' : 'Copy the text'}</button>{' '}
+      <button type="button" className="mff-btn mff-btn-primary" onClick={copy}>{copied ? 'Copied' : 'Copy the text'}</button>{' '}
       <HelpIcon page="summary" anchor="methods" label="Help on the methods text" />
     </div>
   );

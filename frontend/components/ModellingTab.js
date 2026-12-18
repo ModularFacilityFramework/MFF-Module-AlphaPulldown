@@ -4,7 +4,6 @@
 import React, { useEffect, useState } from 'react';
 import Shortlist from './modelling/Shortlist';
 import ModelRuns from './modelling/ModelRuns';
-import styles from '../styles/SequencesTab.module.css';
 import { usePageState } from '../utils/pageState';
 import { HelpIcon } from '../utils/help';
 import { formatDateTime } from '../utils/dates';
@@ -37,14 +36,14 @@ function ModellingTab({ coreApi, target, canEdit, onNavigate }) {
     return (
       <div className="mff-box">
         <p>No screen of this bait has a finished fold yet. Run the screen first.</p>
-        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('alphapulldown')}>Go to the AlphaPulldown tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary" onClick={() => onNavigate('alphapulldown')}>Go to the AlphaPulldown tab</button>}
       </div>
     );
   }
   const chosen = usable.find(s => s.id === screenId) || usable[0];
   return (
     <div className="mff-box">
-      <h4 className={styles.sectionTitle}>Modelling with ABCFold <HelpIcon page="modelling" label="Help on the modelling step" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Modelling with ABCFold <HelpIcon page="modelling" label="Help on the modelling step" /></h4></div>
       <label className="mff-toolbar">
         <span>Screen</span>
         <select className="mff-input" value={chosen.id} onChange={e => setScreenId(Number(e.target.value))} aria-label="Screen to take the folds from">

@@ -109,10 +109,10 @@ function TargetBar({ targets, targetId, readOnly, canCreate, onSelect, onDelete 
       )}
       {current && !readOnly && (confirming ? (
         <>
-          <button type="button" className="mff-btn mff-btn-danger mff-btn-small" onClick={remove} disabled={busy}>{busy ? 'Deleting...' : 'Really delete this bait?'}</button>
-          <button type="button" className="mff-btn mff-btn-small" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
+          <button type="button" className="mff-btn mff-btn-danger" onClick={remove} disabled={busy}>{busy ? 'Deleting...' : 'Really delete this bait?'}</button>
+          <button type="button" className="mff-btn" onClick={() => setConfirming(false)} disabled={busy}>Cancel</button>
         </>
-      ) : <button type="button" className="mff-btn mff-btn-small" onClick={() => setConfirming(true)}>Delete bait</button>)}
+      ) : <button type="button" className="mff-btn" onClick={() => setConfirming(true)}>Delete bait</button>)}
       {error && <span className="mff-danger-text">{error}</span>}
     </div>
   );

@@ -279,7 +279,7 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
         ))}
         {!readOnly && (
           <div className="mff-toolbar">
-            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={draft.chains.length >= 20} onClick={() => setDraft(prev => ({ ...prev, chains: [...prev.chains, blankChain()] }))}>
+            <button type="button" className="mff-btn mff-btn-primary" disabled={draft.chains.length >= 20} onClick={() => setDraft(prev => ({ ...prev, chains: [...prev.chains, blankChain()] }))}>
               + Add a chain
             </button>
           </div>
@@ -303,7 +303,7 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
         {!readOnly && offered && (
           <div className="mff-toolbar">
             <span className="mff-muted">{`The entry ${offered.accession} belongs to ${offered.genome.organism} (${offered.genome.upid}).`}</span>
-            <button type="button" className="mff-btn mff-btn-small" onClick={genomeState.takePick}>Use that proteome</button>
+            <button type="button" className="mff-btn" onClick={genomeState.takePick}>Use that proteome</button>
           </div>
         )}
         {draft.genome && <GenomeStatus key={draft.genome.upid} api={api} genome={draft.genome} readOnly={readOnly} onReady={genomeReady} />}
@@ -329,10 +329,10 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
 
       {!readOnly && (
         <div className="mff-toolbar">
-          <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={save} disabled={!!busy || (!dirty && !!target) || unsavedChains > 0 || draft.chains.some(c => !c.sequence.trim())}>
+          <button type="button" className="mff-btn mff-btn-primary" onClick={save} disabled={!!busy || (!dirty && !!target) || unsavedChains > 0 || draft.chains.some(c => !c.sequence.trim())}>
             {busy === 'save' ? 'Saving...' : 'Save bait'}
           </button>
-          {target && <button type="button" className="mff-btn mff-btn-small" onClick={() => run('check', () => api.post(`${base}/validate`, {}))} disabled={!!busy || dirty}>Check against the genome again</button>}
+          {target && <button type="button" className="mff-btn" onClick={() => run('check', () => api.post(`${base}/validate`, {}))} disabled={!!busy || dirty}>Check against the genome again</button>}
           {dirty && <span className="mff-muted">Unsaved changes. Saving also checks every chain against the genome.</span>}
           {!dirty && target && <span className="mff-muted">{`Saved ${formatDateTime(target.updatedAt)}. Checked ${formatDateTime(target.validatedAt) || 'not yet'}.`}</span>}
         </div>
@@ -386,7 +386,7 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
           <div className="mff-toolbar">
             <button
               type="button"
-              className="mff-btn mff-btn-primary mff-btn-small"
+              className="mff-btn mff-btn-primary"
               disabled={!canConfirm || !!busy}
               onClick={() => run('confirm', () => api.post(`${base}/confirm`, { acknowledgeChimera: acknowledged }))}
             >

@@ -2,7 +2,7 @@
 // are, and updating and checking them. The updates run on the server whether
 // or not this page is open.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import styles from '../styles/SequencesTab.module.css';
+import Progress from './Progress';
 import own from '../styles/LibraryTab.module.css';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { count, formatBytes } from '../utils/libraryFormat';
@@ -43,14 +43,14 @@ function JobCard({ api, job, name, openLog, setOpenLog, onAction, busy }) {
       <div className={own.downloadHead}>
         <strong>{`${actionName(job)}: ${name}`}</strong>
         <span className={`mff-chip ${isLive(job) ? 'mff-chip-info' : 'mff-chip-warn'}`}>{job.state}</span>
-        {job.canStop && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" disabled={busy} onClick={() => onAction(job, 'stop')}>Stop</button>}
-        {job.canResume && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={busy} onClick={() => onAction(job, 'resume')}>Resume</button>}
-        <button type="button" className="mff-btn mff-btn-small" aria-expanded={open} onClick={() => setOpenLog(open ? null : job.id)}>{open ? 'Hide log' : 'Log'}</button>
+        {job.canStop && <button type="button" className="mff-btn mff-btn-danger" disabled={busy} onClick={() => onAction(job, 'stop')}>Stop</button>}
+        {job.canResume && <button type="button" className="mff-btn mff-btn-primary" disabled={busy} onClick={() => onAction(job, 'resume')}>Resume</button>}
+        <button type="button" className="mff-btn" aria-expanded={open} onClick={() => setOpenLog(open ? null : job.id)}>{open ? 'Hide log' : 'Log'}</button>
       </div>
       {isLive(job) && (
         <>
           <div>{job.phase}</div>
-          {part === null ? <progress className={own.progress} aria-label={`${name} progress`} /> : <progress className={own.progress} value={part} max={1} aria-label={`${name} progress`} />}
+          <Progress value={part} max={1} label={`${name} progress`} />
           <div className="mff-hint">{progressLine(job)}</div>
           <div className="mff-muted">{`Started by ${job.startedBy} on ${formatDateTime(job.startedAt)}. It goes on if you leave this page.`}</div>
         </>
@@ -224,7 +224,7 @@ function GeneticDatabasesTab({ coreApi, canEdit }) {
 
   return (
     <div>
-      <h4 className={styles.sectionTitle}>Genetic databases <HelpIcon page="databases" label="Help on the genetic databases" /></h4>
+      <div className="mff-box-head"><h4 className="mff-box-title">Genetic databases <HelpIcon page="databases" label="Help on the genetic databases" /></h4></div>
       <p className="mff-muted">
         {`Folder: ${data.folder}`}
         {data.diskFreeBytes !== null && ` · ${formatBytes(data.diskFreeBytes)} free`}

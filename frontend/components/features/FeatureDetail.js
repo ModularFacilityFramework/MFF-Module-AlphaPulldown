@@ -1,5 +1,6 @@
 // One run: how far it is, its statistics, failures, proteins and who did what.
 import React from 'react';
+import Progress from '../Progress';
 import own from '../../styles/LibraryTab.module.css';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { count, formatBytes } from '../../utils/libraryFormat';
@@ -170,7 +171,7 @@ function FeatureDetail({ run, onDownload }) {
           : ` of ${count(c.total)}${run.sample ? ' proteins (timing test)' : run.scope === 'reviewed' ? ' reviewed proteins' : ' proteins'} done. `}
         {progress}
       </p>
-      <progress className={own.progress} max={c.total || 1} value={c.done} />
+      <Progress max={c.total || 1} value={c.done} />
       {run.copying > 0 && <p>{`${count(run.copying)} ${run.copying === 1 ? 'protein is' : 'proteins are'} being copied from other feature sets.`}</p>}
       {run.timing && <Timing timing={run.timing} />}
       {run.problem && <div className="mff-warning">{run.problem}</div>}
@@ -217,7 +218,7 @@ function FeatureDetail({ run, onDownload }) {
           {run.events.map(e => <li key={e.id}>{`${formatDateTime(e.at)} — ${e.action} by ${e.by}${e.detail ? `: ${e.detail}` : ''}`}</li>)}
         </ul>
       </Section>
-      <p><button type="button" className="mff-btn mff-btn-small" onClick={onDownload}>Download the log (CSV)</button> <HelpIcon page="library" anchor="precompute-log" label="Help on the log" /></p>
+      <p><button type="button" className="mff-btn" onClick={onDownload}>Download the log (CSV)</button> <HelpIcon page="library" anchor="precompute-log" label="Help on the log" /></p>
     </div>
   );
 }
