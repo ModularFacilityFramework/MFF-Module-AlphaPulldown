@@ -34,7 +34,7 @@ function PrecomputeSummary({ api, held, onOpen }) {
   const [runs, setRuns] = useState(null);
 
   const load = useCallback(() => api.get('/alphapulldown/feature-runs/progress')
-    .then(res => setRuns(res.data.runs || []))
+    .then(res => setRuns((res.data.runs || []).map(r => ({ ...r, endsAt: isGoing(r) && r.estimate ? r.estimate.endsAt : null }))))
     .catch(err => { if (err.response?.status === 403) setRuns(false); }), [api]);
   useEffect(() => { load(); }, [load]);
   const going = Array.isArray(runs) && runs.some(isGoing);
@@ -55,8 +55,8 @@ function PrecomputeSummary({ api, held, onOpen }) {
     failed: { value: r => r.counts.failed, type: 'number' },
     batches: { value: r => batchesOf(r.jobs).running, type: 'number' },
     rate: { value: r => (r.ratePerHour === null || r.ratePerHour === undefined ? null : r.ratePerHour), type: 'number' },
-    ends: { value: r => (r.estimate ? new Date(r.estimate.endsAt).getTime() : null), type: 'number' },
-    started: { value: r => (r.startedAt ? new Date(r.startedAt).getTime() : null), type: 'number' }
+    ends: { value: r => r.endsAt, type: 'date' },
+    started: { value: r => r.startedAt, type: 'date' }
   }, { rememberAs: 'alphapulldown.library.progress' });
 
   // someone who may not precompute features has no runs to see

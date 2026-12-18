@@ -63,6 +63,8 @@ test('the date columns of this module are the ones expected, so a new one cannot
     'components/GeneticDatabasesTab.js#ended',
     'components/GeneticDatabasesTab.js#started',
     'components/GeneticDatabasesTab.js#updatedAt',
+    'components/PrecomputeSummary.js#ends',
+    'components/PrecomputeSummary.js#started',
     'components/ProjectRuns.js#created',
     'components/candidates/SavedLists.js#saved',
     'components/features/FeatureDetail.js#end',
