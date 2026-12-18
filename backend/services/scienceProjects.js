@@ -15,12 +15,6 @@ const storage = require('./projectStorage');
 const NOT_MOVED = 'This work belongs to an old AlphaPulldown project that has not been moved into a Science project yet.';
 
 const TEMPLATE_ONLY_OLD = 'Project template only holds older work - choose another project.';
-const STAFF_ROLES = ['developer', 'administrator'];
-
-function isStaff(user) {
-  return ((user && user.roles) || []).some(role => STAFF_ROLES.includes(role));
-}
-
 // What core says about `user` in Science project `id`, as
 // { id, number, title, archived, isTemplate, canRead, canWrite, reason }.
 // Nothing is ever created or changed in the Project template or in an
@@ -137,4 +131,4 @@ async function openOwnLink(coreApi, conn, req, { write = req.method !== 'GET' } 
   return { ...row, name: access.title, science: access };
 }
 
-module.exports = { NOT_MOVED, isStaff, projectAccess, requireAccess, oldWork, linksFor, linkById, findLink, ensureLink, linkForWork, openOwnLink };
+module.exports = { NOT_MOVED, projectAccess, requireAccess, oldWork, linksFor, linkById, findLink, ensureLink, linkForWork, openOwnLink };

@@ -5,6 +5,7 @@
 // staff. Used by the bait routes and the candidate routes.
 const service = require('./targetService');
 const science = require('./scienceProjects');
+const { isAdministrator } = require('./roles');
 const { httpError } = require('./httpError');
 
 module.exports = function makeAccessTarget(coreApi) {
@@ -13,7 +14,7 @@ module.exports = function makeAccessTarget(coreApi) {
     if (!row) throw httpError(404, 'Bait not found');
     const link = (await science.linkById(conn, row.project_id)) || { id: row.project_id, owner_id: row.owner_id, name: 'an old project', science_project_id: null };
     if (!link.science_project_id) {
-      if (Number(link.owner_id) !== Number(req.user.id) && !science.isStaff(req.user)) throw httpError(404, 'Bait not found');
+      if (Number(link.owner_id) !== Number(req.user.id) && !isAdministrator(req.user)) throw httpError(404, 'Bait not found');
       if (write) throw httpError(403, science.NOT_MOVED);
       return { row, link, access: { id: null, number: '', title: link.name, archived: false, isTemplate: false, canRead: true, canWrite: false, reason: science.NOT_MOVED } };
     }

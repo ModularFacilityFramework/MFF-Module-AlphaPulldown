@@ -4,13 +4,12 @@
 // it goes through this module's own /alphapulldown routes; the backend talks
 // to the Slurm module. Only ever touches core through the coreApi prop.
 import React, { useCallback, useEffect, useState } from 'react';
-import LogViewer from './LogViewer';
 import MethodsPanel from './MethodsPanel';
 import ProvenanceView from './ProvenanceView';
 import { formatDuration } from './formatDuration';
 import { errorText, badgeClass as badgeClassFor, formatWhen } from './runUi';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
-import { usePageState } from '../utils/pageState';
+import { usePageState, useCoreApi } from '../utils/pageState';
 import styles from '../styles/MsaTab.module.css';
 
 const POLL_MS = 10000;
@@ -127,6 +126,7 @@ function RunCard({ run, open, onToggle, onCancel, onDelete, busy, canAct = true 
 }
 
 function RunDetail({ api, projectId, run }) {
+  const { LogViewer } = useCoreApi().ui;
   const [detail, setDetail] = useState(null);
   const [file, setFile] = useState('slurm.out');
   const [protein, setProtein] = useState('');
@@ -191,9 +191,8 @@ function RunDetail({ api, projectId, run }) {
           <option value="slurm.err">Job errors (slurm.err)</option>
           {protein && <option value="protein">{`Protein ${protein} search`}</option>}
         </select>
-        {log.truncated && <span className={styles.muted}>Showing the last 64 KB</span>}
       </div>
-      <LogViewer text={log.text} />
+      <LogViewer text={log.text} cut={log.truncated} maxLines={5000} label="Log" />
     </div>
   );
 }

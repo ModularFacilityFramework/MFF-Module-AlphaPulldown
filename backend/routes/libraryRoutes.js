@@ -21,9 +21,8 @@ const { warningsFor, estimateDownloadBytes } = require('../services/proteomeWarn
 const { LISTED, hasEmblFeatures } = require('../services/suggestedProteomes');
 const { createDownloads } = require('../services/libraryDownloads');
 const { cleanEnvironment } = require('../services/provenance');
-const { ADMIN_ROLES } = require('../services/adminRoles');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
-const { isStaffUser, staffOnly } = require('../services/staffOnly');
+const { isStaff, staffOnly, administratorOnly } = require('../services/roles');
 
 const REMOTE_TTL_MS = 12 * 60 * 60 * 1000;
 const RELEASE_TTL_MS = 60 * 60 * 1000;
@@ -111,7 +110,7 @@ module.exports = function buildRouter(coreApi) {
   const auth = coreApi.authenticateToken;
   // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
   const page = keys => coreApi.requirePage(keys);
-  const staff = coreApi.checkRole(ADMIN_ROLES);
+  const staff = administratorOnly;
   const { db, handle, withConn } = makeHelpers(coreApi);
   const downloads = createDownloads({ pool: coreApi.pool, library, libraryDir: () => siteConfig.libraryDir() });
 
@@ -253,7 +252,7 @@ module.exports = function buildRouter(coreApi) {
     const base = {
       configured: config.configured,
       problem: config.problem,
-      canDownload: isStaffUser(req.user),
+      canDownload: isStaff(req.user),
       featureSetTag: config.featureSetTag,
       geneticDb: { configured: !!geneticDb.dir, problem: geneticDb.problem },
       currentRelease: await uniprotReleaseNow()

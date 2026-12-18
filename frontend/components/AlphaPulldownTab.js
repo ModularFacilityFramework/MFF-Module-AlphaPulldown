@@ -292,10 +292,8 @@ function AlphaPulldownPages({ coreApi }) {
 }
 
 function AlphaPulldownTab({ coreApi }) {
-  const { userData } = coreApi.useAuth();
-  const userId = userData && userData.user ? userData.user.id : null;
   return (
-    <PageStateProvider coreApi={coreApi} userId={userId}>
+    <PageStateProvider coreApi={coreApi}>
       <AlphaPulldownPages coreApi={coreApi} />
     </PageStateProvider>
   );

@@ -9,12 +9,11 @@ const buildSpeed = require('./speedRoutes');
 const coreApi = {
   authenticateToken: (req, res, next) => { req.user = { id: 1, role: req.headers['x-role'] }; next(); },
   requirePage: () => (req, res, next) => next(),
-  checkRole: roles => (req, res, next) => (roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'forbidden' })),
   pool: { getConnection: async () => ({ query: async () => [], beginTransaction: async () => {}, commit: async () => {}, rollback: async () => {}, release: () => {} }) }
 };
 
 test('/can-administer answers as every administration route does', async t => {
-  // checkRole is the first thing after authentication, so a refusal never
+  // the role check is the first thing after authentication, so a refusal never
   // reaches the database; "not 403" is enough for those allowed.
   const core = { ...coreApi, getModuleConfig: () => ({}), pool: { getConnection: async () => ({ query: async () => [], release: () => {} }) } };
   const app = express();

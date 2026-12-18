@@ -8,7 +8,7 @@
   },
   "scripts": {
     "lint": "eslint backend frontend --ext .js",
-    "test": "node --test"
+    "test": "node --test --require ./backend/services/testdata/fakeCore.js"
   },
   "dependencies": {
     "ciftools": "0.2.5",

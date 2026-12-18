@@ -7,7 +7,7 @@ const { getRequestContext } = require('../services/requestContext');
 const siteConfig = require('../services/siteConfig');
 const { today } = require('../services/dates');
 const siteSettings = require('../services/siteSettings');
-const { staffOnly } = require('../services/staffOnly');
+const { staffOnly } = require('../services/roles');
 
 // Used whenever a user has no alphapulldown_settings row yet, so GET always
 // returns something PUT can upsert without the frontend special-casing "no

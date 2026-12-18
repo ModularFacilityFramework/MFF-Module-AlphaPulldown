@@ -4,11 +4,12 @@
 // Administrators and developers read every project. Seeing is all it is: what
 // changes or starts something stays with the user who made it.
 const science = require('./scienceProjects');
+const { isAdministrator } = require('./roles');
 const storage = require('./projectStorage');
 const { httpError } = require('./httpError');
 
 // administrator and developer (the same two roles as for old projects)
-const seesAll = user => science.isStaff(user);
+const seesAll = user => isAdministrator(user);
 
 const isOwner = (req, row) => Number(row.owner_id) === Number(req.user.id);
 

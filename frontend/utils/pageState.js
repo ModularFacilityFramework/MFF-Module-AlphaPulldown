@@ -1,22 +1,17 @@
 // Page state that survives leaving a page, reloading and logging out, per
 // user: the selected tab, project, target, filters, search text, open
 // sections and unsaved drafts. Every component in this module goes through
-// this one file.
-//
-// It uses core's shared helper, coreApi.usePageState (per user, saved in the
-// browser at once and on the server). On an older core without it, it falls
-// back to plain browser storage keyed by module and user id, so the pages
-// behave the same either way. Storage can be blocked, full or empty, so every
-// fallback read and write is wrapped and the page works without it.
+// this one file. It is core's shared helper, coreApi.usePageState (per user,
+// saved in the browser at once and on the server); the module keeps none of
+// its own.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { holdReloadWhile, tooBigForPageState } from './reloadHold';
 
-const PageContext = createContext({ scope: 'anonymous', core: null });
+const PageContext = createContext({ core: null });
 
-// Wraps the module. `coreApi` is what core gave it; `userId` the logged-in
-// user's id (only the fallback needs it).
-export function PageStateProvider({ coreApi, userId, children }) {
-  const value = useMemo(() => ({ scope: userId ? String(userId) : 'anonymous', core: coreApi || null }), [coreApi, userId]);
+// Wraps the module. `coreApi` is what core gave it.
+export function PageStateProvider({ coreApi, children }) {
+  const value = useMemo(() => ({ core: coreApi || null }), [coreApi]);
   return <PageContext.Provider value={value}>{children}</PageContext.Provider>;
 }
 
@@ -25,65 +20,13 @@ export function useCoreApi() {
   return useContext(PageContext).core;
 }
 
-function fallbackKey(scope, key) {
-  return `mff:alphapulldown:${scope}:${key}`;
-}
-
-function readFallback(scope, key, initial) {
-  try {
-    const raw = window.localStorage.getItem(fallbackKey(scope, key));
-    return raw === null ? initial : JSON.parse(raw);
-  } catch (err) {
-    return initial;
-  }
-}
-
-function writeFallback(scope, key, value) {
-  try {
-    if (value === undefined || value === null) window.localStorage.removeItem(fallbackKey(scope, key));
-    else window.localStorage.setItem(fallbackKey(scope, key), JSON.stringify(value));
-  } catch (err) {
-    // storage unavailable: the page keeps working, it just forgets
-  }
-}
-
-// Same shape as core's hook: [value, setValue, reset].
-function useFallbackState(scope, key, initial, validate) {
-  const [value, setValue] = useState(() => {
-    const kept = readFallback(scope, key, initial);
-    return typeof validate === 'function' && !validate(kept) ? initial : kept;
-  });
-  const update = useCallback(next => {
-    setValue(prev => {
-      const resolved = typeof next === 'function' ? next(prev) : next;
-      writeFallback(scope, key, resolved);
-      return resolved;
-    });
-  }, [scope, key]);
-  const reset = useCallback(() => {
-    writeFallback(scope, key, null);
-    setValue(initial);
-  }, [scope, key, initial]);
-  return [value, update, reset];
-}
-
 // Like useState, but remembered under `key` for the current user. `key` is
 // "what" the state is, e.g. 'library:query'; it is stored as
 // alphapulldown.<key> (letters, digits and _ . : - only). `validate`
 // (optional function) rejects a remembered value that no longer fits.
-function useCoreImpl(ctx, key, initial, validate) {
-  return ctx.core.usePageState(`alphapulldown.${key}`, initial, validate);
-}
-
-function useFallbackImpl(ctx, key, initial, validate) {
-  return useFallbackState(ctx.scope, key, initial, validate);
-}
-
+// Same shape as useState: [value, setValue, reset].
 export function usePageState(key, initial, validate) {
-  const ctx = useContext(PageContext);
-  // Which helper is in use never changes while the module is mounted.
-  const useImpl = ctx.core && typeof ctx.core.usePageState === 'function' ? useCoreImpl : useFallbackImpl;
-  return useImpl(ctx, key, initial, validate);
+  return useContext(PageContext).core.usePageState(`alphapulldown.${key}`, initial, validate);
 }
 
 // Unsaved form edits. `base` is what the server held when the edits began

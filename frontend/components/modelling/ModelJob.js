@@ -3,7 +3,7 @@
 // and the job's logs. Nothing here sends the user to the ABCFold module.
 import React, { useEffect, useMemo, useState } from 'react';
 import styles from '../../styles/SequencesTab.module.css';
-import { usePageState } from '../../utils/pageState';
+import { usePageState, useCoreApi } from '../../utils/pageState';
 import OpenInMoorhen, { moorhenName } from '../OpenInMoorhen';
 import { HelpIcon } from '../../utils/help';
 import modelStyles from '../../styles/ModelJob.module.css';
@@ -12,7 +12,6 @@ import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { formatScore } from '../../utils/screenPatterns';
 import { engineLabel, jobStateText } from '../../utils/modelling';
 import StructureView from './StructureView';
-import LogViewer from '../LogViewer';
 
 const message = err => err.response?.data?.error || err.message;
 const keyOf = (engine, m) => `${engine}:${m.seed}:${m.sample}`;
@@ -27,6 +26,7 @@ function save(name, blob) {
 }
 
 function Log({ api, base, which }) {
+  const { LogViewer } = useCoreApi().ui;
   const [log, setLog] = useState(null);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -43,8 +43,7 @@ function Log({ api, base, which }) {
   if (!log.text) return <p className={styles.muted}>This log is empty or not written yet.</p>;
   return (
     <div>
-      {log.truncated && <p className={styles.hint}>Only the end of the log is shown.</p>}
-      <LogViewer text={log.text} />
+      <LogViewer text={log.text} cut={log.truncated} maxLines={5000} label="Log" />
     </div>
   );
 }

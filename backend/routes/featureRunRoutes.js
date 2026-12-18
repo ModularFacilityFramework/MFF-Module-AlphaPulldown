@@ -9,7 +9,7 @@ const path = require('path');
 const files = require('../services/workspaceFiles');
 const storage = require('../services/projectStorage');
 const { makeHelpers, httpError } = require('../services/routeHelpers');
-const { isStaffUser } = require('../services/staffOnly');
+const { isStaff } = require('../services/roles');
 const serviceSettings = require('../services/serviceSettings');
 const { msaProfile } = require('../services/speedProfiles');
 const { loadSamples } = require('../services/speedRecorder');
@@ -38,7 +38,6 @@ module.exports = function buildRouter(coreApi) {
   const runs = createFeatureRuns(coreApi, db);
   const databases = createDbJobs(coreApi, db, coreApi.databaseJobOptions);
   const gate = [coreApi.authenticateToken, coreApi.requirePage('precompute')];
-  const isStaff = isStaffUser;
 
   async function libraryConfig() {
     const config = await db(conn => library.loadConfig(conn));

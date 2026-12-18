@@ -5,7 +5,7 @@
 const express = require('express');
 const fs = require('fs').promises;
 const { makeHelpers, httpError } = require('../services/routeHelpers');
-const { isStaffUser, staffOnly } = require('../services/staffOnly');
+const { isStaff, staffOnly } = require('../services/roles');
 const dbs = require('../services/geneticDbs');
 const createDbJobs = require('../services/dbJobs');
 
@@ -59,7 +59,7 @@ module.exports = function buildRouter(coreApi) {
   router.get('/genetic-databases', ...gate, handle('Failed to list the genetic databases', async (req, res) => {
     const root = jobs.database();
     if (!await fs.stat(root).then(s => s.isDirectory(), () => false)) throw httpError(503, 'The genetic database folder is not there.');
-    const staff = isStaffUser(req.user);
+    const staff = isStaff(req.user);
     const history = await jobList(root, await names(), staff);
     const outside = await jobs.outside(root);
     const list = await dbs.listDatabases(root, { counter, remote });
@@ -121,7 +121,7 @@ module.exports = function buildRouter(coreApi) {
   router.post('/genetic-databases/:id/check', ...gate, staffChange, startJob('check'));
 
   router.get('/genetic-database-jobs', ...gate, handle('Failed to read the history', async (req, res) => {
-    res.json({ jobs: await jobList(jobs.database(), await names(), isStaffUser(req.user)) });
+    res.json({ jobs: await jobList(jobs.database(), await names(), isStaff(req.user)) });
   }));
 
   router.post('/genetic-database-jobs/:id/stop', ...gate, staffChange, handle('Failed to stop the job', async (req, res) => {

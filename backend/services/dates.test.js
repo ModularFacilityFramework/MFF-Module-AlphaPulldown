@@ -3,13 +3,14 @@ const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
 const server = require('./dates');
+const fakeCore = require('./testdata/fakeCore');
 
 // The screen's helper is an ES module with no imports: load its source as it
 // is, without the export keywords.
 function screenDates() {
   const source = fs.readFileSync(path.join(__dirname, '../../frontend/utils/dates.js'), 'utf8').replace(/^export /gm, '');
   // eslint-disable-next-line no-new-func
-  return new Function(`${source}\nreturn { setCoreDates, formatDate, formatDateTime, typedDateToIso };`)();
+  return new Function(`${source}\nreturn { setCoreDates, formatDate, formatDateTime };`)();
 }
 
 const CASES = [
@@ -33,6 +34,7 @@ const CASES = [
 
 test('dates read day month year, on the server and on screen alike', () => {
   const screen = screenDates();
+  screen.setCoreDates(fakeCore.dates);
   for (const [value, shown] of CASES) {
     assert.strictEqual(server.formatDate(value), shown, `server: ${String(value)}`);
     assert.strictEqual(screen.formatDate(value), shown, `screen: ${String(value)}`);
@@ -40,21 +42,13 @@ test('dates read day month year, on the server and on screen alike', () => {
 });
 
 test('a time is shown as dd/MM/yyyy HH:mm, and a day alone gets no made-up time', () => {
-  const { formatDateTime } = screenDates();
+  const screen = screenDates();
+  screen.setCoreDates(fakeCore.dates);
+  const { formatDateTime } = screen;
   assert.strictEqual(formatDateTime(new Date(2026, 10, 3, 7, 4, 59)), '03/11/2026 07:04');
   assert.strictEqual(formatDateTime(new Date(2026, 10, 3, 23, 0).toISOString()), '03/11/2026 23:00');
   assert.strictEqual(formatDateTime('2026-11-03'), '03/11/2026');
   assert.strictEqual(formatDateTime(null), '');
-});
-
-test('a typed day-month-year date is stored as ISO, and only when it is real', () => {
-  const { typedDateToIso } = screenDates();
-  assert.strictEqual(typedDateToIso('01/02/2050'), '2050-02-01');
-  assert.strictEqual(typedDateToIso(' 1/2/2050 '), '2050-02-01');
-  assert.strictEqual(typedDateToIso('29/02/2028'), '2028-02-29');
-  for (const bad of ['31/02/2050', '12/13/2050', '01/02/50', '2050-02-01', '01/02/205', '']) {
-    assert.strictEqual(typedDateToIso(bad), null, bad);
-  }
 });
 
 // Core's formatter as mff-core describes it: '' for whatever is not a date.
@@ -70,7 +64,7 @@ function fakeCoreDates(seen) {
   };
 }
 
-test('core\'s formatter is used when core has one', () => {
+test('core\'s formatter is the one used', () => {
   const screen = screenDates();
   const seen = [];
   screen.setCoreDates(fakeCoreDates(seen));
@@ -88,7 +82,7 @@ test('core\'s formatter is used when core has one', () => {
     assert.strictEqual(server.formatDate('2026-13-45'), '');
     assert.strictEqual(server.today(), '2031-02-03');
   } finally {
-    server.setCoreDates(undefined);
+    server.setCoreDates(fakeCore.dates);
   }
 });
 

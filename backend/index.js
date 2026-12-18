@@ -8,6 +8,7 @@ const createPool = require('./config/database');
 const { lazyPool } = require('./services/lazyPool');
 const scienceMove = require('./services/scienceMove');
 const dates = require('./services/dates');
+const roles = require('./services/roles');
 const siteConfig = require('./services/siteConfig');
 const featureSetIdentity = require('./services/featureSetIdentity');
 const candidateLists = require('./services/candidateLists');
@@ -31,6 +32,7 @@ const dailyReport = require('./services/dailyReport');
 
 module.exports = function register(coreApi) {
   dates.setCoreDates(coreApi.dates);
+  roles.useCore(coreApi);
   // The library and genetic database folders come from core's .env.
   siteConfig.init(coreApi);
   // createPool needs coreApi.getModuleConfig(), which is only bound to this
