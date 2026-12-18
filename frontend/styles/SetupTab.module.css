@@ -53,33 +53,8 @@
   color: var(--ink);
 }
 
-.hint {
-  font-size: 14px;
-  color: var(--ink-muted);
-  margin: 0 0 8px;
-}
-
-.loading {
-  text-align: center;
-  padding: 20px;
-}
-
-.errorBanner {
-  text-align: center;
-  padding: 20px;
-  color: var(--danger);
-  background-color: var(--surface-alt);
-  border-radius: 4px;
-  margin: 10px 0;
-}
-
 .fieldError {
   color: var(--danger);
-  font-size: 13px;
-}
-
-.success {
-  color: var(--status-ok);
   font-size: 13px;
 }
 

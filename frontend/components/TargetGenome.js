@@ -66,7 +66,7 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, onChoose }) {
 
   return (
     <div>
-      {!genome && <p className={shared.hint}>No genome yet. Chains can only be confirmed as coming from a genome once there is one.</p>}
+      {!genome && <p className="mff-hint">No genome yet. Chains can only be confirmed as coming from a genome once there is one.</p>}
       {genome && (
         <div className={styles.genomeCard}>
           <strong>{genome.organism}</strong>
@@ -79,35 +79,35 @@ function TargetGenome({ api, stateKey, genome, chains, readOnly, onChoose }) {
 
       {!readOnly && (
         <>
-          <form className={shared.controls} onSubmit={find}>
+          <form className="mff-toolbar" onSubmit={find}>
             <input
-              className={shared.inputWide}
+              className={`mff-input ${shared.inputWide}`}
               type="text"
               placeholder="Organism name, taxon id or proteome id (UP...)"
               value={text}
               onChange={e => setText(e.target.value)}
             />
-            <button type="submit" className={shared.btnBlue} disabled={busy || !text.trim()}>{busy ? 'Searching...' : 'Search genomes'}</button>
+            <button type="submit" className="mff-btn mff-btn-primary mff-btn-small" disabled={busy || !text.trim()}>{busy ? 'Searching...' : 'Search genomes'}</button>
             {taxa.length > 0 && (
-              <button type="button" className={shared.btnGray} onClick={suggest} disabled={busy}>Suggest from my chains</button>
+              <button type="button" className="mff-btn mff-btn-small" onClick={suggest} disabled={busy}>Suggest from my chains</button>
             )}
           </form>
-          {error && <p className={shared.errorText}>{error}</p>}
+          {error && <p className="mff-danger-text">{error}</p>}
           <ProteomeSearchSummary found={hits} shown={items.length} finding={busy} onMore={search.more} />
           {hits && (
-            <div className={shared.tableWrapper}>
-              {items.length === 0 ? <p className={shared.empty}>No proteome found.</p> : (
-                <table className={shared.table}>
-                  <thead><tr><th /><SortHeader table={found} column="kind">Type</SortHeader><SortHeader table={found} column="upid">Proteome</SortHeader><SortHeader table={found} column="organism">Organism</SortHeader><SortHeader table={found} column="taxon">Taxon</SortHeader><SortHeader table={found} column="proteins" className={shared.numeric}>Proteins</SortHeader><SortHeader table={found} column="reviewed">Reviewed, unreviewed</SortHeader><SortHeader table={found} column="library">Shared library</SortHeader></tr></thead>
+            <div className="mff-table-wrap">
+              {items.length === 0 ? <p className="mff-empty">No proteome found.</p> : (
+                <table className="mff-table">
+                  <thead><tr><th /><SortHeader table={found} column="kind">Type</SortHeader><SortHeader table={found} column="upid">Proteome</SortHeader><SortHeader table={found} column="organism">Organism</SortHeader><SortHeader table={found} column="taxon">Taxon</SortHeader><SortHeader table={found} column="proteins" className="mff-num">Proteins</SortHeader><SortHeader table={found} column="reviewed">Reviewed, unreviewed</SortHeader><SortHeader table={found} column="library">Shared library</SortHeader></tr></thead>
                   <tbody>
                     {found.rows.map(item => (
                       <tr key={item.upid}>
-                        <td><button type="button" className={shared.btnGreen} onClick={() => choose(item)}>Use</button></td>
+                        <td><button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => choose(item)}>Use</button></td>
                         <td>{KIND_TEXT[kindOf(item)]}</td>
-                        <td className={shared.mono}>{item.upid}</td>
+                        <td className="mff-mono">{item.upid}</td>
                         <td>{item.organism}</td>
                         <td>{item.taxId}</td>
-                        <td className={shared.numeric}>{count(item.proteinCount)}</td>
+                        <td className="mff-num">{count(item.proteinCount)}</td>
                         <td>{splitText(item.reviewedCount, item.unreviewedCount)}</td>
                         <td>{describeLibrary(item.inLibrary)}</td>
                       </tr>

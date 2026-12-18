@@ -3,7 +3,6 @@
 // marked "outside the genome" in the screen's results and their features are
 // made for this project alone.
 import React, { useState } from 'react';
-import shared from '../../styles/SequencesTab.module.css';
 import { usePageState } from '../../utils/pageState';
 import { count } from '../../utils/libraryFormat';
 import { HelpTip } from '../../utils/help';
@@ -75,45 +74,45 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
 
   return (
     <div data-outside>
-      <p className={shared.hint}>
+      <p className="mff-hint">
         A protein that is not in the genome&apos;s proteome (a colicin, a toxin of another species, a designed binder). It is screened like the others,
         marked &quot;outside the genome&quot; in the results, and its features are made for this project alone.
       </p>
-      {problem && <p className={shared.errorText} role="alert">{problem}</p>}
+      {problem && <p className="mff-danger-text" role="alert">{problem}</p>}
       {!readOnly && (
         <>
-          <div className={shared.controls}>
-            <input className={shared.input} aria-label="UniProt accession" placeholder="UniProt accession, e.g. P00646" value={accession} onChange={e => setAccession(e.target.value)} />
-            <button type="button" className={shared.btnGray} disabled={busy || !accession.trim() || full} onClick={lookUp}>{busy ? 'Looking...' : 'Look up'}</button>
+          <div className="mff-toolbar">
+            <input className="mff-input" aria-label="UniProt accession" placeholder="UniProt accession, e.g. P00646" value={accession} onChange={e => setAccession(e.target.value)} />
+            <button type="button" className="mff-btn mff-btn-small" disabled={busy || !accession.trim() || full} onClick={lookUp}>{busy ? 'Looking...' : 'Look up'}</button>
             <HelpTip tab="baits" tipKey="outside_lookup" anchor="outside" />
           </div>
           {found && (
-            <div className={shared.controls}>
+            <div className="mff-toolbar">
               <span>{`${found.accession}: ${found.name || found.entry}, ${found.organism}, ${count(found.length)} residues`}</span>
-              <button type="button" className={shared.btnBlue} onClick={addFound}>Add to the list</button>
+              <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={addFound}>Add to the list</button>
             </div>
           )}
-          <div className={shared.controls}>
-            <input className={shared.input} aria-label="Name of the pasted protein" placeholder="Name of your own sequence" maxLength={60} value={name} onChange={e => setName(e.target.value)} />
+          <div className="mff-toolbar">
+            <input className="mff-input" aria-label="Name of the pasted protein" placeholder="Name of your own sequence" maxLength={60} value={name} onChange={e => setName(e.target.value)} />
           </div>
-          <textarea className={shared.textarea} aria-label="Pasted sequence" placeholder="Paste a sequence (plain or FASTA)" rows={3} value={pasted} onChange={e => setPasted(e.target.value)} />
-          <div className={shared.controls}>
-            <button type="button" className={shared.btnGray} disabled={!pasted.trim() || full} onClick={addPasted}>Add the pasted sequence</button>
+          <textarea className="mff-input mff-input-block mff-mono" aria-label="Pasted sequence" placeholder="Paste a sequence (plain or FASTA)" rows={3} value={pasted} onChange={e => setPasted(e.target.value)} />
+          <div className="mff-toolbar">
+            <button type="button" className="mff-btn mff-btn-small" disabled={!pasted.trim() || full} onClick={addPasted}>Add the pasted sequence</button>
             <HelpTip tab="baits" tipKey="outside_paste" anchor="outside" />
           </div>
         </>
       )}
-      {full && <p className={shared.hint}>{`A list holds at most ${MAX_OUTSIDE} proteins from outside the genome.`}</p>}
+      {full && <p className="mff-hint">{`A list holds at most ${MAX_OUTSIDE} proteins from outside the genome.`}</p>}
       {list.length > 0 && (
-        <div className={shared.tableWrapper}>
+        <div className="mff-table-wrap">
           <HelpTip tab="baits" tipKey="outside_table" anchor="outside" />
-          <table className={shared.table}>
+          <table className="mff-table">
             <thead>
               <tr>
                 <SortHeader table={table} column="name">Name</SortHeader>
                 <SortHeader table={table} column="accession">UniProt</SortHeader>
                 <SortHeader table={table} column="organism">Organism</SortHeader>
-                <SortHeader table={table} column="length" className={shared.numeric}>Residues</SortHeader>
+                <SortHeader table={table} column="length" className="mff-num">Residues</SortHeader>
                 <th aria-label="Remove" />
               </tr>
             </thead>
@@ -121,10 +120,10 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
               {table.rows.map(p => (
                 <tr key={p.sequence}>
                   <td title={p.description}>{p.name}</td>
-                  <td className={shared.mono}>{p.accession}</td>
+                  <td className="mff-mono">{p.accession}</td>
                   <td>{p.organism}</td>
-                  <td className={shared.numeric}>{count(p.sequence.length)}</td>
-                  <td>{!readOnly && <button type="button" className={shared.btnGray} onClick={() => onChange(list.filter(x => x.sequence !== p.sequence))}>Remove</button>}</td>
+                  <td className="mff-num">{count(p.sequence.length)}</td>
+                  <td>{!readOnly && <button type="button" className="mff-btn mff-btn-small" onClick={() => onChange(list.filter(x => x.sequence !== p.sequence))}>Remove</button>}</td>
                 </tr>
               ))}
             </tbody>

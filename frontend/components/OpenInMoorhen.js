@@ -4,11 +4,9 @@
 // 1 to 50 files, .cif or .pdb, 200 MB together.
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import styles from '../styles/SequencesTab.module.css';
 
 const MAX_FILES = 50;
 const MAX_TOTAL = 200 * 1024 * 1024;
-const noAccess = () => ({ loading: false, visible: false });
 
 // Letters, digits and . _ - only, as Moorhen wants file names.
 export function moorhenName(...parts) {
@@ -20,8 +18,7 @@ export const extensionOf = text => (/^\s*data_|_atom_site\./m.test(String(text).
 
 // Does this person have Moorhen?
 export function useHasMoorhen(coreApi) {
-  const useAccess = coreApi && typeof coreApi.useModuleAccess === 'function' ? coreApi.useModuleAccess : noAccess;
-  const access = useAccess('moorhen');
+  const access = coreApi.useModuleAccess('moorhen');
   return !access.loading && !!access.visible;
 }
 
@@ -57,8 +54,8 @@ function OpenInMoorhen({ coreApi, projectId, getFiles, label, disabled }) {
   };
   return (
     <span data-open-moorhen>
-      <button type="button" className={styles.btnGray} disabled={disabled || state.busy} onClick={open}>{state.busy ? 'Opening…' : label}</button>
-      {state.error && <span className={styles.errorText} role="alert">{` ${state.error}`}</span>}
+      <button type="button" className="mff-btn mff-btn-small" disabled={disabled || state.busy} onClick={open}>{state.busy ? 'Opening…' : label}</button>
+      {state.error && <span className="mff-danger-text" role="alert">{` ${state.error}`}</span>}
     </span>
   );
 }

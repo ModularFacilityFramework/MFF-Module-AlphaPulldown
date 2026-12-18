@@ -24,8 +24,8 @@ function Sets({ sets, updating, busy, locked, onRedo, onStop }) {
   }, { rememberAs: 'alphapulldown.databases.templates' });
   const columns = [['organism', 'Proteome'], ['featureSet', 'Feature set'], ['features', 'Features'], ['older', 'Older than the PDB files'], ['state', 'Now']];
   return (
-    <div className={styles.tableWrapper}>
-      <table className={styles.table}>
+    <div className="mff-table-wrap">
+      <table className="mff-table">
         <thead>
           <tr>
             {columns.map(([key, label]) => <SortHeader key={key} table={table} column={key} label={label}>{label}</SortHeader>)}
@@ -36,30 +36,30 @@ function Sets({ sets, updating, busy, locked, onRedo, onStop }) {
           {table.rows.map(s => (
             <tr key={s.runId} data-set={s.featureSet}>
               <td>{s.organism || s.upid}</td>
-              <td className={styles.mono}>{s.featureSet}</td>
+              <td className="mff-mono">{s.featureSet}</td>
               <td>{count(s.features)}</td>
               <td>{count(s.older)}</td>
               <td>
                 {going(s) ? (
                   <>
                     <div>{s.mode === 'templates' ? 'redoing templates' : 'precomputing features'}{s.state === 'stopping' ? ', stopping' : ''}</div>
-                    <div className={styles.muted}>{proteinsLine(s)}</div>
-                    <div className={styles.muted}>{jobsLine(s)}</div>
+                    <div className="mff-muted">{proteinsLine(s)}</div>
+                    <div className="mff-muted">{jobsLine(s)}</div>
                   </>
                 ) : s.mode === 'templates' && (
                   <>
                     <div>{`templates ${s.state}`}</div>
-                    <div className={styles.muted}>{proteinsLine(s)}</div>
+                    <div className="mff-muted">{proteinsLine(s)}</div>
                   </>
                 )}
-                {s.problem && <div className={styles.errorText}>{s.problem}</div>}
+                {s.problem && <div className="mff-danger-text">{s.problem}</div>}
               </td>
               <td>
                 {going(s) ? (
                   // a precompute is stopped where it is run, on the Library tab
-                  s.mode === 'templates' && <button type="button" className={styles.btnRed} disabled={locked || busy || s.state === 'stopping'} onClick={() => onStop(s)}>Stop</button>
+                  s.mode === 'templates' && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" disabled={locked || busy || s.state === 'stopping'} onClick={() => onStop(s)}>Stop</button>
                 ) : (
-                  <button type="button" className={s.older && !updating ? styles.btnBlue : styles.btnGray} disabled={locked || busy || updating || !s.older} onClick={() => onRedo(s)}>
+                  <button type="button" className={s.older && !updating ? 'mff-btn mff-btn-primary mff-btn-small' : 'mff-btn mff-btn-small'} disabled={locked || busy || updating || !s.older} onClick={() => onRedo(s)}>
                     Redo templates
                   </button>
                 )}
@@ -120,10 +120,10 @@ function TemplateRedo({ api, updating, canRedo }) {
   return (
     <div>
       <h4 className={styles.sectionTitle}>Redo templates <HelpIcon page="databases" anchor="redo-templates" label="Help on redoing templates" /></h4>
-      {data && <p className={styles.muted}>{`The PDB files here last changed on ${formatDateTime(data.pdbChangedAt)}. Features made before that used the older ones.`}</p>}
-      {updating && <p className={styles.muted}>Wait for the PDB update to end.</p>}
-      {error && <div className={styles.errorBanner} role="alert">{error}</div>}
-      {data && (data.sets.length === 0 ? <p className={styles.muted}>No feature set has been precomputed yet.</p>
+      {data && <p className="mff-muted">{`The PDB files here last changed on ${formatDateTime(data.pdbChangedAt)}. Features made before that used the older ones.`}</p>}
+      {updating && <p className="mff-muted">Wait for the PDB update to end.</p>}
+      {error && <div className="mff-error" role="alert">{error}</div>}
+      {data && (data.sets.length === 0 ? <p className="mff-muted">No feature set has been precomputed yet.</p>
         : <Sets sets={data.sets} updating={updating} busy={busy} locked={canRedo === false} onRedo={redo} onStop={s => act(api.post(`/alphapulldown/feature-runs/${s.runId}/stop`))} />)}
     </div>
   );

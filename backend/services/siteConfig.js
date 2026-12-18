@@ -25,7 +25,7 @@ function setStored(values) {
 
 // Called once from register(coreApi).
 function init(coreApi) {
-  getConfig = () => (typeof coreApi.getModuleConfig === 'function' ? coreApi.getModuleConfig() || {} : {});
+  getConfig = () => coreApi.getModuleConfig() || {};
 }
 
 // One value, as { dir, problem }. problem is words for people, naming the key.

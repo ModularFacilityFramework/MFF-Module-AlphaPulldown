@@ -78,7 +78,7 @@ function describeHeld(rows, { featureSets, usedBy, disk }) {
   const card = cardOf(meta, first);
   const uni = meta.uniprot || {};
   const release = first.release_name;
-  const releaseDateIso = uni.releaseDateIso || dates.fromUniprot(first.release_date) || '';
+  const releaseDateIso = uni.releaseDateIso || dates.toIso(first.release_date) || '';
   return {
     upid: first.upid,
     release,

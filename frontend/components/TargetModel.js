@@ -8,7 +8,6 @@ import React, { useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { formatDate, formatDateTime } from '../utils/dates';
-import shared from '../styles/SequencesTab.module.css';
 import styles from '../styles/TargetTab.module.css';
 
 const STATUS_WORDS = {
@@ -70,32 +69,32 @@ function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession
             <strong>{`${model.sourceLabel}${model.modelId ? ` ${model.modelId}` : ''}${model.version ? `, version ${formatDate(model.version)}` : ''}`}</strong>
             {model.filename ? ` - file ${model.filename}` : ''}
             {model.state === 'accepted'
-              ? <span className={`${shared.chip} ${shared.chipGreen}`}> accepted {formatDateTime(model.acceptedAt)}</span>
-              : <span className={`${shared.chip} ${shared.chipAmber}`}> waiting for your check</span>}
+              ? <span className={`mff-chip mff-chip mff-chip-ok`}> accepted {formatDateTime(model.acceptedAt)}</span>
+              : <span className={`mff-chip mff-chip mff-chip-warn`}> waiting for your check</span>}
           </div>
-          <div className={shared.muted}>
+          <div className="mff-muted">
             {[model.title, model.method, `obtained ${formatDateTime(model.fetchedAt)}`, model.format === 'pdb' ? 'PDB format' : 'mmCIF', `SHA-256 ${model.sha256.slice(0, 12)}...`].filter(Boolean).join(' - ')}
           </div>
         </div>
       )}
 
       {model && (
-        <div className={shared.tableWrapper}>
-          <table className={shared.table}>
-            <thead><tr><SortHeader table={matches} column="chain">Bait chain</SortHeader><SortHeader table={matches} column="modelChain">Model chain</SortHeader><SortHeader table={matches} column="how">How they match</SortHeader><SortHeader table={matches} column="identity" className={shared.numeric}>Identity</SortHeader><SortHeader table={matches} column="coverage" className={shared.numeric}>Coverage</SortHeader></tr></thead>
+        <div className="mff-table-wrap">
+          <table className="mff-table">
+            <thead><tr><SortHeader table={matches} column="chain">Bait chain</SortHeader><SortHeader table={matches} column="modelChain">Model chain</SortHeader><SortHeader table={matches} column="how">How they match</SortHeader><SortHeader table={matches} column="identity" className="mff-num">Identity</SortHeader><SortHeader table={matches} column="coverage" className="mff-num">Coverage</SortHeader></tr></thead>
             <tbody>
               {matches.rows.map(m => (
                 <tr key={m.chain}>
                   <td>{m.chain}</td>
                   <td>{m.modelChain || '-'}</td>
                   <td>{STATUS_WORDS[m.status] || m.status}</td>
-                  <td className={shared.numeric}>{m.modelChain ? `${Math.round(m.identity * 1000) / 10}%` : ''}</td>
-                  <td className={shared.numeric}>{m.modelChain ? `${Math.round(m.coverage * 1000) / 10}%` : ''}</td>
+                  <td className="mff-num">{m.modelChain ? `${Math.round(m.identity * 1000) / 10}%` : ''}</td>
+                  <td className="mff-num">{m.modelChain ? `${Math.round(m.coverage * 1000) / 10}%` : ''}</td>
                 </tr>
               ))}
             </tbody>
           </table>
-          <p className={shared.muted}>
+          <p className="mff-muted">
             {`The model holds ${model.chains.length} protein chain${model.chains.length === 1 ? '' : 's'}: ${model.chains.map(c => `${c.id} (${c.length} residues)`).join(', ')}. `}
             {model.covers ? 'It covers every chain of the bait.' : 'It does not cover every chain of the bait.'}
             {' It is kept with the bait and is not used for structure prediction.'}
@@ -104,47 +103,47 @@ function TargetModel({ api, stateKey, targetId, canChange, model, firstAccession
       )}
 
       {!readOnly && model && !replacing && (
-        <div className={shared.controls}>
+        <div className="mff-toolbar">
           {model.state !== 'accepted' && (
-            <button type="button" className={shared.btnGreen} disabled={!canChange || !!busy} onClick={() => run('accept', () => api.post(`${base}/accept`, {}))}>
+            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={!canChange || !!busy} onClick={() => run('accept', () => api.post(`${base}/accept`, {}))}>
               Accept this model
             </button>
           )}
-          <button type="button" className={shared.btnGray} disabled={!canChange || !!busy} onClick={() => setReplacing(true)}>Use another model</button>
-          <button type="button" className={shared.btnRed} disabled={!canChange || !!busy} onClick={() => run('remove', () => api.delete(base))}>Remove model</button>
+          <button type="button" className="mff-btn mff-btn-small" disabled={!canChange || !!busy} onClick={() => setReplacing(true)}>Use another model</button>
+          <button type="button" className="mff-btn mff-btn-danger mff-btn-small" disabled={!canChange || !!busy} onClick={() => run('remove', () => api.delete(base))}>Remove model</button>
         </div>
       )}
 
       {!readOnly && showForms && (
         <>
-          {!canChange && <p className={shared.hint}>Save the bait first (including any changes to its chains); then add a model.</p>}
-          <div className={shared.controls}>
-            <input className={shared.input} type="text" placeholder="PDB entry, e.g. 1CRN" value={pdbId} maxLength={4} onChange={e => setPdbId(e.target.value)} />
-            <button type="button" className={shared.btnBlue} disabled={!canChange || !!busy || !pdbId.trim()} onClick={() => run('pdb', () => api.post(`${base}/fetch`, { source: 'pdb', id: pdbId.trim() }))}>
+          {!canChange && <p className="mff-hint">Save the bait first (including any changes to its chains); then add a model.</p>}
+          <div className="mff-toolbar">
+            <input className="mff-input" type="text" placeholder="PDB entry, e.g. 1CRN" value={pdbId} maxLength={4} onChange={e => setPdbId(e.target.value)} />
+            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={!canChange || !!busy || !pdbId.trim()} onClick={() => run('pdb', () => api.post(`${base}/fetch`, { source: 'pdb', id: pdbId.trim() }))}>
               {busy === 'pdb' ? 'Fetching...' : 'Fetch from the PDB'}
             </button>
           </div>
-          <div className={shared.controls}>
-            <input className={shared.input} type="text" placeholder={firstAccession ? `UniProt accession, e.g. ${firstAccession}` : 'UniProt accession'} value={afAccession} onChange={e => setAfAccession(e.target.value)} />
-            {firstAccession && !afAccession && <button type="button" className={shared.btnGray} onClick={() => setAfAccession(firstAccession)}>{`Use ${firstAccession}`}</button>}
-            <button type="button" className={shared.btnBlue} disabled={!canChange || !!busy || !afAccession.trim()} onClick={() => run('af', () => api.post(`${base}/fetch`, { source: 'alphafold_db', id: afAccession.trim() }))}>
+          <div className="mff-toolbar">
+            <input className="mff-input" type="text" placeholder={firstAccession ? `UniProt accession, e.g. ${firstAccession}` : 'UniProt accession'} value={afAccession} onChange={e => setAfAccession(e.target.value)} />
+            {firstAccession && !afAccession && <button type="button" className="mff-btn mff-btn-small" onClick={() => setAfAccession(firstAccession)}>{`Use ${firstAccession}`}</button>}
+            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={!canChange || !!busy || !afAccession.trim()} onClick={() => run('af', () => api.post(`${base}/fetch`, { source: 'alphafold_db', id: afAccession.trim() }))}>
               {busy === 'af' ? 'Fetching...' : 'Fetch from AlphaFold DB'}
             </button>
           </div>
-          <div className={shared.controls}>
-            <select className={shared.select} value={uploadSource} onChange={e => setUploadSource(e.target.value)}>
+          <div className="mff-toolbar">
+            <select className="mff-input" value={uploadSource} onChange={e => setUploadSource(e.target.value)}>
               <option value="upload">A model file (mmCIF or PDB)</option>
               <option value="abcfold">A model predicted with ABCFold</option>
             </select>
-            <label className={shared.btnGreen}>
+            <label className="mff-btn mff-btn-primary mff-btn-small">
               {busy === 'upload' ? 'Reading...' : 'Upload model'}
               <input type="file" accept=".cif,.mmcif,.pdb,.ent,.txt" onChange={upload} disabled={!canChange || !!busy} style={{ display: 'none' }} />
             </label>
-            {replacing && <button type="button" className={shared.btnGray} onClick={() => setReplacing(false)}>Keep the current model</button>}
+            {replacing && <button type="button" className="mff-btn mff-btn-small" onClick={() => setReplacing(false)}>Keep the current model</button>}
           </div>
         </>
       )}
-      {error && <p className={shared.errorText}>{error}</p>}
+      {error && <p className="mff-danger-text">{error}</p>}
     </div>
   );
 }

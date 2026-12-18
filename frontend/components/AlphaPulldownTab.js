@@ -89,20 +89,10 @@ const TABS = [
 ];
 
 // Which of those the user may use, by core's page access: undefined while core
-// has not answered, null where there is nothing to hide (or an older core).
-function useCoreAccess(coreApi) {
+// has not answered, null where there is nothing to hide.
+function useCorePages(coreApi) {
   const { loading, pages } = coreApi.useModuleAccess('alphapulldown');
   return loading ? undefined : pages;
-}
-
-function useNoCoreAccess() {
-  return null;
-}
-
-function useCorePages(coreApi) {
-  // which one is used never changes while the module is mounted
-  const useImpl = typeof coreApi.useModuleAccess === 'function' ? useCoreAccess : useNoCoreAccess;
-  return useImpl(coreApi);
 }
 
 // Everything under the project tabs. `selection` is core's account of the open
@@ -187,7 +177,7 @@ function ProjectPage({ coreApi, selection, corePages, canAdminister }) {
     });
   }
 
-  // corePages: the pages core lets this user use (null: core does not say, show all)
+  // corePages: the pages core lets this user use (null: nothing to hide, show all)
   const visibleTabs = TABS.filter(tab => !corePages || corePages.includes(tab.key));
   if (canAdminister) visibleTabs.push({ key: 'speed', label: 'Speed statistics', component: SpeedTab });
 
@@ -204,25 +194,27 @@ function ProjectPage({ coreApi, selection, corePages, canAdminister }) {
   const requested = visibleTabs.find(t => t.key === activeTab);
   const fallback = (requested && visibleTabs.find(t => t.key === 'target')) || visibleTabs.find(t => !isLocked(t)) || visibleTabs[0];
   const currentTab = requested && !isLocked(requested) ? requested : fallback;
-  if (!currentTab) return <div className={styles.loading}>You don&apos;t have access to any tab in this module.</div>;
+  if (!currentTab) return <div className="mff-loading">You don&apos;t have access to any tab in this module.</div>;
 
   const ActiveComponent = currentTab.component;
   const needsProject = !!currentTab.needsProject;
 
   return (
     <div>
-      {loaded && targetState.error && <p className={styles.error}>{targetState.error}</p>}
-      {loaded && targetState.readOnlyReason && !(currentProject && currentProject.isTemplate) && <p className={styles.error}>{targetState.readOnlyReason}</p>}
-      {notice && <p className={styles.error}>{notice}</p>}
+      {loaded && targetState.error && <p className="mff-danger-text">{targetState.error}</p>}
+      {loaded && targetState.readOnlyReason && !(currentProject && currentProject.isTemplate) && <p className="mff-danger-text">{targetState.readOnlyReason}</p>}
+      {notice && <p className="mff-danger-text">{notice}</p>}
 
-      <div className={styles.tabBar}>
+      <div className="mff-tabs" role="tablist">
         {visibleTabs.map(tab => {
           const locked = isLocked(tab);
-          const classes = [styles.tabButton, tab.key === currentTab.key ? styles.tabButtonActive : '', locked ? targetStyles.tabLocked : ''];
+          const classes = ['mff-tab', locked ? targetStyles.tabLocked : ''];
           return (
             <button
               key={tab.key}
               type="button"
+              role="tab"
+              aria-selected={tab.key === currentTab.key}
               className={classes.filter(Boolean).join(' ')}
               onClick={() => { if (!locked) setActiveTab(tab.key); }}
               aria-disabled={locked}
@@ -247,9 +239,9 @@ function ProjectPage({ coreApi, selection, corePages, canAdminister }) {
           />
         )}
         {(needsProject || currentTab.usesTarget) && !selection.ready && !projectId ? null : needsProject && !projectId ? (
-          <div className={styles.empty}>Open a project tab above to begin.</div>
+          <div className="mff-empty">Open a project tab above to begin.</div>
         ) : currentTab.usesTarget && projectId && !loaded ? (
-          <div className={styles.loading}>Loading...</div>
+          <div className="mff-loading">Loading...</div>
         ) : (
           <ActiveComponent
             coreApi={coreApi}
@@ -272,7 +264,7 @@ function ProjectPage({ coreApi, selection, corePages, canAdminister }) {
 
 function AlphaPulldownPages({ coreApi }) {
   const { api } = coreApi;
-  const ProjectTabs = coreApi.ui && coreApi.ui.ProjectTabs;
+  const { ProjectTabs } = coreApi.ui;
   const [canAdminister, setCanAdminister] = useState(null); // null: not answered yet
   const corePages = useCorePages(coreApi);
 
@@ -282,8 +274,7 @@ function AlphaPulldownPages({ coreApi }) {
       .catch(() => setCanAdminister(false));
   }, [api]);
 
-  if (!ProjectTabs) return <p className={styles.error}>This MFF-core is too old for AlphaPulldown: project tabs need core 0.1.227 or later.</p>;
-  if (canAdminister === null || corePages === undefined) return <div className={styles.loading}>Loading...</div>;
+  if (canAdminister === null || corePages === undefined) return <div className="mff-loading">Loading...</div>;
   return (
     <ProjectTabs rememberAs="alphapulldown.projects" moduleId="alphapulldown">
       {selection => <ProjectPage coreApi={coreApi} selection={selection} corePages={corePages} canAdminister={canAdminister} />}

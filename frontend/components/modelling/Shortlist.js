@@ -103,45 +103,45 @@ function Shortlist({ coreApi, screen, canEdit, onChanged }) {
     iptm: { value: r => r.criteria.iptm, type: 'number' }
   }, { rememberAs: 'alphapulldown.modelling.shortlist' });
 
-  if (error && !data) return <p className={styles.errorText}>{error}</p>;
-  if (!data) return <p className={styles.muted}>Reading the shortlist…</p>;
+  if (error && !data) return <p className="mff-danger-text">{error}</p>;
+  if (!data) return <p className="mff-muted">Reading the shortlist…</p>;
   return (
     <div>
       <h4 className={styles.sectionTitle}>Shortlist <HelpIcon page="modelling" anchor="shortlist" label="Help on the shortlist" /></h4>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         The folds that pass the limits are ranked by how they stand among all the folds of the screen on the interface scores
         (interface ipTM, ipSAE, pDockQ2 and interface PAE, each by rank, then averaged), so no single score decides. The best go on. You can add or remove any fold by hand.
       </p>
-      <div className={styles.controls}>
+      <div className="mff-toolbar">
         {FIELDS.map(f => (
           <label key={f.key}><HelpTip tab="modelling" tipKey={f.tipKey}>{f.label}</HelpTip>{' '}
-            <input className={styles.input} style={{ width: '5em' }} inputMode="decimal" value={fields[f.key] === undefined ? '' : fields[f.key]} disabled={locked} onChange={e => change(f.key, e.target.value)} aria-label={f.label} />
+            <input className="mff-input" style={{ width: '5em' }} inputMode="decimal" value={fields[f.key] === undefined ? '' : fields[f.key]} disabled={locked} onChange={e => change(f.key, e.target.value)} aria-label={f.label} />
           </label>
         ))}
-        <label className={styles.checkboxField}>
+        <label className="mff-check">
           <input type="checkbox" checked={data.rule.onePerCandidate} disabled={locked} onChange={e => save(ruleOf(fields, e.target.checked), data.added, data.removed)} />
           <HelpTip tab="modelling" tipKey="one_per_candidate"><span>One fold per candidate</span></HelpTip>
         </label>
-        {saving && <span className={styles.muted}>Saving…</span>}
+        {saving && <span className="mff-muted">Saving…</span>}
       </div>
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
+      {error && <p className="mff-danger-text" role="alert">{error}</p>}
       <p><strong>{`${count(data.members.length)} fold${data.members.length === 1 ? '' : 's'} on the shortlist`}</strong>{` of ${count(rows.length)} finished.`}</p>
-      {rows.length === 0 ? <p className={styles.muted}>No fold has finished yet.</p> : (
-        <div className={styles.tableWrapper}>
-          <table className={styles.table}>
+      {rows.length === 0 ? <p className="mff-muted">No fold has finished yet.</p> : (
+        <div className="mff-table-wrap">
+          <table className="mff-table">
             <thead>
               <tr>
                 <SortHeader table={table} column="member">On the list</SortHeader>
-                <SortHeader table={table} column="rank" className={styles.numeric}>Rank</SortHeader>
+                <SortHeader table={table} column="rank" className="mff-num">Rank</SortHeader>
                 <SortHeader table={table} column="candidate">Candidate</SortHeader>
                 <SortHeader table={table} column="description">Protein</SortHeader>
                 <SortHeader table={table} column="pattern">Fold</SortHeader>
-                <SortHeader table={table} column="composite" className={styles.numeric}>Combined</SortHeader>
-                <SortHeader table={table} column="interfaceIptm" className={styles.numeric}>Interface ipTM</SortHeader>
-                <SortHeader table={table} column="ipsae" className={styles.numeric}>ipSAE</SortHeader>
-                <SortHeader table={table} column="pdockq2" className={styles.numeric}>pDockQ2</SortHeader>
-                <SortHeader table={table} column="pae" className={styles.numeric}>Interface PAE min</SortHeader>
-                <SortHeader table={table} column="iptm" className={styles.numeric}>ipTM</SortHeader>
+                <SortHeader table={table} column="composite" className="mff-num">Combined</SortHeader>
+                <SortHeader table={table} column="interfaceIptm" className="mff-num">Interface ipTM</SortHeader>
+                <SortHeader table={table} column="ipsae" className="mff-num">ipSAE</SortHeader>
+                <SortHeader table={table} column="pdockq2" className="mff-num">pDockQ2</SortHeader>
+                <SortHeader table={table} column="pae" className="mff-num">Interface PAE min</SortHeader>
+                <SortHeader table={table} column="iptm" className="mff-num">ipTM</SortHeader>
                 <th>Why not</th>
               </tr>
             </thead>
@@ -149,16 +149,16 @@ function Shortlist({ coreApi, screen, canEdit, onChanged }) {
               {table.rows.map(r => (
                 <tr key={r.ord}>
                   <td><input type="checkbox" checked={r.member} disabled={locked} onChange={() => toggleMember(r.ord)} aria-label={`Fold of ${r.candidate} on the shortlist`} /></td>
-                  <td className={styles.numeric}>{r.rank === null ? '' : r.rank}</td>
-                  <td className={styles.mono}>{r.candidate}</td>
+                  <td className="mff-num">{r.rank === null ? '' : r.rank}</td>
+                  <td className="mff-mono">{r.candidate}</td>
                   <td>{r.fold.candidateDescription}</td>
                   <td title={r.fold.spec}>{r.fold.pattern}</td>
-                  <td className={styles.numeric}>{formatScore(r.composite)}</td>
-                  <td className={styles.numeric}>{formatScore(r.criteria.interfaceIptm)}</td>
-                  <td className={styles.numeric}>{formatScore(r.criteria.ipsae)}</td>
-                  <td className={styles.numeric}>{formatScore(r.criteria.pdockq2)}</td>
-                  <td className={styles.numeric}>{formatScore(r.criteria.pae, 1)}</td>
-                  <td className={styles.numeric}>{formatScore(r.criteria.iptm)}</td>
+                  <td className="mff-num">{formatScore(r.composite)}</td>
+                  <td className="mff-num">{formatScore(r.criteria.interfaceIptm)}</td>
+                  <td className="mff-num">{formatScore(r.criteria.ipsae)}</td>
+                  <td className="mff-num">{formatScore(r.criteria.pdockq2)}</td>
+                  <td className="mff-num">{formatScore(r.criteria.pae, 1)}</td>
+                  <td className="mff-num">{formatScore(r.criteria.iptm)}</td>
                   <td>{r.passes ? '' : r.why.join('; ')}</td>
                 </tr>
               ))}

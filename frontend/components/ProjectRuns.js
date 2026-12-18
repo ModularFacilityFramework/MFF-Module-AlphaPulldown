@@ -3,7 +3,6 @@
 import React, { useEffect, useState } from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
 import { formatDateTime } from '../utils/dates';
-import shared from '../styles/SequencesTab.module.css';
 import { HelpIcon } from '../utils/help';
 
 const KINDS = { msa_run: 'MSA search', cofold_run: 'Structure prediction' };
@@ -30,21 +29,21 @@ function ProjectRuns({ api, projectId }) {
     created: { value: r => r.createdAt, type: 'date' }
   }, { rememberAs: 'alphapulldown.target.runs' });
 
-  if (error) return <p className={shared.errorText}>{error}</p>;
+  if (error) return <p className="mff-danger-text">{error}</p>;
   if (!runs) return null;
   return (
-    <div className={shared.panel}>
-      <h3 className={shared.panelTitle}>{`Earlier runs (${runs.length})`} <HelpIcon page="target" anchor="runs" label="Help on earlier runs" /></h3>
-      <p className={shared.hint}>Jobs of an earlier version of this module, shown as last seen. New jobs cannot be started yet.</p>
-      {runs.length === 0 ? <p className={shared.empty}>No earlier run.</p> : (
-        <div className={shared.tableWrapper}>
-          <table className={shared.table}>
-            <thead><tr><SortHeader table={table} column="kind">Kind</SortHeader><SortHeader table={table} column="number" className={shared.numeric}>Run</SortHeader><SortHeader table={table} column="state">State</SortHeader><SortHeader table={table} column="owner">Started by</SortHeader><SortHeader table={table} column="created">Started</SortHeader></tr></thead>
+    <div className="mff-box">
+      <h3 className="mff-box-title">{`Earlier runs (${runs.length})`} <HelpIcon page="target" anchor="runs" label="Help on earlier runs" /></h3>
+      <p className="mff-hint">Jobs of an earlier version of this module, shown as last seen. New jobs cannot be started yet.</p>
+      {runs.length === 0 ? <p className="mff-empty">No earlier run.</p> : (
+        <div className="mff-table-wrap">
+          <table className="mff-table">
+            <thead><tr><SortHeader table={table} column="kind">Kind</SortHeader><SortHeader table={table} column="number" className="mff-num">Run</SortHeader><SortHeader table={table} column="state">State</SortHeader><SortHeader table={table} column="owner">Started by</SortHeader><SortHeader table={table} column="created">Started</SortHeader></tr></thead>
             <tbody>
               {table.rows.map(r => (
                 <tr key={`${r.kind}-${r.id}`}>
                   <td>{KINDS[r.kind] || r.kind}</td>
-                  <td className={shared.numeric}>{r.id}</td>
+                  <td className="mff-num">{r.id}</td>
                   <td>{r.state}</td>
                   <td>{r.ownerName}</td>
                   <td>{formatDateTime(r.createdAt)}</td>

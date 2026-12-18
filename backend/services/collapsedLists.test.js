@@ -19,7 +19,7 @@ test('the collapsible list is closed at first and keeps its state for the user',
 test('every long candidate list sits inside it', () => {
   const places = {
     'components/CandidatesTab.js': /<CollapsibleList[^>]*>\s*<CandidateTable /,
-    'components/SummaryTab.js': /<CollapsibleList[^>]*>[\s\S]*<table className=\{styles\.table\}>[\s\S]*<\/CollapsibleList>\s*\{open && <Detail/
+    'components/SummaryTab.js': /<CollapsibleList[^>]*>[\s\S]*<table className="mff-table">[\s\S]*<\/CollapsibleList>\s*\{open && <Detail/
   };
   for (const [file, pattern] of Object.entries(places)) {
     assert.match(read(file), pattern, `${file} shows its candidate list outside CollapsibleList`);

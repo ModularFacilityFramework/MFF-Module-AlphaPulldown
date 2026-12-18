@@ -46,21 +46,21 @@ function ResultDetail({ coreApi, screen, fold, onClose }) {
       .catch(() => setError('The model file could not be read.'));
   };
   return (
-    <div ref={box} className={styles.panel} data-result>
+    <div ref={box} className="mff-box" data-result>
       <p>
         <strong>{pairName(fold)}</strong>{fold.candidateDescription ? ` · ${fold.candidateDescription}` : ''}{' '}
-        <button type="button" className={styles.btnGray} onClick={onClose}>Close</button>
+        <button type="button" className="mff-btn mff-btn-small" onClick={onClose}>Close</button>
       </p>
-      <p className={styles.hint}>{`${fold.pattern}, ${count(fold.residues)} residues, ${STATE_TEXT[fold.state] || fold.state}. Proteins: ${fold.spec}`}</p>
+      <p className="mff-hint">{`${fold.pattern}, ${count(fold.residues)} residues, ${STATE_TEXT[fold.state] || fold.state}. Proteins: ${fold.spec}`}</p>
       {named.length > 0 && <p>{named.map(([label, value]) => `${label} ${value}`).join(' · ')}{s.hasClash ? ' · clash' : ''}</p>}
       {judged.length > 0 && (
         <details>
           <summary>All AlphaJudge values</summary>
-          <p className={styles.hint}>{judged.map(([key, value]) => `${key} ${Number(value.toFixed(3))}`).join(' · ')}</p>
+          <p className="mff-hint">{judged.map(([key, value]) => `${key} ${Number(value.toFixed(3))}`).join(' · ')}</p>
         </details>
       )}
-      {s && s.model && <button type="button" className={styles.btnBlue} onClick={save}>Download the model</button>}
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
+      {s && s.model && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={save}>Download the model</button>}
+      {error && <p className="mff-danger-text" role="alert">{error}</p>}
     </div>
   );
 }
@@ -109,47 +109,47 @@ function Results({ coreApi, screen, canSend }) {
     pdockq2: { value: num(s => judgeValue(s.judge, PDOCKQ2)), type: 'number' }
   }, { rememberAs: 'alphapulldown.screen.results', defaultSort: BEST_FIRST });
 
-  if (error && !data) return <p className={styles.errorText}>{error}</p>;
-  if (!data) return <p className={styles.muted}>Reading the results…</p>;
+  if (error && !data) return <p className="mff-danger-text">{error}</p>;
+  if (!data) return <p className="mff-muted">Reading the results…</p>;
   const tickedDone = ticked.filter(ord => data.folds.some(f => f.ord === ord && f.state === 'done'));
   const opened = openOrd === null ? null : data.folds.find(f => f.ord === openOrd) || null;
   return (
     <div>
-      <div className={styles.controls}>
-        <label>State <select className={styles.select} value={stateFilter} onChange={e => setStateFilter(e.target.value)}>
+      <div className="mff-toolbar">
+        <label>State <select className="mff-input" value={stateFilter} onChange={e => setStateFilter(e.target.value)}>
           <option value="all">All</option>
           {Object.entries(STATE_TEXT).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
         </select></label>
-        <label>Search <input className={styles.input} type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
-        <label className={styles.checkboxField}><input type="checkbox" checked={hideControls} onChange={e => setHideControls(e.target.checked)} /><span>Hide the controls</span></label>
-        <button type="button" className={styles.btnGray} onClick={() => download(`${screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, foldsToCsv(table.rows))}>Download as CSV</button>
+        <label>Search <input className="mff-input" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
+        <label className="mff-check"><input type="checkbox" checked={hideControls} onChange={e => setHideControls(e.target.checked)} /><span>Hide the controls</span></label>
+        <button type="button" className="mff-btn mff-btn-small" onClick={() => download(`${screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, foldsToCsv(table.rows))}>Download as CSV</button>
         <SendTicked api={api} screen={screen} ticked={tickedDone} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
         <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={tickedDone.length === 0} label="Open the ticked in Moorhen" getFiles={() => fetchFoldModels(api, screen, data.folds.filter(f => tickedDone.includes(f.ord)))} />
       </div>
       <BestPanel api={api} screen={{ ...screen, counts: data.screen ? data.screen.counts : screen.counts }} canSend={canSend} refreshKey={sentCount} />
-      {data.truncated && <p className={styles.warningBanner}>Only the first folds are listed.</p>}
+      {data.truncated && <p className="mff-warning">Only the first folds are listed.</p>}
       <ResultsPlot folds={table.rows} openOrd={openOrd} onOpen={setOpenOrd} />
       {opened && <ResultDetail coreApi={coreApi} screen={screen} fold={opened} onClose={() => setOpenOrd(null)} />}
-      <p className={styles.hint}>
+      <p className="mff-hint">
         Interface ipTM is the best of the bait-candidate chain pairs and can be compared between folds of different sizes; the whole-complex ipTM cannot.
         ipSAE and pDockQ2 come from AlphaJudge. {count(table.rows.length)} of {count(data.folds.length)} folds shown.
       </p>
-      <div className={styles.tableWrapper}>
-        <table className={styles.table}>
+      <div className="mff-table-wrap">
+        <table className="mff-table">
           <thead>
             <tr>
               <th>Send</th>
               <SortHeader table={table} column="candidate">Candidate</SortHeader>
               <SortHeader table={table} column="description">Protein</SortHeader>
               <SortHeader table={table} column="pattern">Fold</SortHeader>
-              <SortHeader table={table} column="residues" className={styles.numeric}>Residues</SortHeader>
+              <SortHeader table={table} column="residues" className="mff-num">Residues</SortHeader>
               <SortHeader table={table} column="state">State</SortHeader>
-              <SortHeader table={table} column="interface" className={styles.numeric}>Interface ipTM</SortHeader>
-              <SortHeader table={table} column="ipsae" className={styles.numeric}>ipSAE</SortHeader>
-              <SortHeader table={table} column="pdockq2" className={styles.numeric}>pDockQ2</SortHeader>
-              <SortHeader table={table} column="pae" className={styles.numeric}>Interface PAE min</SortHeader>
-              <SortHeader table={table} column="iptm" className={styles.numeric}>ipTM</SortHeader>
-              <SortHeader table={table} column="ptm" className={styles.numeric}>pTM</SortHeader>
+              <SortHeader table={table} column="interface" className="mff-num">Interface ipTM</SortHeader>
+              <SortHeader table={table} column="ipsae" className="mff-num">ipSAE</SortHeader>
+              <SortHeader table={table} column="pdockq2" className="mff-num">pDockQ2</SortHeader>
+              <SortHeader table={table} column="pae" className="mff-num">Interface PAE min</SortHeader>
+              <SortHeader table={table} column="iptm" className="mff-num">ipTM</SortHeader>
+              <SortHeader table={table} column="ptm" className="mff-num">pTM</SortHeader>
             </tr>
           </thead>
           <tbody>
@@ -158,19 +158,19 @@ function Results({ coreApi, screen, canSend }) {
               return (
                 <tr key={f.ord}>
                   <td>{f.state === 'done' && <input type="checkbox" checked={ticked.includes(f.ord)} onChange={() => toggle(f.ord)} aria-label={`Send ${pairName(f)} to ABCFold`} />}</td>
-                  <td className={styles.mono}>
-                    <button type="button" className={styles.btnGray} aria-pressed={openOrd === f.ord} onClick={() => setOpenOrd(f.ord)}>{pairName(f)}</button>
+                  <td className="mff-mono">
+                    <button type="button" className="mff-btn mff-btn-small" aria-pressed={openOrd === f.ord} onClick={() => setOpenOrd(f.ord)}>{pairName(f)}</button>
                   </td>
                   <td>{f.candidateDescription}</td>
                   <td title={f.spec}>{f.pattern}</td>
-                  <td className={styles.numeric}>{count(f.residues)}</td>
+                  <td className="mff-num">{count(f.residues)}</td>
                   <td>{STATE_TEXT[f.state] || f.state}</td>
-                  <td className={styles.numeric}>{s ? formatScore(s.interfaceIptmBest) : ''}</td>
-                  <td className={styles.numeric}>{s ? formatScore(judgeValue(s.judge, IPSAE)) : ''}</td>
-                  <td className={styles.numeric}>{s ? formatScore(judgeValue(s.judge, PDOCKQ2)) : ''}</td>
-                  <td className={styles.numeric}>{s ? formatScore(s.interfacePaeMinBest, 1) : ''}</td>
-                  <td className={styles.numeric}>{s ? formatScore(s.iptm) : ''}</td>
-                  <td className={styles.numeric}>{s ? formatScore(s.ptm) : ''}</td>
+                  <td className="mff-num">{s ? formatScore(s.interfaceIptmBest) : ''}</td>
+                  <td className="mff-num">{s ? formatScore(judgeValue(s.judge, IPSAE)) : ''}</td>
+                  <td className="mff-num">{s ? formatScore(judgeValue(s.judge, PDOCKQ2)) : ''}</td>
+                  <td className="mff-num">{s ? formatScore(s.interfacePaeMinBest, 1) : ''}</td>
+                  <td className="mff-num">{s ? formatScore(s.iptm) : ''}</td>
+                  <td className="mff-num">{s ? formatScore(s.ptm) : ''}</td>
                 </tr>
               );
             })}
@@ -205,7 +205,7 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
   useEffect(() => { if (newestId) setOpenId(newestId); }, [newestId, setOpenId]);
 
   const act = (promise) => promise.then(load).catch(err => setError(message(err)));
-  if (screens === null) return error ? <p className={styles.errorText}>{error}</p> : null;
+  if (screens === null) return error ? <p className="mff-danger-text">{error}</p> : null;
   if (screens.length === 0) return null;
   // the results are there without a click: the chosen screen, else the newest
   // one with a finished fold
@@ -213,7 +213,7 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
   return (
     <div>
       <h4 className={styles.sectionTitle}>Screens of this bait <HelpIcon page="alphapulldown" anchor="results" label="Help on the results" /></h4>
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
+      {error && <p className="mff-danger-text" role="alert">{error}</p>}
       <ul>
         {screens.map(s => {
           const c = s.counts;
@@ -225,14 +225,14 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
               {s.active ? (s.remaining && s.remaining.available ? ` · ${estimateText(s.remaining, true)}` : '') : finished > 0 ? ' · finished' : ''}
               {s.statusError ? ` · ${s.statusError}` : ''}{' '}
               {screens.length > 1 && (open.id === s.id
-                ? <span className={styles.muted}>Results below</span>
-                : <button type="button" className={styles.btnGray} onClick={() => setOpenId(s.id)}>Show results</button>)}{' '}
-              {canEdit !== false && s.canChange !== false && s.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}
-              {canEdit !== false && s.canChange !== false && !s.active && c.stopped > 0 && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`))}>{`Continue the ${count(c.stopped)} stopped fold${c.stopped === 1 ? '' : 's'}`}</button>}{' '}
-              {canEdit !== false && s.canChange !== false && !s.active && c.failed > 0 && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`, { failed: true }))}>{`Run the ${count(c.failed)} failed fold${c.failed === 1 ? '' : 's'} again`}</button>}{' '}
-              {canEdit !== false && s.canChange !== false && !s.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
+                ? <span className="mff-muted">Results below</span>
+                : <button type="button" className="mff-btn mff-btn-small" onClick={() => setOpenId(s.id)}>Show results</button>)}{' '}
+              {canEdit !== false && s.canChange !== false && s.active && <button type="button" className="mff-btn mff-btn-small" onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/cancel`))}>Stop</button>}{' '}
+              {canEdit !== false && s.canChange !== false && !s.active && c.stopped > 0 && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`))}>{`Continue the ${count(c.stopped)} stopped fold${c.stopped === 1 ? '' : 's'}`}</button>}{' '}
+              {canEdit !== false && s.canChange !== false && !s.active && c.failed > 0 && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => act(api.post(`/alphapulldown/screens/${s.id}/resume`, { failed: true }))}>{`Run the ${count(c.failed)} failed fold${c.failed === 1 ? '' : 's'} again`}</button>}{' '}
+              {canEdit !== false && s.canChange !== false && !s.active && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
               {(s.problems || []).map(p => (
-                <div key={p.batch} className={styles.errorText} data-problem>
+                <div key={p.batch} className="mff-danger-text" data-problem>
                   {`Batch ${p.batch}${p.jobId ? ` (Slurm job ${p.jobId})` : ''}, ${count(p.folds)} fold${p.folds === 1 ? '' : 's'} not finished: ${p.reason}`}
                 </div>
               ))}

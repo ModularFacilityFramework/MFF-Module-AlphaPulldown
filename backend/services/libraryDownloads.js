@@ -206,7 +206,7 @@ function createDownloads({ pool, library, libraryDir: getLibraryDir }) {
       }
 
       const downloadedAt = new Date().toISOString();
-      const releaseDateIso = dates.fromUniprot(got.releaseDate);
+      const releaseDateIso = dates.toIso(got.releaseDate);
       const metadata = {
         schema: 2,
         folder,

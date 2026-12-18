@@ -6,7 +6,6 @@
 import React from 'react';
 import { usePageState } from '../utils/pageState';
 import { count, percentText } from '../utils/libraryFormat';
-import styles from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 
 const GENERAL_ADVICE = 'In bacteria and parasites most proteins are unreviewed, so use "all". For well curated organisms such as human, '
@@ -41,7 +40,7 @@ function ProteinSetHelp({ proteome, advice }) {
           <li><strong>Reference or not:</strong> a reference proteome is the one UniProt chose to represent its species, usually the best annotated; others may be thinner, some with sequences only.</li>
         </ul>
       )}
-      {!open && <p className={styles.hint}>Open for what reviewed, unreviewed, isoforms and reference mean.</p>}
+      {!open && <p className="mff-hint">Open for what reviewed, unreviewed, isoforms and reference mean.</p>}
     </div>
   );
 }

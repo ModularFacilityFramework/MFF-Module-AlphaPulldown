@@ -29,10 +29,10 @@ function linkDir(workspacePath, link) {
 const keepLinkInside = link => !!link.storage_user_id && !sameUser(link.storage_user_id, link.owner_id);
 
 // Core's answer for a Science project's storage: { ownerId, workspace } or null
-// when core cannot say (an older core, the owner not known yet), in which case
+// when core cannot say (the owner not known yet), in which case
 // work stays in the caller's own storage as before.
 async function storageOf(coreApi, user, scienceId, { write = true } = {}) {
-  if (typeof coreApi.getProjectWorkspace !== 'function' || !scienceId) return null;
+  if (!scienceId) return null;
   let answer;
   try {
     answer = await coreApi.getProjectWorkspace(user, Number(scienceId), { forReading: !write });

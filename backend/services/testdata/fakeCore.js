@@ -10,6 +10,8 @@ const held = user => [...((user && user.roles) || []), ...(user && user.role ? [
 const isStaff = user => held(user).some(role => STAFF.includes(role));
 const isAdministrator = user => held(user).some(role => ADMINISTRATORS.includes(role));
 
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+
 const two = n => String(n).padStart(2, '0');
 
 // { y, m, d, hh, mm } of a value, or null when it is not a date. hh is null
@@ -27,6 +29,9 @@ function read(value) {
     if (iso[6]) return read(new Date(value));
     return { y: Number(iso[1]), m: Number(iso[2]), d: Number(iso[3]), hh: Number(iso[4]), mm: Number(iso[5]) };
   }
+  const names = /^(\d{1,2})[- ]([A-Za-z]+)[- ](\d{4})$/.exec(value.trim());
+  const month = names ? MONTHS.indexOf(names[2].toLowerCase()) + 1 : 0;
+  if (month > 0) return { y: Number(names[3]), m: month, d: Number(names[1]), hh: null, mm: null };
   const day = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim());
   return day ? { y: Number(day[3]), m: Number(day[2]), d: Number(day[1]), hh: null, mm: null } : null;
 }
@@ -40,6 +45,10 @@ const dates = {
     const p = read(value);
     if (!p) return empty;
     return `${two(p.d)}/${two(p.m)}/${p.y}${p.hh === null ? '' : ` ${two(p.hh)}:${two(p.mm)}`}`;
+  },
+  parseDisplayDate(text) {
+    const p = read(String(text));
+    return p && p.hh === null ? `${p.y}-${two(p.m)}-${two(p.d)}` : null;
   },
   toIsoDate(value) {
     const p = read(value);

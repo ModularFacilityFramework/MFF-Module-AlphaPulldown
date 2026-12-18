@@ -160,10 +160,6 @@ async function moveOnce(coreApi) {
 // modules register) and tries again, less and less often, until nothing is
 // left or MAX_RETRIES is reached.
 function start(coreApi, { log = console, schedule = setTimeout } = {}) {
-  if (typeof coreApi.callModuleAsUser !== 'function') {
-    log.warn('[alphapulldown] old projects cannot be moved to Science: this core has no callModuleAsUser.');
-    return;
-  }
   let attempt = 0;
   let lastPending = '';
   const later = delay => {

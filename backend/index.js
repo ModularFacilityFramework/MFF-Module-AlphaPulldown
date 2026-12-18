@@ -56,13 +56,11 @@ module.exports = function register(coreApi) {
   router.use(buildSpeedRouter(moduleApi));
   router.use(buildAdminRouter(moduleApi));
   router.use(buildGeneticDbRouter(moduleApi));
-  // This module's part of the daily report (core 0.1.379 on; an older core has no such function).
-  if (typeof coreApi.registerDailyReport === 'function') {
-    try {
-      coreApi.registerDailyReport(dailyReport.builder(moduleApi.pool), { area: 'prediction' });
-    } catch (err) {
-      console.error('[alphapulldown] daily report:', err.message);
-    }
+  // This module's part of the daily report.
+  try {
+    coreApi.registerDailyReport(dailyReport.builder(moduleApi.pool), { area: 'prediction' });
+  } catch (err) {
+    console.error('[alphapulldown] daily report:', err.message);
   }
   // Fix what names a feature set and record the database folder now in force
   // (the folder can move without renaming any set).

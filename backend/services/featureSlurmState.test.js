@@ -93,7 +93,7 @@ test('a batch a person sent again by hand is running, a preemption is counted wi
     assert.deepStrictEqual([row.state, row.ingested], ['PREEMPTED', 1]);
     assert.deepStrictEqual(runPlan.jobCounts(after.jobs, { attempts: after.attempts, unassigned: after.unassigned }).preempted, 2);
   } finally {
-    siteConfig.init({});
+    siteConfig.init({ getModuleConfig: () => ({}) });
     fs.rmSync(library, { recursive: true, force: true });
   }
 });
@@ -109,7 +109,7 @@ test('stopping a run does not try to cancel a job somebody sent by hand', async 
     assert.deepStrictEqual(called, []);
     assert.match(failures[0], /job 14920 was sent by hand/);
   } finally {
-    siteConfig.init({});
+    siteConfig.init({ getModuleConfig: () => ({}) });
     fs.rmSync(library, { recursive: true, force: true });
   }
 });
@@ -138,7 +138,7 @@ test('a job Slurm stopped for other work is sent again as a new job, its batch k
       assert.strictEqual(events.length, expected === 'WAITING' ? 1 : 0);
       assert.strictEqual(attempts.find(a => a.slurm_job_id === '14869').state, slurmState);
     } finally {
-      siteConfig.init({});
+      siteConfig.init({ getModuleConfig: () => ({}) });
       fs.rmSync(library, { recursive: true, force: true });
     }
   }
@@ -171,7 +171,7 @@ test('a preempted batch read to its end and never sent again is sent when no lat
       await createFeatureRuns(coreApi, fn => fn(conn)).refresh(1, { now: true });
       assert.deepStrictEqual([later, row.state], [later, later ? 'PREEMPTED' : 'WAITING']);
     } finally {
-      siteConfig.init({});
+      siteConfig.init({ getModuleConfig: () => ({}) });
       fs.rmSync(library, { recursive: true, force: true });
     }
   }

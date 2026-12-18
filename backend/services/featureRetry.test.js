@@ -140,7 +140,7 @@ test('the module tries a failed protein once, alone, with more memory', async ()
     const after = runPlan.counts(['P2'], new Set(), [...results, { name: 'P2', job_id: 6, status: 'oom', length: 8 }], new Set(), retries);
     assert.deepStrictEqual([after.counts.failed, after.failed[0].triedAgain], [1, true]);
   } finally {
-    siteConfig.init({});
+    siteConfig.init({ getModuleConfig: () => ({}) });
     fs.rmSync(library, { recursive: true, force: true });
   }
 });

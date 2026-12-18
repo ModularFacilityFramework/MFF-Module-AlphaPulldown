@@ -33,9 +33,3 @@ test('the reload is held only while asked, and released by what is returned', ()
   holdReloadWhile(core, true, 'why')();
   assert.deepStrictEqual(log, ['hold why', 'release']);
 });
-
-test('an older core without holds is left alone', () => {
-  const { holdReloadWhile } = reloadHold();
-  assert.strictEqual(holdReloadWhile({}, true, 'why'), undefined);
-  assert.strictEqual(holdReloadWhile(null, true, 'why'), undefined);
-});

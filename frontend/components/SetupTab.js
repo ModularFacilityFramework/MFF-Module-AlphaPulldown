@@ -109,8 +109,8 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
       .finally(() => setSaving(false));
   }
 
-  if (loading) return <div className={styles.loading}>Loading...</div>;
-  if (!form) return <div className={styles.errorBanner}>{error || 'Failed to load settings'}</div>;
+  if (loading) return <div className="mff-loading">Loading...</div>;
+  if (!form) return <div className="mff-error">{error || 'Failed to load settings'}</div>;
 
   const workspace = form.workspace || { active: false, path: null, reason: null };
 
@@ -120,7 +120,7 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
     {canAdminister && <ServiceSettings api={api} locked={canEdit === false} />}
     {canAdminister && <WeightsSettings api={api} locked={canEdit === false} />}
     <form className={styles.form} onSubmit={handleSubmit}>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         These are your own settings for the jobs of the AlphaPulldown step, which is not available yet: nothing here
         starts a job today. Precomputing a proteome&apos;s features (in the Library) is a facility service with its own
         settings. Account, email and every project&apos;s files come from your core account and core-provisioned
@@ -128,7 +128,7 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
       </p>
 
       {!workspace.active && (
-        <p className={styles.errorBanner}>
+        <p className="mff-error">
           Your workspace storage isn&apos;t available ({workspace.reason || 'unknown reason'}) — you
           can&apos;t write project files or run jobs until this is resolved. Contact an administrator.
         </p>
@@ -150,7 +150,7 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
         </label>
         {ENVIRONMENT_FIELDS.map(field => renderField(field, form, updateField))}
       </div>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         The step will build features with AlphaPulldown&apos;s AlphaFold 3 data pipeline, which searches local databases
         (it has no MMseqs2 mode). The database folder is the site's, set in core&apos;s .env, not here. Changing the
         template cut-off date (today unless you set one) starts a separate feature set; the old one is kept.
@@ -188,7 +188,7 @@ function SetupTab({ coreApi, canAdminister, canEdit }) {
       </div>
 
       {error && <p className={styles.fieldError}>{error}</p>}
-      {saved && <p className={styles.success}>Settings saved.</p>}
+      {saved && <p className="mff-ok">Settings saved.</p>}
 
       <button type="submit" className={styles.saveButton} disabled={saving || canEdit === false}>
         {saving ? 'Saving...' : 'Save settings'}
@@ -240,7 +240,7 @@ function LibrarySettings({ api, locked }) {
   return (
     <form className={styles.form} onSubmit={save}>
       <h4 className={styles.sectionTitle}>Shared library (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the shared library" /></h4>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         One folder holds every UniProt proteome and every feature set, one copy for all users. Where it is
         belongs to the site: it is set in core&apos;s .env (MODULE_ALPHAPULLDOWN_LIBRARY_DIR). The folder belongs
         to the account that runs mff-core, which alone writes there, except in features/: the accounts that run
@@ -256,7 +256,7 @@ function LibrarySettings({ api, locked }) {
       </div>
       {config && !config.configured && <p className={styles.fieldError}>{config.problem}</p>}
       {error && <p className={styles.fieldError}>{error}</p>}
-      {saved && <p className={styles.success}>Library settings saved.</p>}
+      {saved && <p className="mff-ok">Library settings saved.</p>}
       <button type="submit" className={styles.saveButton} disabled={locked || saving || !tag.trim()}>
         {saving ? 'Saving...' : 'Save library settings'}
       </button>
@@ -307,13 +307,13 @@ function WeightsSettings({ api, locked }) {
   return (
     <form className={styles.form} onSubmit={save}>
       <h4 className={styles.sectionTitle}>AlphaFold 2 parameters (administrators) <HelpIcon page="setup" anchor="af2-weights" label="Help on the AlphaFold 2 parameters" /></h4>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         The AlphaFold-Multimer predictor of the screen needs the AlphaFold 2 model parameters. Give the folder that
         holds <code>params/</code>; it must contain the five
         <code> params_model_N_multimer_v3.npz</code> files, which is checked when you save and before each run.
       </p>
       {site.fromEnv && (
-        <p className={styles.hint}>{`Core's .env sets this folder (${site.inForce}), and that value is used whatever is saved here.`}</p>
+        <p className="mff-hint">{`Core's .env sets this folder (${site.inForce}), and that value is used whatever is saved here.`}</p>
       )}
       <div className={styles.grid}>
         <label className={styles.field}>
@@ -322,9 +322,9 @@ function WeightsSettings({ api, locked }) {
         </label>
       </div>
       {!site.ok && !error && <p className={styles.fieldError}>{site.problem}</p>}
-      {site.ok && <p className={styles.success}>{`In use: ${site.inForce}; the five multimer v3 files are there.`}</p>}
+      {site.ok && <p className="mff-ok">{`In use: ${site.inForce}; the five multimer v3 files are there.`}</p>}
       {error && <p className={styles.fieldError}>{error}</p>}
-      {saved && <p className={styles.success}>Saved.</p>}
+      {saved && <p className="mff-ok">Saved.</p>}
       <button type="submit" className={styles.saveButton} disabled={locked || saving}>{saving ? 'Saving...' : 'Save the AlphaFold 2 folder'}</button>
     </form>
   );
@@ -380,7 +380,7 @@ function ServiceSettings({ api, locked }) {
   return (
     <form className={styles.form} onSubmit={save}>
       <h4 className={styles.sectionTitle}>Precompute service (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the precompute service" /></h4>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         What the cluster jobs of &quot;Precompute features&quot; ask for. They run as the facility&apos;s service account,
         whoever presses the button, so the environment named here must work for that account. They always go to the
         partition bulk, where any other job goes first.
@@ -401,7 +401,7 @@ function ServiceSettings({ api, locked }) {
         ))}
       </div>
       {error && <p className={styles.fieldError}>{error}</p>}
-      {saved && <p className={styles.success}>Service settings saved.</p>}
+      {saved && <p className="mff-ok">Service settings saved.</p>}
       <button type="submit" className={styles.saveButton} disabled={locked || saving}>{saving ? 'Saving...' : 'Save service settings'}</button>
     </form>
   );

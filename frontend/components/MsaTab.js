@@ -7,17 +7,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import MethodsPanel from './MethodsPanel';
 import ProvenanceView from './ProvenanceView';
 import { formatDuration } from './formatDuration';
-import { errorText, badgeClass as badgeClassFor, formatWhen } from './runUi';
+import { errorText, badgeClass, formatWhen } from './runUi';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { usePageState, useCoreApi } from '../utils/pageState';
 import styles from '../styles/MsaTab.module.css';
 
 const POLL_MS = 10000;
 const LOG_POLL_MS = 5000;
-
-function badgeClass(state) {
-  return badgeClassFor(styles, state);
-}
 
 function formatGB(memMB) {
   const gb = memMB / 1024;
@@ -31,13 +27,13 @@ function runSeconds(run) {
 }
 
 function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
-  if (!plan) return <div className={styles.panel}>Loading...</div>;
+  if (!plan) return <div className="mff-box">Loading...</div>;
   const r = plan.resources;
   const blocked = plan.problems.length > 0 || plan.toDo === 0 || !!plan.activeRun;
   return (
-    <div className={styles.panel}>
-      <h4 className={styles.panelTitle}>New run</h4>
-      {plan.problems.map(text => <p key={text} className={styles.warning}>{text}</p>)}
+    <div className="mff-box">
+      <h4 className="mff-box-title">New run</h4>
+      {plan.problems.map(text => <p key={text} className="mff-warning">{text}</p>)}
       {plan.proteins > 0 && (
         <>
           <p className={styles.summary}>
@@ -57,28 +53,28 @@ function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
         </>
       )}
       {plan.shared && plan.proteins > 0 && (
-        <p className={styles.hint}>Features are kept in one shared store, found by sequence, so a protein anybody has searched with these databases is not searched again.</p>
+        <p className="mff-hint">Features are kept in one shared store, found by sequence, so a protein anybody has searched with these databases is not searched again.</p>
       )}
       {!plan.shared && plan.library && plan.library.proteins > 0 && (
-        <p className={styles.hint}>
+        <p className="mff-hint">
           {`${plan.library.proteins.toLocaleString()} protein${plan.library.proteins === 1 ? '' : 's'} come from library proteomes: their features are built once into the shared library (${plan.library.proteomes.map(p => `${p.organism}, UniProt ${p.release}`).join('; ')}) and linked here, so nobody searches the same protein twice.`}
         </p>
       )}
       {plan.library && plan.library.ownProteins > 0 && plan.library.proteins > 0 && (
-        <p className={styles.hint}>{plan.shared ? `${plan.library.ownProteins.toLocaleString()} are your own sequences.` : `${plan.library.ownProteins.toLocaleString()} are your own sequences, searched into the project's folder.`}</p>
+        <p className="mff-hint">{plan.shared ? `${plan.library.ownProteins.toLocaleString()} are your own sequences.` : `${plan.library.ownProteins.toLocaleString()} are your own sequences, searched into the project's folder.`}</p>
       )}
-      {plan.activeRun && <p className={styles.warning}>A run for this project is still going (run {plan.activeRun.id}).</p>}
+      {plan.activeRun && <p className="mff-warning">A run for this project is still going (run {plan.activeRun.id}).</p>}
       {plan.toDo === 0 && plan.proteins > 0 && plan.problems.length === 0 && (
-        <p className={styles.hint}>Every protein already has its features - the next tab can start.</p>
+        <p className="mff-hint">Every protein already has its features - the next tab can start.</p>
       )}
-      <div className={styles.controls}>
+      <div className="mff-toolbar">
         {!plan.shared && (
-          <label className={styles.checkboxField}>
+          <label className="mff-check">
             <input type="checkbox" checked={redo} onChange={e => onRedo(e.target.checked)} />
             <span>Search again, even for your own proteins that already have features (shared library features are never rebuilt)</span>
           </label>
         )}
-        <button type="button" className={styles.btnGreen} onClick={onStart} disabled={blocked || starting}>
+        <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={onStart} disabled={blocked || starting}>
           {starting ? 'Submitting...' : 'Run'}
         </button>
       </div>
@@ -88,7 +84,7 @@ function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
           {Object.entries(plan.scripts).map(([name, text]) => (
             <div key={name}>
               <div className={styles.scriptName}>{name}</div>
-              <pre className={styles.pre}>{text}</pre>
+              <pre className="mff-pre">{text}</pre>
             </div>
           ))}
         </details>
@@ -105,12 +101,12 @@ function RunCard({ run, open, onToggle, onCancel, onDelete, busy, canAct = true 
     <div className={styles.runCard}>
       <div className={styles.runHeader}>
         <strong>{`Run ${run.id}`}</strong>
-        <span className={`${styles.badge} ${badgeClass(run.state)}`}>{run.state}</span>
-        {run.slurmJobId && <span className={styles.muted}>{`Slurm job ${run.slurmJobId}`}</span>}
-        <span className={styles.spacer} />
-        <button type="button" className={styles.btnBlue} onClick={onToggle}>{open ? 'Hide details' : 'Details'}</button>
-        {canAct && run.active && <button type="button" className={styles.btnRed} onClick={onCancel} disabled={busy}>Cancel</button>}
-        {canAct && !run.active && <button type="button" className={styles.btnGray} onClick={onDelete} disabled={busy}>Delete</button>}
+        <span className={badgeClass(run.state)}>{run.state}</span>
+        {run.slurmJobId && <span className="mff-muted">{`Slurm job ${run.slurmJobId}`}</span>}
+        <span className="mff-spacer" />
+        <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={onToggle}>{open ? 'Hide details' : 'Details'}</button>
+        {canAct && run.active && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" onClick={onCancel} disabled={busy}>Cancel</button>}
+        {canAct && !run.active && <button type="button" className="mff-btn mff-btn-small" onClick={onDelete} disabled={busy}>Delete</button>}
       </div>
       <div className={styles.bar}><div className={styles.barFill} style={{ width: `${percent}%` }} /></div>
       <div className={styles.runMeta}>
@@ -120,7 +116,7 @@ function RunCard({ run, open, onToggle, onCancel, onDelete, busy, canAct = true 
         {` · started ${formatWhen(run.startedAt || run.createdAt)}`}
         {seconds !== null ? ` · ${run.active ? 'running for' : 'took'} ${formatDuration(seconds)}` : ''}
       </div>
-      {run.statusError && <div className={styles.warning}>{`Could not refresh the state from Slurm: ${run.statusError}`}</div>}
+      {run.statusError && <div className="mff-warning">{`Could not refresh the state from Slurm: ${run.statusError}`}</div>}
     </div>
   );
 }
@@ -163,30 +159,30 @@ function RunDetail({ api, projectId, run }) {
   }, { rememberAs: 'alphapulldown.msa.failed' });
   return (
     <div className={styles.detail}>
-      {error && <p className={styles.errorText}>{error}</p>}
+      {error && <p className="mff-danger-text">{error}</p>}
       <ProvenanceView record={detail ? detail.provenance : run.provenance} />
       {failed.length > 0 && (
         <>
-          <h4 className={styles.panelTitle}>Proteins that failed</h4>
-          <table className={styles.table}>
-            <thead><tr><SortHeader table={failedTable} column="protein">Protein</SortHeader><SortHeader table={failedTable} column="length" className={styles.numeric}>Length</SortHeader><SortHeader table={failedTable} column="result">Result</SortHeader><SortHeader table={failedTable} column="seconds" className={styles.numeric}>Seconds</SortHeader><th /></tr></thead>
+          <h4 className="mff-box-title">Proteins that failed</h4>
+          <table className="mff-table">
+            <thead><tr><SortHeader table={failedTable} column="protein">Protein</SortHeader><SortHeader table={failedTable} column="length" className="mff-num">Length</SortHeader><SortHeader table={failedTable} column="result">Result</SortHeader><SortHeader table={failedTable} column="seconds" className="mff-num">Seconds</SortHeader><th /></tr></thead>
             <tbody>
               {failedTable.rows.map(f => (
                 <tr key={f.index}>
-                  <td className={styles.mono}>{f.name}</td>
-                  <td className={styles.numeric}>{`${f.length.toLocaleString()} aa`}</td>
+                  <td className="mff-mono">{f.name}</td>
+                  <td className="mff-num">{`${f.length.toLocaleString()} aa`}</td>
                   <td>{f.status === 'oom' ? 'Out of memory (killed)' : `Failed (exit ${f.exit})`}</td>
-                  <td className={styles.numeric}>{f.seconds.toLocaleString()}</td>
-                  <td><button type="button" className={styles.btnGray} onClick={() => { setProtein(String(f.index)); setFile('protein'); }}>Log</button></td>
+                  <td className="mff-num">{f.seconds.toLocaleString()}</td>
+                  <td><button type="button" className="mff-btn mff-btn-small" onClick={() => { setProtein(String(f.index)); setFile('protein'); }}>Log</button></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </>
       )}
-      <div className={styles.controls}>
+      <div className="mff-toolbar">
         <span>Log:</span>
-        <select className={styles.select} value={file} onChange={e => setFile(e.target.value)}>
+        <select className="mff-input" value={file} onChange={e => setFile(e.target.value)}>
           <option value="slurm.out">Job output (slurm.out)</option>
           <option value="slurm.err">Job errors (slurm.err)</option>
           {protein && <option value="protein">{`Protein ${protein} search`}</option>}
@@ -260,12 +256,12 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
   const base = `/alphapulldown/projects/${projectId}/msa/runs`;
   return (
     <div>
-      {error && <p className={styles.errorText}>{error}</p>}
+      {error && <p className="mff-danger-text">{error}</p>}
       {canEdit !== false && <PlanPanel plan={plan} redo={redo} onRedo={setRedo} onStart={start} starting={starting} />}
 
       <h4 className={styles.sectionTitle}>Runs</h4>
-      {runs === null && <p className={styles.muted}>Loading...</p>}
-      {runs !== null && runs.length === 0 && <p className={styles.empty}>No runs yet.</p>}
+      {runs === null && <p className="mff-muted">Loading...</p>}
+      {runs !== null && runs.length === 0 && <p className="mff-empty">No runs yet.</p>}
       {(runs || []).map(run => (
         <div key={run.id}>
           <RunCard

@@ -25,16 +25,16 @@ function ProteinPicker({ api, base, label, buttonText, onPick, chosen }) {
 
   return (
     <div>
-      <input className={shared.inputWide} aria-label={label} placeholder={label} value={query} onChange={e => setQuery(e.target.value)} />
-      {found && found.length === 0 && <p className={shared.muted}>No protein of this proteome matches.</p>}
+      <input className={`mff-input ${shared.inputWide}`} aria-label={label} placeholder={label} value={query} onChange={e => setQuery(e.target.value)} />
+      {found && found.length === 0 && <p className="mff-muted">No protein of this proteome matches.</p>}
       {found && found.length > 0 && (
         <ul className={styles.found}>
           {found.map(p => (
             <li key={p.accession}>
-              <button type="button" className={shared.btnGray} disabled={chosen.includes(p.accession)} onClick={() => onPick(p.accession)}>
+              <button type="button" className="mff-btn mff-btn-small" disabled={chosen.includes(p.accession)} onClick={() => onPick(p.accession)}>
                 {chosen.includes(p.accession) ? 'Chosen' : buttonText}
               </button>
-              <span>{[p.gene, p.locusTag, p.accession].filter(Boolean).join(' · ')} — {p.name} <span className={shared.muted}>({statusText(p.reviewed)})</span></span>
+              <span>{[p.gene, p.locusTag, p.accession].filter(Boolean).join(' · ')} — {p.name} <span className="mff-muted">({statusText(p.reviewed)})</span></span>
             </li>
           ))}
         </ul>

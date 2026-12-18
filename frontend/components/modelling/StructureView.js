@@ -3,7 +3,6 @@
 // It reads the model text it is given and nothing else.
 import React, { useMemo, useRef, useState } from 'react';
 import styles from '../../styles/ModelJob.module.css';
-import shared from '../../styles/SequencesTab.module.css';
 import { parseBackbone, project, band } from '../../utils/structureTrace';
 import { usePageState } from '../../utils/pageState';
 
@@ -44,7 +43,7 @@ function StructureView({ text, rememberAs }) {
     return out.sort((p, q) => p.z - q.z);
   }, [drawn, chains, colourBy]);
 
-  if (chains.length === 0) return <p className={shared.muted}>This model file has no backbone to draw.</p>;
+  if (chains.length === 0) return <p className="mff-muted">This model file has no backbone to draw.</p>;
   const onDown = e => { drag.current = { x: e.clientX, y: e.clientY, ...turn }; e.currentTarget.setPointerCapture(e.pointerId); };
   const onMove = e => {
     if (!drag.current) return;
@@ -53,14 +52,14 @@ function StructureView({ text, rememberAs }) {
   const onUp = () => { drag.current = null; };
   return (
     <div>
-      <div className={shared.controls}>
+      <div className="mff-toolbar">
         <label>Colour by{' '}
-          <select className={shared.select} value={colourBy} onChange={e => setColourBy(e.target.value)} aria-label="Colour the model by">
+          <select className="mff-input" value={colourBy} onChange={e => setColourBy(e.target.value)} aria-label="Colour the model by">
             <option value="chain">Chain</option>
             <option value="confidence">Confidence (pLDDT)</option>
           </select>
         </label>
-        <button type="button" className={shared.btnGray} onClick={() => setTurn(START)}>Reset the view</button>
+        <button type="button" className="mff-btn mff-btn-small" onClick={() => setTurn(START)}>Reset the view</button>
       </div>
       <svg className={styles.view} width={SIZE} height={SIZE} viewBox={`0 0 ${SIZE} ${SIZE}`} role="img" aria-label="Backbone of the model; drag to turn it"
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>

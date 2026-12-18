@@ -56,9 +56,9 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
   // Screens and runs already made are shown whatever else is missing: whoever reads the project sees them.
   if (!target || target.status !== 'confirmed') {
     return (
-      <div className={styles.panel}>
+      <div className="mff-box">
         <p>Confirm the bait first.</p>
-        {onNavigate && <button type="button" className={styles.btnBlue} onClick={() => onNavigate('target')}>Go to the Bait tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('target')}>Go to the Bait tab</button>}
         {target && <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />}
       </div>
     );
@@ -66,8 +66,8 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
   // the screens and runs made already show even when the saved lists cannot be read (and while they are read)
   if (lists === null) {
     return (
-      <div className={styles.panel}>
-        {error ? <p className={styles.errorText}>{error}</p> : <p className={styles.muted}>Reading the saved lists…</p>}
+      <div className="mff-box">
+        {error ? <p className="mff-danger-text">{error}</p> : <p className="mff-muted">Reading the saved lists…</p>}
         {project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
         <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
       </div>
@@ -75,9 +75,9 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
   }
   if (lists.length === 0) {
     return (
-      <div className={styles.panel}>
+      <div className="mff-box">
         <p>Save a list of candidates first: the features are made for the bait and for the proteins of one saved list.</p>
-        {onNavigate && <button type="button" className={styles.btnBlue} onClick={() => onNavigate('baits')}>Go to the Candidates tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('baits')}>Go to the Candidates tab</button>}
         {project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
         <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
       </div>
@@ -85,22 +85,22 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
   }
 
   return (
-    <div className={styles.panel}>
+    <div className="mff-box">
       <h4 className={styles.sectionTitle}>Features of the bait and the candidates <HelpIcon page="alphapulldown" label="Help on the features" /></h4>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         The screen needs the sequence searches of the bait and of every candidate. Those the shared library already has are used as they are;
         the others are computed once and added to the library, for everybody.
       </p>
-      <label className={styles.controls}>
+      <label className="mff-toolbar">
         <span>Candidates</span>
-        <select className={styles.select} value={chosen} onChange={e => setListId(Number(e.target.value))} aria-label="Saved list of candidates">
+        <select className="mff-input" value={chosen} onChange={e => setListId(Number(e.target.value))} aria-label="Saved list of candidates">
           {lists.map(l => <option key={l.id} value={l.id}>{`${l.name} (${count(l.entries)})${l.madeFor && l.madeForId !== targetId ? `, made on bait ${l.madeFor}` : ''}`}</option>)}
         </select>
       </label>
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
-      {preparing && <p className={styles.muted}>Looking at the proteins…</p>}
+      {error && <p className="mff-danger-text" role="alert">{error}</p>}
+      {preparing && <p className="mff-muted">Looking at the proteins…</p>}
       {prepared && !preparing && (
-        <p className={styles.muted} data-prepared>
+        <p className="mff-muted" data-prepared>
           {`${count(prepared.baitChains)} bait chain${prepared.baitChains === 1 ? '' : 's'} and ${count(prepared.candidates)} candidates`}
           {prepared.ownSequences > 0 ? `; ${count(prepared.ownSequences)} sequence${prepared.ownSequences === 1 ? ' is' : 's are'} not a protein of the proteome as it is` : ''}.
         </p>
@@ -108,7 +108,7 @@ function ScreenTab({ coreApi, project, target, canEdit, onNavigate }) {
       {prepared && !preparing && project && <MsaTab key={`${project.id}:${prepared.listId}`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={canEdit} />}
       {canEdit === false && project && <MsaTab key={`${project.id}:runs`} coreApi={coreApi} project={project} onChanged={prepare} canEdit={false} />}
       {prepared && !preparing && <ScreenPlanner key={`${target.id}:${prepared.listId}`} coreApi={coreApi} target={target} listId={prepared.listId} onStarted={setNewestId} />}
-      {canEdit === false && <p className={styles.hint}>{READ_ONLY_REASON}</p>}
+      {canEdit === false && <p className="mff-hint">{READ_ONLY_REASON}</p>}
       <ScreenRuns key={target.id} coreApi={coreApi} target={target} newestId={newestId} canEdit={canEdit} />
     </div>
   );

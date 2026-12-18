@@ -174,8 +174,8 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
   const dirtyNow = !!draft && !!payload && !payload.readOnly && snapshotOf(draft) !== saved;
   const genomeState = useGenomeFromChains({ api, draft, setDraft, enabled: !!payload && !payload.readOnly, check: dirtyNow, landed });
 
-  if (error && !payload) return <p className={shared.errorText}>{error}</p>;
-  if (!payload || !draft) return <div className={shared.empty}>Loading...</div>;
+  if (error && !payload) return <p className="mff-danger-text">{error}</p>;
+  if (!payload || !draft) return <div className="mff-empty">Loading...</div>;
 
   const readOnly = payload.readOnly;
   const target = payload.target;
@@ -234,34 +234,34 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
   return (
     <div>
       {readOnly && (
-        <div className={shared.warningBanner}>
+        <div className="mff-warning">
           <span>{`Read-only${payload.ownerName ? ` (bait made by ${payload.ownerName})` : ''}. ${payload.readOnlyReason || 'You cannot change this project.'}`}</span>
         </div>
       )}
-      {payload.itemWarning && <p className={shared.errorText}>{payload.itemWarning}</p>}
-      {!readOnly && payload.ownerName && <p className={shared.hint}>{`Made by ${payload.ownerName}. Everyone with write access to this project can change it.`}</p>}
+      {payload.itemWarning && <p className="mff-danger-text">{payload.itemWarning}</p>}
+      {!readOnly && payload.ownerName && <p className="mff-hint">{`Made by ${payload.ownerName}. Everyone with write access to this project can change it.`}</p>}
 
-      <div className={shared.panel}>
-        <h3 className={shared.panelTitle}>
+      <div className="mff-box">
+        <h3 className="mff-box-title">
           {'Bait '}
           {target ? (
-            <span className={`${shared.chip} ${target.status === 'confirmed' ? shared.chipGreen : shared.chipAmber}`}>
+            <span className={`mff-chip ${target.status === 'confirmed' ? 'mff-chip-ok' : 'mff-chip-warn'}`}>
               {target.status === 'confirmed' ? `confirmed ${formatDateTime(target.confirmedAt)}` : 'draft - saved, not confirmed'}
             </span>
-          ) : <span className={`${shared.chip} ${shared.chipAmber}`}>not saved yet</span>}
+          ) : <span className={`mff-chip mff-chip mff-chip-warn`}>not saved yet</span>}
           <HelpIcon page="target" anchor="chains" label="Help on chains" />
         </h3>
-        <p className={shared.hint}>
+        <p className="mff-hint">
           The protein or complex you are interested in: one chain or several. Start each chain from a UniProt ID or from your own sequence.
           The sequence in each box is exactly what is used, so edit it if you need to (for example to remove a signal peptide).
         </p>
-        <div className={shared.controls}>
-          <label className={shared.checkboxField}>
+        <div className="mff-toolbar">
+          <label className="mff-check">
             <span><HelpTip tab="target" tipKey="bait_name">Bait name</HelpTip></span>
-            <input className={shared.inputWide} type="text" value={draft.name} maxLength={255} disabled={readOnly} onChange={e => setDraft(prev => ({ ...prev, name: e.target.value }))} />
+            <input className={`mff-input ${shared.inputWide}`} type="text" value={draft.name} maxLength={255} disabled={readOnly} onChange={e => setDraft(prev => ({ ...prev, name: e.target.value }))} />
           </label>
         </div>
-        <p className={shared.hint}>{`Bait chains: ${chainSplit(draft.chains)}.`}</p>
+        <p className="mff-hint">{`Bait chains: ${chainSplit(draft.chains)}.`}</p>
         {draft.chains.map((chain, index) => (
           <TargetChain
             key={chain.key}
@@ -278,32 +278,32 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
           />
         ))}
         {!readOnly && (
-          <div className={shared.controls}>
-            <button type="button" className={shared.btnBlue} disabled={draft.chains.length >= 20} onClick={() => setDraft(prev => ({ ...prev, chains: [...prev.chains, blankChain()] }))}>
+          <div className="mff-toolbar">
+            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={draft.chains.length >= 20} onClick={() => setDraft(prev => ({ ...prev, chains: [...prev.chains, blankChain()] }))}>
               + Add a chain
             </button>
           </div>
         )}
       </div>
 
-      <div className={shared.panel}>
-        <h3 className={shared.panelTitle}>Genome (source organism) <HelpIcon page="target" anchor="genome" label="Help on the genome" /></h3>
-        <p className={shared.hint}>
+      <div className="mff-box">
+        <h3 className="mff-box-title">Genome (source organism) <HelpIcon page="target" anchor="genome" label="Help on the genome" /></h3>
+        <p className="mff-hint">
           The proteome the bait comes from, taken by itself from the first chain started from a UniProt ID; you can change it by hand. Each chain is
           checked against it, and the candidates will be picked from it. A chain that cannot be confirmed in this genome is flagged.
         </p>
-        {genomeState.busy && <p className={shared.hint}>{genomeState.busy}</p>}
-        {genomeState.error && <p className={shared.errorText}>{genomeState.error}</p>}
-        {!readOnly && pick && !pick.genome && <div className={shared.warningBanner}><span>{pick.reason}</span></div>}
+        {genomeState.busy && <p className="mff-hint">{genomeState.busy}</p>}
+        {genomeState.error && <p className="mff-danger-text">{genomeState.error}</p>}
+        {!readOnly && pick && !pick.genome && <div className="mff-warning"><span>{pick.reason}</span></div>}
         {draft.genome && draft.genome.via === 'chain' && (
-          <p className={shared.hint}>
+          <p className="mff-hint">
             {`Taken from UniProt entry ${draft.genome.fromAccession}${pick && pick.accession === draft.genome.fromAccession && pick.reason ? `: ${pick.reason}` : ''}.`}
           </p>
         )}
         {!readOnly && offered && (
-          <div className={shared.controls}>
-            <span className={shared.muted}>{`The entry ${offered.accession} belongs to ${offered.genome.organism} (${offered.genome.upid}).`}</span>
-            <button type="button" className={shared.btnGray} onClick={genomeState.takePick}>Use that proteome</button>
+          <div className="mff-toolbar">
+            <span className="mff-muted">{`The entry ${offered.accession} belongs to ${offered.genome.organism} (${offered.genome.upid}).`}</span>
+            <button type="button" className="mff-btn mff-btn-small" onClick={genomeState.takePick}>Use that proteome</button>
           </div>
         )}
         {draft.genome && <GenomeStatus key={draft.genome.upid} api={api} genome={draft.genome} readOnly={readOnly} onReady={genomeReady} />}
@@ -328,20 +328,20 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
       </div>
 
       {!readOnly && (
-        <div className={shared.controls}>
-          <button type="button" className={shared.btnGreen} onClick={save} disabled={!!busy || (!dirty && !!target) || unsavedChains > 0 || draft.chains.some(c => !c.sequence.trim())}>
+        <div className="mff-toolbar">
+          <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={save} disabled={!!busy || (!dirty && !!target) || unsavedChains > 0 || draft.chains.some(c => !c.sequence.trim())}>
             {busy === 'save' ? 'Saving...' : 'Save bait'}
           </button>
-          {target && <button type="button" className={shared.btnGray} onClick={() => run('check', () => api.post(`${base}/validate`, {}))} disabled={!!busy || dirty}>Check against the genome again</button>}
-          {dirty && <span className={shared.muted}>Unsaved changes. Saving also checks every chain against the genome.</span>}
-          {!dirty && target && <span className={shared.muted}>{`Saved ${formatDateTime(target.updatedAt)}. Checked ${formatDateTime(target.validatedAt) || 'not yet'}.`}</span>}
+          {target && <button type="button" className="mff-btn mff-btn-small" onClick={() => run('check', () => api.post(`${base}/validate`, {}))} disabled={!!busy || dirty}>Check against the genome again</button>}
+          {dirty && <span className="mff-muted">Unsaved changes. Saving also checks every chain against the genome.</span>}
+          {!dirty && target && <span className="mff-muted">{`Saved ${formatDateTime(target.updatedAt)}. Checked ${formatDateTime(target.validatedAt) || 'not yet'}.`}</span>}
         </div>
       )}
-      {error && <p className={shared.errorText}>{error}</p>}
+      {error && <p className="mff-danger-text">{error}</p>}
 
-      <div className={shared.panel}>
-        <h3 className={shared.panelTitle}>3D model of the bait (optional) <HelpIcon page="target" anchor="model" label="Help on the model" /></h3>
-        <p className={shared.hint}>
+      <div className="mff-box">
+        <h3 className="mff-box-title">3D model of the bait (optional) <HelpIcon page="target" anchor="model" label="Help on the model" /></h3>
+        <p className="mff-hint">
           A PDB entry, an AlphaFold database model, a model you ran with ABCFold, or your own file. It is checked against the chains and kept with the
           bait, but it is not used for folding: the bait and the candidates will be folded together.
         </p>
@@ -357,10 +357,10 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
         />
       </div>
 
-      <div className={shared.panel}>
-        <h3 className={shared.panelTitle}>Confirm the bait <HelpIcon page="target" anchor="confirm" label="Help on confirming" /></h3>
+      <div className="mff-box">
+        <h3 className="mff-box-title">Confirm the bait <HelpIcon page="target" anchor="confirm" label="Help on confirming" /></h3>
         {target && target.status === 'confirmed' && (
-          <p className={shared.hint}>
+          <p className="mff-hint">
             {'The bait is confirmed and the Candidates tab is open. Changing its chains or genome and saving reopens it for confirmation.'}
           </p>
         )}
@@ -375,7 +375,7 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
             {chimera.acknowledged ? (
               <p>{`Acknowledged ${formatDateTime(chimera.acknowledged.at)} and recorded with the bait.`}</p>
             ) : !readOnly && (
-              <label className={shared.checkboxField}>
+              <label className="mff-check">
                 <input type="checkbox" checked={acknowledged} onChange={e => setAcknowledged(e.target.checked)} disabled={dirty} />
                 <span>I understand this complex is chimeric and its results need a huge grain of salt. Go ahead.</span>
               </label>
@@ -383,27 +383,27 @@ function TargetEditor({ coreApi, projectId, targetId, canEdit, onChanged, onSave
           </div>
         )}
         {!readOnly && target && target.status !== 'confirmed' && (
-          <div className={shared.controls}>
+          <div className="mff-toolbar">
             <button
               type="button"
-              className={shared.btnGreen}
+              className="mff-btn mff-btn-primary mff-btn-small"
               disabled={!canConfirm || !!busy}
               onClick={() => run('confirm', () => api.post(`${base}/confirm`, { acknowledgeChimera: acknowledged }))}
             >
               {busy === 'confirm' ? 'Confirming...' : 'Confirm bait'}
             </button>
-            {dirty && <span className={shared.muted}>Save your changes first.</span>}
+            {dirty && <span className="mff-muted">Save your changes first.</span>}
           </div>
         )}
-        {!target && <p className={shared.hint}>Save the bait to be able to confirm it.</p>}
+        {!target && <p className="mff-hint">Save the bait to be able to confirm it.</p>}
       </div>
 
       {target && (
-        <div className={shared.panel}>
-          <h3 className={shared.panelTitle}>Record for the methods <HelpIcon page="target" anchor="methods" label="Help on the methods text" /></h3>
+        <div className="mff-box">
+          <h3 className="mff-box-title">Record for the methods <HelpIcon page="target" anchor="methods" label="Help on the methods text" /></h3>
           <p className={styles.recordText}>{target.methods}</p>
           <details>
-            <summary className={shared.muted}>{`History (${target.events.length})`}</summary>
+            <summary className="mff-muted">{`History (${target.events.length})`}</summary>
             <ul className={styles.events}>
               {target.events.map(e => <li key={e.id}>{`${formatDateTime(e.at)} - ${eventText(e)}`}</li>)}
             </ul>

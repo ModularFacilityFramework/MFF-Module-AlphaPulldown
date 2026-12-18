@@ -70,20 +70,20 @@ function Detail({ data, row }) {
   }, { rememberAs: 'alphapulldown.summary.detail' });
   const shown = (r, key, digits) => (r.criteria ? formatScore(r.criteria[key], digits) : '');
   return (
-    <div className={styles.panel}>
+    <div className="mff-box">
       <h4 className={styles.sectionTitle}>{`${row.candidate}${row.description ? ` · ${row.description}` : ''}`}</h4>
-      <p className={styles.hint}>All the folds of this candidate in the screen, with the same-size controls below. Folds of different size are compared on the interface scores, not on the whole-complex ipTM.</p>
-      <div className={styles.tableWrapper}>
-        <table className={styles.table}>
+      <p className="mff-hint">All the folds of this candidate in the screen, with the same-size controls below. Folds of different size are compared on the interface scores, not on the whole-complex ipTM.</p>
+      <div className="mff-table-wrap">
+        <table className="mff-table">
           <thead>
             <tr>
               <SortHeader table={table} column="fold">Fold</SortHeader>
-              <SortHeader table={table} column="residues" className={styles.numeric}>Residues</SortHeader>
-              <SortHeader table={table} column="interface" className={styles.numeric}>Interface ipTM</SortHeader>
-              <SortHeader table={table} column="ipsae" className={styles.numeric}>ipSAE</SortHeader>
-              <SortHeader table={table} column="pdockq2" className={styles.numeric}>pDockQ2</SortHeader>
-              <SortHeader table={table} column="pae" className={styles.numeric}>Interface PAE min</SortHeader>
-              <SortHeader table={table} column="iptm" className={styles.numeric}>ipTM</SortHeader>
+              <SortHeader table={table} column="residues" className="mff-num">Residues</SortHeader>
+              <SortHeader table={table} column="interface" className="mff-num">Interface ipTM</SortHeader>
+              <SortHeader table={table} column="ipsae" className="mff-num">ipSAE</SortHeader>
+              <SortHeader table={table} column="pdockq2" className="mff-num">pDockQ2</SortHeader>
+              <SortHeader table={table} column="pae" className="mff-num">Interface PAE min</SortHeader>
+              <SortHeader table={table} column="iptm" className="mff-num">ipTM</SortHeader>
               <SortHeader table={table} column="engines">Engines</SortHeader>
             </tr>
           </thead>
@@ -91,12 +91,12 @@ function Detail({ data, row }) {
             {table.rows.map(r => (
               <tr key={r.key}>
                 <td title={r.spec}>{r.label}</td>
-                <td className={styles.numeric}>{count(r.residues)}</td>
-                <td className={styles.numeric}>{shown(r, 'interfaceIptm')}</td>
-                <td className={styles.numeric}>{shown(r, 'ipsae')}</td>
-                <td className={styles.numeric}>{shown(r, 'pdockq2')}</td>
-                <td className={styles.numeric}>{shown(r, 'pae', 1)}</td>
-                <td className={styles.numeric}>{formatScore(r.iptm)}</td>
+                <td className="mff-num">{count(r.residues)}</td>
+                <td className="mff-num">{shown(r, 'interfaceIptm')}</td>
+                <td className="mff-num">{shown(r, 'ipsae')}</td>
+                <td className="mff-num">{shown(r, 'pdockq2')}</td>
+                <td className="mff-num">{shown(r, 'pae', 1)}</td>
+                <td className="mff-num">{formatScore(r.iptm)}</td>
                 <td>{r.engines}</td>
               </tr>
             ))}
@@ -113,7 +113,7 @@ function Part({ name, sid, title, help, children }) {
   return (
     <div>
       <h4 className={styles.sectionTitle}>
-        <button type="button" className={styles.btnGray} aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
+        <button type="button" className="mff-btn mff-btn-small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'}</button>
         {' '}{title} {help}
       </h4>
       {open && children}
@@ -182,13 +182,13 @@ function Summary({ coreApi, screen, canSend }) {
   }, [data]);
   const table = useSortedRows(rows, columns, { rememberAs: 'alphapulldown.summary' });
 
-  if (error && !data) return <p className={styles.errorText}>{error}</p>;
-  if (!data) return <p className={styles.muted}>Reading the summary…</p>;
-  if (data.rows.length === 0) return <p className={styles.muted}>No fold of this screen has finished yet.</p>;
+  if (error && !data) return <p className="mff-danger-text">{error}</p>;
+  if (!data) return <p className="mff-muted">Reading the summary…</p>;
+  if (data.rows.length === 0) return <p className="mff-muted">No fold of this screen has finished yet.</p>;
   const open = data.rows.find(r => r.ord === openOrd) || null;
   const field = (label, tipKey, value, set, width = '5em') => (
     <label><HelpTip tab="summary" tipKey={tipKey}>{label}</HelpTip>{' '}
-      <input className={styles.input} style={{ width }} inputMode="decimal" value={value} onChange={e => set(e.target.value)} aria-label={label} />
+      <input className="mff-input" style={{ width }} inputMode="decimal" value={value} onChange={e => set(e.target.value)} aria-label={label} />
     </label>
   );
   const best = bestOf(data.rows);
@@ -204,51 +204,51 @@ function Summary({ coreApi, screen, canSend }) {
       <Part name="methods" sid={sid} title="Materials and methods" help={null}>
         <ScreenMethods api={api} screenId={sid} refreshKey={sentCount} />
       </Part>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         {`${count(data.counts.done)} finished folds, ${count(data.counts.modelled)} modelled, ${count(data.counts.onShortlist)} on the shortlist`}
         {data.counts.notDone > 0 ? `; ${count(data.counts.notDone)} not finished` : ''}.
         {' '}The combined value is the average of the fold&apos;s place among all folds on interface ipTM, ipSAE, pDockQ2 and interface PAE (1 is the best of them). An engine passes a fold when its ipTM is at least {data.cutoff}, the least ipTM of the shortlist rule.
       </p>
       {data.agreement.length > 0 && (
-        <p className={styles.hint}>
+        <p className="mff-hint">
           {data.agreement.map(a => (a.rho === null ? `${engineLabel(a.engine)}: too few folds to compare` : `${engineLabel(a.engine)} follows the screen's interface ipTM with rank correlation ${a.rho.toFixed(2)} over ${count(a.n)} folds`)).join('. ')}.
         </p>
       )}
       <CollapsibleList stateKey={`summary:${sid}`} summary={candidatesText(new Set(data.rows.filter(r => r.candidate).map(r => r.candidate)).size, `, ${count(data.rows.length)} folds`)}>
-      <div className={styles.controls}>
-        <label>Search <input className={styles.input} type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
+      <div className="mff-toolbar">
+        <label>Search <input className="mff-input" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
         {field('Least interface ipTM', 'min_interface_iptm', minIface, setMinIface)}
         {field('Least ipSAE', 'min_ipsae', minIpsae, setMinIpsae)}
         {field('Least pDockQ2', 'min_pdockq2', minPdock, setMinPdock)}
         {data.engines.length > 0 && field('Engines passing at least', 'min_engines', minEngines, setMinEngines, '3em')}
-        <label className={styles.checkboxField}><input type="checkbox" checked={onlyModelled} onChange={e => setOnlyModelled(e.target.checked)} /><HelpTip tab="summary" tipKey="only_modelled"><span>Modelled only</span></HelpTip></label>
-        <label className={styles.checkboxField}><input type="checkbox" checked={onlyShortlist} onChange={e => setOnlyShortlist(e.target.checked)} /><span>Shortlist only</span></label>
-        <label className={styles.checkboxField}><input type="checkbox" checked={hideFlagged} onChange={e => setHideFlagged(e.target.checked)} /><HelpTip tab="summary" tipKey="hide_flagged"><span>Hide flagged</span></HelpTip></label>
-        <button type="button" className={styles.btnGray} onClick={() => download(`${data.screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}_summary.csv`, csvOf(data.engines, table.rows))}>Download as CSV</button>
+        <label className="mff-check"><input type="checkbox" checked={onlyModelled} onChange={e => setOnlyModelled(e.target.checked)} /><HelpTip tab="summary" tipKey="only_modelled"><span>Modelled only</span></HelpTip></label>
+        <label className="mff-check"><input type="checkbox" checked={onlyShortlist} onChange={e => setOnlyShortlist(e.target.checked)} /><span>Shortlist only</span></label>
+        <label className="mff-check"><input type="checkbox" checked={hideFlagged} onChange={e => setHideFlagged(e.target.checked)} /><HelpTip tab="summary" tipKey="hide_flagged"><span>Hide flagged</span></HelpTip></label>
+        <button type="button" className="mff-btn mff-btn-small" onClick={() => download(`${data.screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}_summary.csv`, csvOf(data.engines, table.rows))}>Download as CSV</button>
         <SendTicked api={api} screen={screen} ticked={tickedRows} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />
         <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={tickedRows.length === 0} label="Open the ticked in Moorhen" getFiles={() => fetchFoldModels(api, screen, data.rows.filter(r => tickedRows.includes(r.ord)))} />
       </div>
-      <p className={styles.hint}>{`${count(table.rows.length)} of ${count(data.rows.length)} folds shown. Click a row for all the folds of that candidate.`}</p>
-      <div className={styles.tableWrapper}>
-        <table className={styles.table}>
+      <p className="mff-hint">{`${count(table.rows.length)} of ${count(data.rows.length)} folds shown. Click a row for all the folds of that candidate.`}</p>
+      <div className="mff-table-wrap">
+        <table className="mff-table">
           <thead>
             <tr>
               <th>Send</th>
-              <SortHeader table={table} column="composite" className={styles.numeric}>Combined</SortHeader>
+              <SortHeader table={table} column="composite" className="mff-num">Combined</SortHeader>
               <SortHeader table={table} column="candidate">Candidate</SortHeader>
               <SortHeader table={table} column="description">Protein</SortHeader>
               <SortHeader table={table} column="pattern">Fold</SortHeader>
-              <SortHeader table={table} column="interface" className={styles.numeric}>Interface ipTM</SortHeader>
-              <SortHeader table={table} column="ipsae" className={styles.numeric}>ipSAE</SortHeader>
-              <SortHeader table={table} column="pdockq2" className={styles.numeric}>pDockQ2</SortHeader>
-              <SortHeader table={table} column="pae" className={styles.numeric}>Interface PAE min</SortHeader>
+              <SortHeader table={table} column="interface" className="mff-num">Interface ipTM</SortHeader>
+              <SortHeader table={table} column="ipsae" className="mff-num">ipSAE</SortHeader>
+              <SortHeader table={table} column="pdockq2" className="mff-num">pDockQ2</SortHeader>
+              <SortHeader table={table} column="pae" className="mff-num">Interface PAE min</SortHeader>
               {data.engines.map(e => (
                 <React.Fragment key={e}>
-                  <SortHeader table={table} column={`${e}:interface`} className={styles.numeric}>{`${engineLabel(e)} interface ipTM`}</SortHeader>
-                  <SortHeader table={table} column={`${e}:iptm`} className={styles.numeric}>{`${engineLabel(e)} ipTM`}</SortHeader>
+                  <SortHeader table={table} column={`${e}:interface`} className="mff-num">{`${engineLabel(e)} interface ipTM`}</SortHeader>
+                  <SortHeader table={table} column={`${e}:iptm`} className="mff-num">{`${engineLabel(e)} ipTM`}</SortHeader>
                 </React.Fragment>
               ))}
-              <SortHeader table={table} column="agree" className={styles.numeric}>Engines passing</SortHeader>
+              <SortHeader table={table} column="agree" className="mff-num">Engines passing</SortHeader>
               <SortHeader table={table} column="flags">Flags</SortHeader>
             </tr>
           </thead>
@@ -256,21 +256,21 @@ function Summary({ coreApi, screen, canSend }) {
             {table.rows.map(r => (
               <tr key={r.ord} onClick={() => setOpenOrd(openOrd === r.ord ? null : r.ord)} style={{ cursor: 'pointer', fontWeight: r.onShortlist ? 600 : undefined }} aria-selected={openOrd === r.ord}>
                 <td onClick={e => e.stopPropagation()}><input type="checkbox" checked={ticked.includes(r.ord)} onChange={() => toggle(r.ord)} aria-label={`Send ${r.candidate || `fold ${r.ord}`} to ABCFold`} /></td>
-                <td className={styles.numeric}>{formatScore(r.composite)}</td>
-                <td className={styles.mono}>{r.candidate}</td>
+                <td className="mff-num">{formatScore(r.composite)}</td>
+                <td className="mff-mono">{r.candidate}</td>
                 <td>{r.description}</td>
                 <td title={r.spec}>{r.pattern}</td>
-                <td className={styles.numeric}>{formatScore(r.criteria.interfaceIptm)}</td>
-                <td className={styles.numeric}>{formatScore(r.criteria.ipsae)}</td>
-                <td className={styles.numeric}>{formatScore(r.criteria.pdockq2)}</td>
-                <td className={styles.numeric}>{formatScore(r.criteria.pae, 1)}</td>
+                <td className="mff-num">{formatScore(r.criteria.interfaceIptm)}</td>
+                <td className="mff-num">{formatScore(r.criteria.ipsae)}</td>
+                <td className="mff-num">{formatScore(r.criteria.pdockq2)}</td>
+                <td className="mff-num">{formatScore(r.criteria.pae, 1)}</td>
                 {data.engines.map(e => (
                   <React.Fragment key={e}>
-                    <td className={styles.numeric}>{r.engines[e] ? formatScore(r.engines[e].interfaceIptm) : ''}</td>
-                    <td className={styles.numeric}>{r.engines[e] ? formatScore(r.engines[e].iptm) : ''}</td>
+                    <td className="mff-num">{r.engines[e] ? formatScore(r.engines[e].interfaceIptm) : ''}</td>
+                    <td className="mff-num">{r.engines[e] ? formatScore(r.engines[e].iptm) : ''}</td>
                   </React.Fragment>
                 ))}
-                <td className={styles.numeric}>{r.enginesRun > 0 ? `${r.enginesPassing} of ${r.enginesRun}` : ''}</td>
+                <td className="mff-num">{r.enginesRun > 0 ? `${r.enginesPassing} of ${r.enginesRun}` : ''}</td>
                 <td>{r.flags.map(f => FLAG_TEXT[f] || f).join('; ')}</td>
               </tr>
             ))}
@@ -299,24 +299,24 @@ function SummaryTab({ coreApi, target, onNavigate, canEdit }) {
     return () => { alive = false; };
   }, [api, targetId]);
 
-  if (!target || target.status !== 'confirmed') return <div className={styles.panel}><p>Confirm the bait first.</p></div>;
-  if (screens === null) return error ? <p className={styles.errorText}>{error}</p> : <p className={styles.muted}>Reading the screens…</p>;
+  if (!target || target.status !== 'confirmed') return <div className="mff-box"><p>Confirm the bait first.</p></div>;
+  if (screens === null) return error ? <p className="mff-danger-text">{error}</p> : <p className="mff-muted">Reading the screens…</p>;
   const usable = screens.filter(s => s.counts.done > 0);
   if (usable.length === 0) {
     return (
-      <div className={styles.panel}>
+      <div className="mff-box">
         <p>No screen of this bait has a finished fold yet. Run the screen first.</p>
-        {onNavigate && <button type="button" className={styles.btnBlue} onClick={() => onNavigate('alphapulldown')}>Go to the AlphaPulldown tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('alphapulldown')}>Go to the AlphaPulldown tab</button>}
       </div>
     );
   }
   const chosen = usable.find(s => s.id === screenId) || usable[0];
   return (
-    <div className={styles.panel}>
+    <div className="mff-box">
       <h4 className={styles.sectionTitle}>Summary of the screen <HelpIcon page="summary" label="Help on the summary" /></h4>
-      <label className={styles.controls}>
+      <label className="mff-toolbar">
         <span>Screen</span>
-        <select className={styles.select} value={chosen.id} onChange={e => setScreenId(Number(e.target.value))} aria-label="Screen to summarise">
+        <select className="mff-input" value={chosen.id} onChange={e => setScreenId(Number(e.target.value))} aria-label="Screen to summarise">
           {usable.map(s => <option key={s.id} value={s.id}>{`${s.name} · ${formatDateTime(s.createdAt)}`}</option>)}
         </select>
       </label>

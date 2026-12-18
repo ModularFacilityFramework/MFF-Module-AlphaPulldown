@@ -1,41 +1,30 @@
 // Dates in text the server writes for people (the methods paragraphs) are day
-// month year, dd/MM/yyyy, formatted by core (coreApi.dates, handed over by
-// register(); core 0.1.395 on). What is left here is only what core does not
-// know: UniProt's own way of writing a release date, and the release names and
-// version numbers that go through the same places and must stay as written.
-// Records, files read by programs and the API keep ISO. frontend/utils/dates.js
-// is the same for the screen.
+// month year, dd/MM/yyyy, and every date is read and formatted by core
+// (coreApi.dates, handed over by register(); core 0.1.395 on). This file only
+// passes values on: what core reads as a date is shown as core formats it; text
+// that is not a date (a release name such as 2026_04, a version) is shown as
+// written. Records, files read by programs and the API keep ISO.
+// frontend/utils/dates.js is the same for the screen.
 let core = null;
 
 function setCoreDates(dates) {
   core = dates;
 }
 
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june',
-  'july', 'august', 'september', 'october', 'november', 'december'];
+const isEmpty = value => value === null || value === undefined || value === '';
 
-const two = n => String(n).padStart(2, '0');
-
-// UniProt's release date header (04-November-2026) as ISO.
-function fromUniprot(value) {
-  const m = typeof value === 'string' ? /^(\d{1,2})-([A-Za-z]+)-(\d{4})$/.exec(value) : null;
-  const month = m ? MONTHS.indexOf(m[2].toLowerCase()) + 1 : 0;
-  return month > 0 ? `${m[3]}-${two(month)}-${two(m[1])}` : value;
-}
-
-// '' for nothing. Core answers '' for what is not a date: release names and
-// version numbers stay as written, and a year-first date core could not read
-// is left out rather than shown that way round.
+// '' for nothing. Core answers '' for what it does not read as a date: that is
+// shown as written, except a year-first date, which is never shown that way round.
 function formatDate(value) {
-  if (value === null || value === undefined || value === '') return '';
-  const shown = core.formatDate(fromUniprot(value));
+  if (isEmpty(value)) return '';
+  const shown = core.formatDate(value);
   if (shown) return shown;
   return /^\d{4}-\d{2}-\d{2}/.test(String(value)) ? '' : String(value);
 }
 
 // dd/MM/yyyy HH:mm, '' for what is not a moment.
 function formatDateTime(value) {
-  if (value === null || value === undefined || value === '') return '';
+  if (isEmpty(value)) return '';
   return core.formatDateTime(value);
 }
 
@@ -44,4 +33,12 @@ function today(now = new Date()) {
   return core.toIsoDate(now);
 }
 
-module.exports = { setCoreDates, formatDate, formatDateTime, today, fromUniprot };
+// A date as ISO yyyy-mm-dd for storage: ISO stays, anything core reads
+// (UniProt's 04-November-2026 too) becomes ISO, anything else is ''.
+function toIso(value) {
+  if (isEmpty(value)) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(String(value))) return String(value);
+  return core.parseDisplayDate(String(value)) || '';
+}
+
+module.exports = { setCoreDates, formatDate, formatDateTime, today, toIso };

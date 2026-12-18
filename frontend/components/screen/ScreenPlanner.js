@@ -55,81 +55,81 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
   return (
     <div>
       <h4 className={styles.sectionTitle}>What to fold <HelpIcon page="alphapulldown" anchor="screen" label="Help on the screen" /></h4>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         {`Each candidate is folded with the bait by ${predictor === 'multimer' ? 'AlphaFold-Multimer' : 'AlphaFold 3'}, using the features above.`} Choose how many copies of each to fold together.
         Folds of different sizes are compared on their interface scores, not on the whole-complex score.
       </p>
-      <label className={styles.checkboxField}>
+      <label className="mff-check">
         <input type="checkbox" checked={choices.asDefined} onChange={e => set({ asDefined: e.target.checked })} />
         <span>The bait as defined in the Bait tab, with one copy of the candidate</span>
       </label>
-      <label className={styles.checkboxField}>
+      <label className="mff-check">
         <input type="checkbox" checked={choices.baitMonomer} onChange={e => set({ baitMonomer: e.target.checked })} />
         <span>Every bait chain once, with one copy of the candidate (cheap first look; it can make chimeric pairs)</span>
       </label>
-      <div className={styles.controls}>
-        <label className={styles.checkboxField}>
+      <div className="mff-toolbar">
+        <label className="mff-check">
           <input type="checkbox" checked={choices.candidateOligomer.on} onChange={e => set({ candidateOligomer: { ...choices.candidateOligomer, on: e.target.checked } })} />
           <span>The bait as defined, with the candidate as an oligomer of</span>
         </label>
         <input
-          className={styles.inputNarrow} type="number" min="2" max="50" aria-label="Copies of the candidate"
+          className={`mff-input ${styles.inputNarrow}`} type="number" min="2" max="50" aria-label="Copies of the candidate"
           value={choices.candidateOligomer.copies} disabled={!choices.candidateOligomer.on}
           onChange={e => set({ candidateOligomer: { ...choices.candidateOligomer, copies: asNumber(e.target.value) } })}
         />
         <span>copies</span>
       </div>
-      <div className={styles.controls}>
-        <label className={styles.checkboxField}>
+      <div className="mff-toolbar">
+        <label className="mff-check">
           <input type="checkbox" checked={choices.mixed.on} onChange={e => set({ mixed: { ...choices.mixed, on: e.target.checked } })} />
           <span>A mixed oligomer of</span>
         </label>
         <input
-          className={styles.inputNarrow} type="number" min="2" max="50" aria-label="Total copies of the mixed oligomer"
+          className={`mff-input ${styles.inputNarrow}`} type="number" min="2" max="50" aria-label="Total copies of the mixed oligomer"
           value={choices.mixed.total} disabled={!choices.mixed.on}
           onChange={e => set({ mixed: { ...choices.mixed, total: asNumber(e.target.value) } })}
         />
         <span>chains in all: every split between bait and candidate, with the same-size bait-only and candidate-only controls (one kind of bait chain only)</span>
       </div>
       {choices.free.map((f, i) => (
-        <div className={styles.controls} key={i}>
+        <div className="mff-toolbar" key={i}>
           <span>Bait chains x</span>
-          <input className={styles.inputNarrow} type="number" min="1" max="50" aria-label="Bait copies" value={f.bait} onChange={e => setFree(i, { bait: asNumber(e.target.value) })} />
+          <input className={`mff-input ${styles.inputNarrow}`} type="number" min="1" max="50" aria-label="Bait copies" value={f.bait} onChange={e => setFree(i, { bait: asNumber(e.target.value) })} />
           <span>and candidate x</span>
-          <input className={styles.inputNarrow} type="number" min="1" max="50" aria-label="Candidate copies" value={f.candidate} onChange={e => setFree(i, { candidate: asNumber(e.target.value) })} />
-          <button type="button" className={styles.btnGray} onClick={() => set({ free: choices.free.filter((_, k) => k !== i) })}>Remove</button>
+          <input className={`mff-input ${styles.inputNarrow}`} type="number" min="1" max="50" aria-label="Candidate copies" value={f.candidate} onChange={e => setFree(i, { candidate: asNumber(e.target.value) })} />
+          <button type="button" className="mff-btn mff-btn-small" onClick={() => set({ free: choices.free.filter((_, k) => k !== i) })}>Remove</button>
         </div>
       ))}
-      <p><button type="button" className={styles.btnGray} onClick={() => set({ free: [...choices.free, { bait: 1, candidate: 1 }] })}>Add exact numbers of copies</button></p>
+      <p><button type="button" className="mff-btn mff-btn-small" onClick={() => set({ free: [...choices.free, { bait: 1, candidate: 1 }] })}>Add exact numbers of copies</button></p>
 
       <p>
-        <button type="button" className={styles.btnGray} aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>{moreOpen ? 'Hide' : 'Show'} size limit and prediction options</button>
+        <button type="button" className="mff-btn mff-btn-small" aria-expanded={moreOpen} onClick={() => setMoreOpen(!moreOpen)}>{moreOpen ? 'Hide' : 'Show'} size limit and prediction options</button>
       </p>
       {moreOpen && (
-        <div className={styles.controls}>
+        <div className="mff-toolbar">
           <label>
             Predictor{' '}
-            <select className={styles.select} aria-label="Predictor" value={predictor} onChange={e => setPredictor(e.target.value)}>
+            <select className="mff-input" aria-label="Predictor" value={predictor} onChange={e => setPredictor(e.target.value)}>
               <option value="alphafold3">AlphaFold 3</option>
               <option value="multimer">AlphaFold-Multimer (experimental)</option>
             </select>
           </label>
           <HelpIcon page="alphapulldown" anchor="predictor" label="Help on the predictor" />
-          <label>Largest fold (residues in all) <input className={styles.inputNarrow} type="number" min="500" max="8000" value={maxResidues} onChange={e => setMaxResidues(asNumber(e.target.value))} /></label>
-          <label>{predictor === 'multimer' ? 'Predictions per model' : 'Seeds'} <input className={styles.inputNarrow} type="number" min="1" max="20" value={options.seeds} onChange={e => setOptions({ ...options, seeds: asNumber(e.target.value) })} /></label>
-          {predictor === 'alphafold3' && <label>Samples per seed <input className={styles.inputNarrow} type="number" min="1" max="20" value={options.diffusionSamples} onChange={e => setOptions({ ...options, diffusionSamples: asNumber(e.target.value) })} /></label>}
-          <label>Recycles <input className={styles.inputNarrow} type="number" min="1" max="20" value={options.recycles} onChange={e => setOptions({ ...options, recycles: asNumber(e.target.value) })} /></label>
+          <label>Largest fold (residues in all) <input className={`mff-input ${styles.inputNarrow}`} type="number" min="500" max="8000" value={maxResidues} onChange={e => setMaxResidues(asNumber(e.target.value))} /></label>
+          <label>{predictor === 'multimer' ? 'Predictions per model' : 'Seeds'} <input className={`mff-input ${styles.inputNarrow}`} type="number" min="1" max="20" value={options.seeds} onChange={e => setOptions({ ...options, seeds: asNumber(e.target.value) })} /></label>
+          {predictor === 'alphafold3' && <label>Samples per seed <input className={`mff-input ${styles.inputNarrow}`} type="number" min="1" max="20" value={options.diffusionSamples} onChange={e => setOptions({ ...options, diffusionSamples: asNumber(e.target.value) })} /></label>}
+          <label>Recycles <input className={`mff-input ${styles.inputNarrow}`} type="number" min="1" max="20" value={options.recycles} onChange={e => setOptions({ ...options, recycles: asNumber(e.target.value) })} /></label>
         </div>
       )}
 
       {predictor === 'multimer' && (
-        <p className={styles.hint} data-multimer-note>
+        <p className="mff-hint" data-multimer-note>
           Experimental: AlphaFold-Multimer reads AlphaFold 2 features, which are made here from the AlphaFold 3 searches you already have (no new search, no templates).
           It has not yet been compared with AlphaFold 2 run on its own searches, and it runs all five models for each fold.
         </p>
       )}
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
-      {!plan && !error && <p className={styles.muted}>Working out the folds…</p>}
+      {error && <p className="mff-danger-text" role="alert">{error}</p>}
+      {!plan && !error && <p className="mff-muted">Working out the folds…</p>}
       {plan && (
         <div data-plan>
           <p>
@@ -140,15 +140,15 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
             {plan.summary.largest > 0 ? `. The largest has ${count(plan.summary.largest)} residues` : ''}
             {plan.batches > 0 ? `. ${count(plan.batches)} GPU job${plan.batches === 1 ? '' : 's'} on partition ${plan.partition}` : ''}.
           </p>
-          {plan.estimate && <p className={styles.muted} data-estimate>{estimateText(plan.estimate)}</p>}
-          {plan.problems.map(p => <div key={p} className={styles.warningBanner}>{p}</div>)}
+          {plan.estimate && <p className="mff-muted" data-estimate>{estimateText(plan.estimate)}</p>}
+          {plan.problems.map(p => <div key={p} className="mff-warning">{p}</div>)}
           {plan.sample.length > 0 && (
-            <p className={styles.muted}>{`First folds: ${plan.sample.slice(0, 4).map(s => `${s.spec} (${count(s.residues)})`).join('; ')}`}</p>
+            <p className="mff-muted">{`First folds: ${plan.sample.slice(0, 4).map(s => `${s.spec} (${count(s.residues)})`).join('; ')}`}</p>
           )}
         </div>
       )}
       <p>
-        <button type="button" className={styles.btnBlue} disabled={blocked || patterns.length === 0} onClick={start}>{starting ? 'Starting…' : 'Start the screen'}</button>
+        <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={blocked || patterns.length === 0} onClick={start}>{starting ? 'Starting…' : 'Start the screen'}</button>
       </p>
     </div>
   );

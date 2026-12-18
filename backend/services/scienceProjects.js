@@ -20,7 +20,6 @@ const TEMPLATE_ONLY_OLD = 'Project template only holds older work - choose anoth
 // Nothing is ever created or changed in the Project template or in an
 // archived project, whatever the user's access to it.
 async function projectAccess(coreApi, user, id) {
-  if (!coreApi.projects) throw httpError(503, 'Projects are not available: this core is too old (0.1.218 or later is needed).');
   const wanted = Number(id);
   if (!Number.isSafeInteger(wanted) || wanted <= 0) throw httpError(404, 'Project not found');
   const answer = await coreApi.projects.access(user, wanted);

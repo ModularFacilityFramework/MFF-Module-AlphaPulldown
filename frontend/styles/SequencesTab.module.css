@@ -1,107 +1,9 @@
-/* Shared by every component of the Sequences tab. Values from core's Module
-   UI Guide: palette, 4px radii, 12-14px text, sub-tab bar and table
-   patterns - not invented. */
-
-.controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-  font-size: 13px;
-  color: var(--ink);
-}
-
-.input,
-.select {
-  background-color: var(--surface);
-  color: var(--ink);
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font-size: 13px;
-}
-
 .inputWide {
-  composes: input;
   min-width: 260px;
 }
 
 .inputNarrow {
-  composes: input;
   width: 90px;
-}
-
-.textarea {
-  background-color: var(--surface);
-  color: var(--ink);
-  width: 100%;
-  min-height: 140px;
-  padding: 6px 8px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font-family: monospace;
-  font-size: 12px;
-  box-sizing: border-box;
-  resize: vertical;
-}
-
-.checkboxField {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--ink);
-}
-
-.btnGreen,
-.btnBlue,
-.btnGray,
-.btnRed {
-  padding: 4px 10px;
-  color: var(--on-chrome);
-  border: 1px solid transparent;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 12px;
-}
-
-.btnGreen,
-.btnBlue { background-color: var(--brand); }
-.btnGreen:hover:not(:disabled),
-.btnBlue:hover:not(:disabled) { background-color: var(--brand-light); }
-.btnGreen:active:not(:disabled),
-.btnBlue:active:not(:disabled) { background-color: var(--brand-dark); }
-.btnRed { background-color: var(--danger); }
-/* the secondary button */
-.btnGray {
-  background-color: transparent;
-  border-color: var(--line);
-  color: var(--ink);
-}
-.btnGray:hover:not(:disabled) { background-color: var(--surface-hover); }
-
-.btnGreen:disabled,
-.btnBlue:disabled,
-.btnGray:disabled,
-.btnRed:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.panel {
-  background-color: var(--surface);
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  margin-bottom: 20px;
-}
-
-.panelTitle {
-  margin: 0 0 12px;
-  font-size: 14px;
-  font-weight: normal;
-  color: var(--ink);
 }
 
 .sectionTitle {
@@ -109,64 +11,6 @@
   font-size: 14px;
   font-weight: normal;
   color: var(--ink);
-}
-
-.hint {
-  font-size: 14px;
-  color: var(--ink-muted);
-  margin: 0 0 12px;
-}
-
-.muted {
-  font-size: 12px;
-  color: var(--ink-muted);
-}
-
-.empty {
-  padding: 20px;
-  color: var(--ink-muted);
-  font-style: italic;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-}
-
-.errorText {
-  color: var(--danger);
-  font-size: 13px;
-  margin: 8px 0;
-}
-
-.successBanner {
-  display: flex;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 14px;
-  color: var(--ink);
-  background-color: var(--surface-alt);
-  border: 1px solid var(--status-ok);
-  border-radius: 4px;
-  padding: 10px 15px;
-  margin-bottom: 16px;
-}
-
-.warningBanner {
-  font-size: 14px;
-  color: var(--ink);
-  background-color: var(--surface-alt);
-  border: 1px solid var(--status-warn);
-  border-radius: 4px;
-  padding: 10px 15px;
-  margin-bottom: 16px;
-}
-
-.errorBanner {
-  font-size: 14px;
-  color: var(--ink);
-  background-color: var(--surface-alt);
-  border: 1px solid var(--danger);
-  border-radius: 4px;
-  padding: 10px 15px;
-  margin-bottom: 16px;
 }
 
 .bannerClose {
@@ -189,62 +33,6 @@
   padding-left: 18px;
   max-height: 160px;
   overflow: auto;
-}
-
-.tableWrapper {
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  overflow: auto;
-  margin-bottom: 12px;
-}
-
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.table thead {
-  background-color: var(--surface-alt);
-}
-
-.table th {
-  padding: 10px 12px;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
-}
-
-.table td {
-  padding: 8px 12px;
-  text-align: left;
-  border-bottom: 1px solid var(--line);
-}
-
-.mono {
-  font-family: monospace;
-}
-
-.numeric {
-  text-align: right;
-  white-space: nowrap;
-}
-
-.chip {
-  display: inline-block;
-  padding: 2px 6px;
-  border-radius: 3px;
-  font-size: 11px;
-  color: var(--ink);
-  background-color: var(--surface-hover);
-  border: 1px solid var(--line);
-}
-
-.chipGreen { background-color: var(--status-ok); color: var(--on-chrome); border-color: transparent; }
-.chipBlue { background-color: var(--info); color: var(--on-chrome); border-color: transparent; }
-.chipAmber {
-  background-color: var(--status-warn);
-  color: var(--on-accent);
-  border-color: transparent;
 }
 
 .pager {

@@ -95,14 +95,14 @@ function FilesTable({ h }) {
     sha: { value: f => f.sha256, type: 'text' }
   }, { rememberAs: 'alphapulldown.library.files' });
   return (
-    <div className={styles.tableWrapper}>
-      <table className={styles.table}>
+    <div className="mff-table-wrap">
+      <table className="mff-table">
         <thead>
           <tr>
             <SortHeader table={table} column="file">File</SortHeader>
-            <SortHeader table={table} column="entries" className={styles.numeric}>Entries</SortHeader>
+            <SortHeader table={table} column="entries" className="mff-num">Entries</SortHeader>
             <SortHeader table={table} column="split">Reviewed, unreviewed</SortHeader>
-            <SortHeader table={table} column="size" className={styles.numeric}>Size</SortHeader>
+            <SortHeader table={table} column="size" className="mff-num">Size</SortHeader>
             <SortHeader table={table} column="sha">SHA-256</SortHeader>
           </tr>
         </thead>
@@ -110,10 +110,10 @@ function FilesTable({ h }) {
           {table.rows.map(f => (
             <tr key={f.id}>
               <td>{f.subset === 'reviewed' ? 'Reviewed (Swiss-Prot) only' : 'All entries'}</td>
-              <td className={styles.numeric}>{count(f.entries)}</td>
+              <td className="mff-num">{count(f.entries)}</td>
               <td>{reviewedText(f)}</td>
-              <td className={styles.numeric}>{formatBytes(f.bytes)}</td>
-              <td className={styles.mono}>{f.sha256}</td>
+              <td className="mff-num">{formatBytes(f.bytes)}</td>
+              <td className="mff-mono">{f.sha256}</td>
             </tr>
           ))}
         </tbody>
@@ -130,17 +130,17 @@ function ComponentsTable({ components }) {
     proteins: { value: k => k.proteinCount, type: 'number' }
   }, { rememberAs: 'alphapulldown.library.components' });
   return (
-    <div className={styles.tableWrapper}>
-      <table className={styles.table}>
+    <div className="mff-table-wrap">
+      <table className="mff-table">
         <thead>
           <tr>
             <SortHeader table={table} column="name">Component</SortHeader>
             <SortHeader table={table} column="description">Description</SortHeader>
-            <SortHeader table={table} column="proteins" className={styles.numeric}>Proteins</SortHeader>
+            <SortHeader table={table} column="proteins" className="mff-num">Proteins</SortHeader>
           </tr>
         </thead>
         <tbody>
-          {table.rows.map(k => <tr key={`${k.name}${k.description}`}><td>{k.name}</td><td>{k.description}</td><td className={styles.numeric}>{count(k.proteinCount)}</td></tr>)}
+          {table.rows.map(k => <tr key={`${k.name}${k.description}`}><td>{k.name}</td><td>{k.description}</td><td className="mff-num">{count(k.proteinCount)}</td></tr>)}
         </tbody>
       </table>
     </div>
@@ -155,7 +155,7 @@ function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRun
     <div className={own.cardPanel}>
       <h4 className={styles.sectionTitle}>{`In the library: release ${releaseText(h.release)}${h.releaseDate ? `, ${formatDate(h.releaseDate)}` : ''}`}</h4>
       <Grid rows={[
-        ['Folder', <span key="p" className={styles.mono}>{h.path}</span>],
+        ['Folder', <span key="p" className="mff-mono">{h.path}</span>],
         ['Proteins held', splitText(h.reviewedCount, h.unreviewedCount) || 'reviewed and unreviewed numbers not recorded'],
         ['Sequences', h.isoforms ? 'canonical and isoforms' : 'canonical only'],
         ['Size on disk', formatBytes(h.bytesOnDisk)],
@@ -166,7 +166,7 @@ function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRun
       ]}
       />
       <FilesTable h={h} />
-      {!reviewed && !h.legacy && <p className={styles.hint}>This release has no reviewed (Swiss-Prot) entries, so there is no reviewed-only file.</p>}
+      {!reviewed && !h.legacy && <p className="mff-hint">This release has no reviewed (Swiss-Prot) entries, so there is no reviewed-only file.</p>}
       {runs && computeFrom && <FeaturePanel key={computeFrom.id} readOnly={canRun === false} api={api} proteomeId={computeFrom.id} run={run} onChanged={onRunsChanged} />}
       <h4 className={styles.sectionTitle}>Feature set status</h4>
       <FeatureSets sets={h.featureSets} />
@@ -179,7 +179,7 @@ function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRun
       {h.stats && (
         <>
           <h4 className={styles.sectionTitle}>What the entries say (counted from UniProt when it was downloaded)</h4>
-          <p className={styles.hint}>
+          <p className="mff-hint">
             {h.stats.reviewedEntries === undefined
               ? 'How much of each count is curated or automatic was not recorded for this download.'
               : `Counted over ${count(h.stats.entries)} entries: ${splitText(h.stats.reviewedEntries, h.stats.entries - h.stats.reviewedEntries)}. "Curated" is the part from reviewed entries, "automatic" the part from unreviewed ones (a reviewed entry can still carry some automatic GO terms).`}
@@ -204,7 +204,7 @@ function LocalState({ h, canRemove, canRun, onRemove, removing, api, runs, onRun
       )}
       {canRemove && (
         <p>
-          <button type="button" className={styles.btnGray} onClick={() => onRemove(h)} disabled={removing || h.projectProteins > 0} title={h.projectProteins > 0 ? `${h.projectProteins} protein(s) in projects use it` : 'Remove this release from the library. Features already computed from it are kept.'}>
+          <button type="button" className="mff-btn mff-btn-small" onClick={() => onRemove(h)} disabled={removing || h.projectProteins > 0} title={h.projectProteins > 0 ? `${h.projectProteins} protein(s) in projects use it` : 'Remove this release from the library. Features already computed from it are kept.'}>
             Remove this release
           </button>
           {' '}
@@ -230,8 +230,8 @@ function ProteomeCard({ api, upid, canManage, canRun, isoforms, onIsoforms, butt
     return () => { alive = false; };
   }, [api, upid, reloadKey]);
 
-  if (error) return <p className={styles.errorText}>{error}</p>;
-  if (!data) return <p className={styles.empty}>Loading the ID card...</p>;
+  if (error) return <p className="mff-danger-text">{error}</p>;
+  if (!data) return <p className="mff-empty">Loading the ID card...</p>;
   const { card: c, facets, held } = data;
   const url = c.genomeAssembly ? safeUrl(c.genomeAssembly.url) : '';
   const latestStats = held.find(h => h.stats);
@@ -240,7 +240,7 @@ function ProteomeCard({ api, upid, canManage, canRun, isoforms, onIsoforms, butt
   return (
     <div>
       <h4 className={styles.sectionTitle}>{`${c.organism} - ${c.upid}`} <HelpIcon page="library" anchor="id-card" label="Help on the ID card" /></h4>
-      {data.offline && <p className={styles.warningBanner}>{data.offline}</p>}
+      {data.offline && <p className="mff-warning">{data.offline}</p>}
       <Warnings warnings={data.warnings} />
       <ProteinSetHelp proteome={c} advice={data.advice} />
       <div className={own.columns}>
@@ -290,35 +290,35 @@ function ProteomeCard({ api, upid, canManage, canRun, isoforms, onIsoforms, butt
           <strong>Protein existence</strong>
           {existence && Object.keys(existence).length > 0
             ? <Bars items={existenceItems(existence)} total={c.proteinCount} />
-            : <p className={styles.hint}>UniProt holds no entries to count for this proteome.</p>}
+            : <p className="mff-hint">UniProt holds no entries to count for this proteome.</p>}
         </div>
         <div>
           <strong>Annotation score</strong>
-          <p className={styles.hint}>UniProt&apos;s 1 (little is annotated) to 5 (much is) score of each entry; it is not a measure of correctness.</p>
+          <p className="mff-hint">UniProt&apos;s 1 (little is annotated) to 5 (much is) score of each entry; it is not a measure of correctness.</p>
           {scores && Object.keys(scores).length > 0
             ? <Bars items={scoreItems(scores)} total={c.proteinCount} />
-            : <p className={styles.hint}>UniProt holds no entries to count for this proteome.</p>}
+            : <p className="mff-hint">UniProt holds no entries to count for this proteome.</p>}
         </div>
       </div>
-      {!latestStats && <p className={styles.hint}>Location, keyword and GO counts are made when the proteome is downloaded.</p>}
+      {!latestStats && <p className="mff-hint">Location, keyword and GO counts are made when the proteome is downloaded.</p>}
 
       <h4 className={styles.sectionTitle}>Take it into the library <HelpIcon page="library" anchor="download" label="Help on downloading" /></h4>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         {'The download keeps all entries and, when there are any, the reviewed ones as a separate file, so you do not have to choose between them now. '}
         {c.reviewedCount === null || c.reviewedCount === undefined ? '' : `This one: ${splitText(c.reviewedCount, c.unreviewedCount)}. `}
         {data.advice && data.advice.text}
       </p>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         {`The download is about ${formatBytes(data.estimatedBytes)} (an estimate: UniProt does not give the size). `}
         {data.emblFeatures ? 'EMBL has precomputed AlphaPulldown features for this proteome; they are AlphaFold 2 features, not the AlphaFold 3 ones this module will use.' : ''}
       </p>
-      <label className={styles.checkboxField}>
+      <label className="mff-check">
         <input type="checkbox" checked={isoforms} onChange={e => onIsoforms(e.target.checked)} />
         <span>Include isoforms (extra alternative sequences of the same genes; by default only the canonical sequence of each gene is taken)</span>
       </label>
       <HelpTip tab="library" tipKey="isoforms" anchor="download" />
       <DownloadButton choice={buttonFor(c.upid)} onClick={() => onDownload(c.upid)} forStaff={forStaff} />
-      {held.length > 0 && <p className={styles.hint}>A release the library already holds is kept as it is, never overwritten or downloaded again.</p>}
+      {held.length > 0 && <p className="mff-hint">A release the library already holds is kept as it is, never overwritten or downloaded again.</p>}
       {held.map(h => <LocalState canRun={canRun} api={api} runs={runs} onRunsChanged={onRunsChanged} key={h.release} h={h} canRemove={canManage} onRemove={onRemove} removing={false} />)}
     </div>
   );

@@ -3,7 +3,6 @@
 import React from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
 import { formatDate } from '../utils/dates';
-import styles from '../styles/SequencesTab.module.css';
 
 function builtWith(set) {
   const sw = set.environment && set.environment.software;
@@ -23,20 +22,20 @@ function FeatureSets({ sets }) {
     software: builtWith,
     databases: databaseList
   }, { rememberAs: 'alphapulldown.library.feature-sets' });
-  if (sets.length === 0) return <p className={styles.hint}>No features built from this proteome yet.</p>;
+  if (sets.length === 0) return <p className="mff-hint">No features built from this proteome yet.</p>;
   return (
-    <div className={styles.tableWrapper}>
-      <table className={styles.table}>
+    <div className="mff-table-wrap">
+      <table className="mff-table">
         <thead>
-          <tr><SortHeader table={table} column="key">Feature set</SortHeader><SortHeader table={table} column="proteins" className={styles.numeric}>Proteins</SortHeader><SortHeader table={table} column="cutoff">Template cut-off</SortHeader><SortHeader table={table} column="software">Built with</SortHeader><SortHeader table={table} column="databases">Databases</SortHeader></tr>
+          <tr><SortHeader table={table} column="key">Feature set</SortHeader><SortHeader table={table} column="proteins" className="mff-num">Proteins</SortHeader><SortHeader table={table} column="cutoff">Template cut-off</SortHeader><SortHeader table={table} column="software">Built with</SortHeader><SortHeader table={table} column="databases">Databases</SortHeader></tr>
         </thead>
         <tbody>
           {table.rows.map(set => {
             const sw = set.environment && set.environment.software;
             return (
               <tr key={set.id}>
-                <td className={styles.mono}>{set.key}</td>
-                <td className={styles.numeric}>{set.features.toLocaleString('en-GB')}</td>
+                <td className="mff-mono">{set.key}</td>
+                <td className="mff-num">{set.features.toLocaleString('en-GB')}</td>
                 <td>{set.maxTemplateDate ? formatDate(set.maxTemplateDate) : 'Each protein its own'}</td>
                 <td>
                   {sw

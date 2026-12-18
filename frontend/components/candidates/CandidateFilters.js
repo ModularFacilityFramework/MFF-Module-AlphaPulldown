@@ -52,12 +52,12 @@ function CandidateFilters({ api, base, definition: d, change, set, info, result,
         on={d.neighbourhood.on} onSwitch={on => change('neighbourhood', { on })} summary={summary('neighbourhood', d.neighbourhood.on && !noNeighbours)}>
         <div className={styles.row}>
           <label><input type="radio" name="nb-mode" checked={d.neighbourhood.mode === 'genes'} onChange={() => change('neighbourhood', { mode: 'genes', on: true })} /> within</label>
-          <input className={shared.inputNarrow} type="number" min="1" max="500" aria-label="Number of genes" value={d.neighbourhood.genes} onChange={e => change('neighbourhood', { genes: e.target.value, mode: 'genes', on: true })} />
+          <input className={`mff-input ${shared.inputNarrow}`} type="number" min="1" max="500" aria-label="Number of genes" value={d.neighbourhood.genes} onChange={e => change('neighbourhood', { genes: e.target.value, mode: 'genes', on: true })} />
           <span>genes of the bait gene</span>
         </div>
         <div className={styles.row}>
           <label><input type="radio" name="nb-mode" checked={d.neighbourhood.mode === 'kb'} onChange={() => change('neighbourhood', { mode: 'kb', on: true })} /> within</label>
-          <input className={shared.inputNarrow} type="number" min="0.1" max="5000" step="0.1" aria-label="Distance in kb" value={d.neighbourhood.kb} onChange={e => change('neighbourhood', { kb: e.target.value, mode: 'kb', on: true })} />
+          <input className={`mff-input ${shared.inputNarrow}`} type="number" min="0.1" max="5000" step="0.1" aria-label="Distance in kb" value={d.neighbourhood.kb} onChange={e => change('neighbourhood', { kb: e.target.value, mode: 'kb', on: true })} />
           <span>kb of the bait gene</span>
         </div>
         <div className={styles.row}>
@@ -70,17 +70,17 @@ function CandidateFilters({ api, base, definition: d, change, set, info, result,
         <div className={styles.row}>
           <label>
             <HelpTip tab="baits" tipKey="operon_gap" anchor="operon">Longest gap between neighbouring genes</HelpTip>
-            <input className={shared.inputNarrow} type="number" min="0" max="2000" aria-label="Longest gap in bases" value={d.operon.maxGap} onChange={e => change('operon', { maxGap: e.target.value, on: true })} /> bases
+            <input className={`mff-input ${shared.inputNarrow}`} type="number" min="0" max="2000" aria-label="Longest gap in bases" value={d.operon.maxGap} onChange={e => change('operon', { maxGap: e.target.value, on: true })} /> bases
           </label>
         </div>
-        <p className={shared.muted}>Predicted from the genome alone: an unbroken run of genes on the bait gene&apos;s strand, each close to the next. It is not an experimental result.</p>
+        <p className="mff-muted">Predicted from the genome alone: an unbroken run of genes on the bait gene&apos;s strand, each close to the next. It is not an experimental result.</p>
       </Section>
 
       <Section {...section('function')} title="Function, keywords, GO and families" anchor="function" disabled={noAnnotation}
         on={d.function.on} onSwitch={on => change('function', { on })} summary={summary('function', d.function.on && !noAnnotation)}>
         <div className={styles.row}>
-          <input className={shared.inputWide} aria-label="Words to look for" placeholder="Words, separated by commas" value={d.function.text} onChange={e => change('function', { text: e.target.value, on: true })} />
-          <span className={shared.muted}>A protein matching any of them, or any ticked term, passes.</span>
+          <input className={`mff-input ${shared.inputWide}`} aria-label="Words to look for" placeholder="Words, separated by commas" value={d.function.text} onChange={e => change('function', { text: e.target.value, on: true })} />
+          <span className="mff-muted">A protein matching any of them, or any ticked term, passes.</span>
         </div>
         <div className={styles.row}>
           <span>Look in:</span>
@@ -105,18 +105,18 @@ function CandidateFilters({ api, base, definition: d, change, set, info, result,
         </div>
         {d.location.categories.includes('tm') && (
           <div className={styles.row}>
-            <label>At least <input className={shared.inputNarrow} type="number" min="1" max="100" aria-label="Fewest transmembrane helices" value={d.location.minTm} onChange={e => change('location', { minTm: e.target.value })} /> transmembrane helices</label>
+            <label>At least <input className={`mff-input ${shared.inputNarrow}`} type="number" min="1" max="100" aria-label="Fewest transmembrane helices" value={d.location.minTm} onChange={e => change('location', { minTm: e.target.value })} /> transmembrane helices</label>
           </div>
         )}
-        <p className={shared.muted}>A protein in any ticked place passes. Transmembrane helices and signal peptides are mostly predictions.</p>
+        <p className="mff-muted">A protein in any ticked place passes. Transmembrane helices and signal peptides are mostly predictions.</p>
       </Section>
 
       <Section {...section('text')} title="Name or gene; reviewed only" anchor="name"
         on={d.text.on || d.reviewedOnly} summary={stepText(step('reviewed') || step('text'))}>
         <div className={styles.row}>
-          <input className={shared.inputWide} aria-label="Name or gene" placeholder="Name or gene, several separated by commas" value={d.text.query} disabled={!info.hasAnnotation}
+          <input className={`mff-input ${shared.inputWide}`} aria-label="Name or gene" placeholder="Name or gene, several separated by commas" value={d.text.query} disabled={!info.hasAnnotation}
             onChange={e => change('text', { query: e.target.value, on: !!e.target.value.trim() })} />
-          {!info.hasAnnotation && <span className={shared.muted}>This proteome has no names or genes to search.</span>}
+          {!info.hasAnnotation && <span className="mff-muted">This proteome has no names or genes to search.</span>}
         </div>
         <div className={styles.row}>
           <label><input type="checkbox" checked={d.reviewedOnly} onChange={e => set({ reviewedOnly: e.target.checked })} /> reviewed entries only</label>
@@ -135,7 +135,7 @@ function CandidateFilters({ api, base, definition: d, change, set, info, result,
           <label><input type="radio" name="ids-mode" checked={d.ids.mode === 'keep'} onChange={() => change('ids', { mode: 'keep' })} /> keep only these from the filtered ones</label>
         </div>
         {result && result.ids.unmatched.length > 0 && (
-          <div className={shared.warningBanner} data-unmatched>
+          <div className="mff-warning" data-unmatched>
             {`Not found in this proteome (${count(result.ids.unmatched.length)}): ${result.ids.unmatched.slice(0, 200).join(', ')}${result.ids.unmatched.length > 200 ? ', …' : ''}`}
           </div>
         )}
@@ -144,11 +144,11 @@ function CandidateFilters({ api, base, definition: d, change, set, info, result,
       <Section {...section('hand')} title="Add by hand" anchor="hand" on={d.added.length > 0} summary={d.added.length ? `${count(d.added.length)} added` : ''}>
         <ProteinPicker api={api} base={base} label="Find a protein to add" buttonText="Add" chosen={picked}
           onPick={accession => set({ added: [...d.added, accession], removed: d.removed.filter(a => a !== accession) })} />
-        {d.added.length > 0 && <button type="button" className={shared.btnGray} onClick={() => set({ added: [] })}>Take out all hand additions</button>}
+        {d.added.length > 0 && <button type="button" className="mff-btn mff-btn-small" onClick={() => set({ added: [] })}>Take out all hand additions</button>}
       </Section>
 
       <div className={styles.row}>
-        <label className={shared.muted}><input type="checkbox" checked={d.includeBait} onChange={e => set({ includeBait: e.target.checked })} /> also allow the bait&apos;s own proteins in the list</label>
+        <label className="mff-muted"><input type="checkbox" checked={d.includeBait} onChange={e => set({ includeBait: e.target.checked })} /> also allow the bait&apos;s own proteins in the list</label>
       </div>
     </div>
   );

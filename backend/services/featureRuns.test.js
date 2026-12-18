@@ -83,7 +83,7 @@ test('a job folder is in precompute-runs/, only features/ is writable by others,
     assert.strictEqual(rows[0].state, 'REFUSED');
   } finally {
     process.umask(before);
-    siteConfig.init({});
+    siteConfig.init({ getModuleConfig: () => ({}) });
     fs.rmSync(library, { recursive: true, force: true });
   }
 });
@@ -281,7 +281,7 @@ test('a job put back in the queue counts as requeued, not failed', async () => {
     assert.deepStrictEqual([row.state, row.ingested], ['PREEMPTED', 1]);
     assert.strictEqual(results.get('P2'), 'interrupted');
   } finally {
-    siteConfig.init({});
+    siteConfig.init({ getModuleConfig: () => ({}) });
     fs.rmSync(library, { recursive: true, force: true });
   }
 });

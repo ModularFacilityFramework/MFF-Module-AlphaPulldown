@@ -13,9 +13,9 @@ import { HelpTip } from '../utils/help';
 
 const STAGE_TITLES = { msa: 'MSA search (CPU)', fold: 'Structure prediction (GPU)', screen: 'Screen folds (GPU)' };
 const LEVEL_TEXT = {
-  none: { text: 'No estimate', className: 'levelNone', hint: 'Fewer than 5 finished samples: too few for an estimate.' },
-  low: { text: 'Low', className: 'levelLow', hint: '5 to 29 finished samples.' },
-  good: { text: 'Good', className: 'levelGood', hint: '30 or more finished samples.' }
+  none: { text: 'No estimate', className: 'mff-chip-muted', hint: 'Fewer than 5 finished samples: too few for an estimate.' },
+  low: { text: 'Low', className: 'mff-chip-warn', hint: '5 to 29 finished samples.' },
+  good: { text: 'Good', className: 'mff-chip-ok', hint: '30 or more finished samples.' }
 };
 
 function fmt(value) {
@@ -61,10 +61,10 @@ function Activity({ activity }) {
   const peak = Math.max(1, ...activity.map(d => d.msa + d.fold + d.screen));
   const total = activity.reduce((acc, d) => acc + d.msa + d.fold + d.screen, 0);
   return (
-    <div className={styles.panel}>
-      <h4 className={styles.panelTitle}>Samples recorded per day, last {activity.length} days</h4>
+    <div className="mff-box">
+      <h4 className="mff-box-title">Samples recorded per day, last {activity.length} days</h4>
       {total === 0 ? (
-        <p className={styles.muted}>Nothing recorded in this period.</p>
+        <p className="mff-muted">Nothing recorded in this period.</p>
       ) : (
         <div className={styles.activity}>
           {activity.map(d => (
@@ -103,17 +103,17 @@ function Bands({ bands, stage }) {
   return (
     <table className={styles.bandTable}>
       <thead>
-        <tr><SortHeader table={table} column="size">Size (aa)</SortHeader><SortHeader table={table} column="samples" className={styles.numeric}>Samples</SortHeader><SortHeader table={table} column="finished" className={styles.numeric}>Finished</SortHeader><SortHeader table={table} column="quick" className={styles.numeric}>Quickest quarter</SortHeader><SortHeader table={table} column="median" className={styles.numeric}>Median</SortHeader><SortHeader table={table} column="slow" className={styles.numeric}>Slowest tenth</SortHeader></tr>
+        <tr><SortHeader table={table} column="size">Size (aa)</SortHeader><SortHeader table={table} column="samples" className="mff-num">Samples</SortHeader><SortHeader table={table} column="finished" className="mff-num">Finished</SortHeader><SortHeader table={table} column="quick" className="mff-num">Quickest quarter</SortHeader><SortHeader table={table} column="median" className="mff-num">Median</SortHeader><SortHeader table={table} column="slow" className="mff-num">Slowest tenth</SortHeader></tr>
       </thead>
       <tbody>
         {table.rows.map(b => (
           <tr key={b.label}>
             <td>{b.label}</td>
-            <td className={styles.numeric}>{fmt(b.samples)}</td>
-            <td className={styles.numeric}>{fmt(b.finished)}</td>
-            <td className={styles.numeric}>{seconds(b.run && b.run.p25)}</td>
-            <td className={styles.numeric}>{seconds(b.run && b.run.p50)}</td>
-            <td className={styles.numeric}>{seconds(b.run && b.run.p90)}</td>
+            <td className="mff-num">{fmt(b.samples)}</td>
+            <td className="mff-num">{fmt(b.finished)}</td>
+            <td className="mff-num">{seconds(b.run && b.run.p25)}</td>
+            <td className="mff-num">{seconds(b.run && b.run.p50)}</td>
+            <td className="mff-num">{seconds(b.run && b.run.p90)}</td>
           </tr>
         ))}
       </tbody>
@@ -134,23 +134,23 @@ function GroupRow({ group, stage, open, onToggle }) {
         </td>
         <td title={group.method}>{group.methodText}</td>
         <td title={group.hardware}>{group.hardwareText}</td>
-        <td className={styles.numeric}>{fmt(group.samples)}</td>
-        <td className={styles.numeric}>{fmt(group.finished)}</td>
-        <td className={styles.numeric} title={`${group.oom} out of memory, ${group.timeout} timed out, ${group.failed} failed`}>
+        <td className="mff-num">{fmt(group.samples)}</td>
+        <td className="mff-num">{fmt(group.finished)}</td>
+        <td className="mff-num" title={`${group.oom} out of memory, ${group.timeout} timed out, ${group.failed} failed`}>
           {notFinished > 0 ? <span className={styles.failedText}>{fmt(notFinished)}</span> : '0'}
         </td>
-        <td><span className={`${styles.badge} ${styles[level.className]}`} title={level.hint}>{level.text}</span></td>
-        <td className={styles.numeric}>{seconds(group.run && group.run.p50)}</td>
-        <td className={styles.numeric}>{seconds(group.run && group.run.p90)}</td>
-        <td className={styles.numeric}>{seconds(group.queue && group.queue.p50)}</td>
-        <td className={styles.numeric}>{fmt(group.minLength)} - {fmt(group.maxLength)}</td>
+        <td><span className={`mff-chip ${level.className}`} title={level.hint}>{level.text}</span></td>
+        <td className="mff-num">{seconds(group.run && group.run.p50)}</td>
+        <td className="mff-num">{seconds(group.run && group.run.p90)}</td>
+        <td className="mff-num">{seconds(group.queue && group.queue.p50)}</td>
+        <td className="mff-num">{fmt(group.minLength)} - {fmt(group.maxLength)}</td>
       </tr>
       {open && (
         <tr>
           <td />
           <td colSpan={10} className={styles.bandCell}>
             <Bands bands={group.bands} stage={stage} />
-            <p className={styles.muted}>
+            <p className="mff-muted">
               Times are for finished jobs only. Queue time is the median wait before a job started (blank for MSA searches, which are timed per protein).
             </p>
           </td>
@@ -176,17 +176,17 @@ function StageTable({ stage, groups }) {
     sizes: { value: g => g.minLength, type: 'number' }
   }, { rememberAs: `alphapulldown.speed.${stage}` });
   return (
-    <div className={styles.panel}>
-      <h4 className={styles.panelTitle}>{STAGE_TITLES[stage]}</h4>
+    <div className="mff-box">
+      <h4 className="mff-box-title">{STAGE_TITLES[stage]}</h4>
       {groups.length === 0 ? (
-        <p className={styles.muted}>No samples yet. Each finished {stage === 'msa' ? 'MSA search' : stage === 'screen' ? 'screen fold' : 'structure prediction'} adds one.</p>
+        <p className="mff-muted">No samples yet. Each finished {stage === 'msa' ? 'MSA search' : stage === 'screen' ? 'screen fold' : 'structure prediction'} adds one.</p>
       ) : (
         <div className={styles.scroll}>
-          <table className={styles.table}>
+          <table className="mff-table">
             <thead>
               <tr>
                 <th />
-                <SortHeader table={table} column="what">What was run</SortHeader><SortHeader table={table} column="where">Where</SortHeader><SortHeader table={table} column="samples" className={styles.numeric}>Samples</SortHeader><SortHeader table={table} column="finished" className={styles.numeric}>Finished</SortHeader><SortHeader table={table} column="notFinished" className={styles.numeric}>Did not</SortHeader><SortHeader table={table} column="confidence" label="Confidence"><HelpTip tab="speed" tipKey="confidence">Confidence</HelpTip></SortHeader><SortHeader table={table} column="typical" className={styles.numeric}>Typical</SortHeader><SortHeader table={table} column="slow" className={styles.numeric}>Slow</SortHeader><SortHeader table={table} column="queue" className={styles.numeric}>Queue</SortHeader><SortHeader table={table} column="sizes" className={styles.numeric}>Sizes (aa)</SortHeader>
+                <SortHeader table={table} column="what">What was run</SortHeader><SortHeader table={table} column="where">Where</SortHeader><SortHeader table={table} column="samples" className="mff-num">Samples</SortHeader><SortHeader table={table} column="finished" className="mff-num">Finished</SortHeader><SortHeader table={table} column="notFinished" className="mff-num">Did not</SortHeader><SortHeader table={table} column="confidence" label="Confidence"><HelpTip tab="speed" tipKey="confidence">Confidence</HelpTip></SortHeader><SortHeader table={table} column="typical" className="mff-num">Typical</SortHeader><SortHeader table={table} column="slow" className="mff-num">Slow</SortHeader><SortHeader table={table} column="queue" className="mff-num">Queue</SortHeader><SortHeader table={table} column="sizes" className="mff-num">Sizes (aa)</SortHeader>
               </tr>
             </thead>
             <tbody>
@@ -223,37 +223,37 @@ function SpeedTab({ coreApi }) {
 
   useEffect(() => { load(); }, [load]);
 
-  if (!summary) return error ? <p className={styles.errorText}>{error}</p> : <div className={styles.muted}>Loading...</div>;
+  if (!summary) return error ? <p className="mff-danger-text">{error}</p> : <div className="mff-muted">Loading...</div>;
 
   const partial = Object.keys(STAGE_TITLES).filter(stage => summary.loaded[stage] < summary.totals[stage].samples);
   return (
     <div>
-      <p className={styles.hint}>
+      <p className="mff-hint">
         Every finished MSA search and structure prediction adds one anonymous sample: sizes, a method label, a hardware label, how long it took and how it ended.
         No user, project, protein name or sequence is stored. New jobs cannot be started yet, so these come from earlier ones.
       </p>
-      <div className={styles.controls}>
-        <button type="button" className={styles.btnGray} onClick={load} disabled={loading}>{loading ? 'Refreshing...' : 'Refresh'}</button>
-        {error && <span className={styles.errorText}>{error}</span>}
+      <div className="mff-toolbar">
+        <button type="button" className="mff-btn mff-btn-small" onClick={load} disabled={loading}>{loading ? 'Refreshing...' : 'Refresh'}</button>
+        {error && <span className="mff-danger-text">{error}</span>}
       </div>
 
       <Overview summary={summary} />
       <Activity activity={summary.activity} />
 
       {partial.length > 0 && (
-        <p className={styles.warning}>
+        <p className="mff-warning">
           The tables below use the newest {partial.map(stage => `${fmt(summary.loaded[stage])} of ${fmt(summary.totals[stage].samples)} ${STAGE_TITLES[stage]}`).join(' and ')} samples,
           which are the ones the estimates learn from. Older ones are still stored.
         </p>
       )}
       {summary.groupsOmitted > 0 && (
-        <p className={styles.warning}>{fmt(summary.groupsOmitted)} smaller classes are not listed.</p>
+        <p className="mff-warning">{fmt(summary.groupsOmitted)} smaller classes are not listed.</p>
       )}
 
       {Object.keys(STAGE_TITLES).map(stage => (
         <StageTable key={stage} stage={stage} groups={summary.groups.filter(g => g.stage === stage)} />
       ))}
-      <p className={styles.muted}>
+      <p className="mff-muted">
         A class is one method on one kind of hardware. An estimate only learns from its own class, so a class with no estimate needs more finished jobs of exactly that kind.
         Click a row for the timings by size.
       </p>

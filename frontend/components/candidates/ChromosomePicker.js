@@ -4,7 +4,6 @@
 // the definition (kept per user with the other filters); the popup's open state
 // is not kept.
 import React, { useEffect, useRef, useState } from 'react';
-import shared from '../../styles/SequencesTab.module.css';
 import styles from '../../styles/CandidatesTab.module.css';
 import { count } from '../../utils/libraryFormat';
 import { HelpTip } from '../../utils/help';
@@ -36,13 +35,13 @@ function ChromosomePicker({ replicons, definition, change, result }) {
   const step = active && result ? result.steps.find(s => s.key === 'chromosome') : null;
   return (
     <div className={styles.chromosomeBox} ref={box}>
-      <button type="button" className={`${shared.btnGray} ${active ? styles.chromosomeOn : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>
+      <button type="button" className={`mff-btn mff-btn-small ${active ? styles.chromosomeOn : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}>
         {`Chromosomes: ${active ? `${ticked.length} of ${choices.length}` : 'all'} ${open ? '▴' : '▾'}`}
       </button>
       {step && <span className={styles.sectionCount}>{stepText(step)}</span>}
       {open && (
         <div className={styles.chromosomePopup} role="dialog" aria-label="Chromosomes and plasmids">
-          <p className={shared.muted}>
+          <p className="mff-muted">
             <HelpTip tab="baits" tipKey="chromosome" anchor="chromosome">Only proteins on the ticked ones stay</HelpTip>
             {'. The count is the proteins the other filters leave on each.'}
           </p>
@@ -55,16 +54,16 @@ function ChromosomePicker({ replicons, definition, change, result }) {
                   <input type="checkbox" checked={ticked.includes(id)} onChange={e => toggleOne(id, e.target.checked)} />
                   {` ${id === UNPLACED ? 'Not placed on the genome' : id}`}
                 </label>
-                <span className={shared.muted}>
+                <span className="mff-muted">
                   {[r ? `${count(r.length)} bp${r.circular ? ', circular' : ''}` : '', r ? `${count(r.genes)} genes` : '', counted === undefined ? '' : `${count(counted)} proteins now`].filter(Boolean).join(' · ')}
                 </span>
               </div>
             );
           })}
           <div className={styles.row}>
-            <button type="button" className={shared.btnGray} onClick={() => set(choices)}>Tick all</button>
-            <button type="button" className={shared.btnGray} onClick={() => set([])}>All (no filter)</button>
-            <button type="button" className={shared.btnBlue} onClick={() => setOpen(false)}>Close</button>
+            <button type="button" className="mff-btn mff-btn-small" onClick={() => set(choices)}>Tick all</button>
+            <button type="button" className="mff-btn mff-btn-small" onClick={() => set([])}>All (no filter)</button>
+            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => setOpen(false)}>Close</button>
           </div>
         </div>
       )}

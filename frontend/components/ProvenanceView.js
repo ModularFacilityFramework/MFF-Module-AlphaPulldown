@@ -10,8 +10,8 @@ function ProvenanceView({ record }) {
   const env = record.environment;
   return (
     <div className={styles.provenance}>
-      <h4 className={styles.panelTitle}>What this run used</h4>
-      {record.proteomes.length === 0 && <p className={styles.muted}>No library proteome: every protein is the user&apos;s own sequence.</p>}
+      <h4 className="mff-box-title">What this run used</h4>
+      {record.proteomes.length === 0 && <p className="mff-muted">No library proteome: every protein is the user&apos;s own sequence.</p>}
       {record.proteomes.map(p => (
         <p key={`${p.proteomeId}-${p.featureSet ? p.featureSet.key : 'none'}`} className={styles.summary}>
           <strong>{`${p.organism} `}</strong>
@@ -30,7 +30,7 @@ function ProvenanceView({ record }) {
           {`Databases: ${env.databases.map(d => `${d.name} (${formatDate(d.modified)})`).join('; ')}.`}
         </p>
       ) : (
-        record.kind === 'features' && <p className={styles.muted}>The software and database versions are recorded by the job itself and shown here once it has ended.</p>
+        record.kind === 'features' && <p className="mff-muted">The software and database versions are recorded by the job itself and shown here once it has ended.</p>
       )}
     </div>
   );

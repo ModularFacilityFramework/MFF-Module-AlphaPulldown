@@ -2,7 +2,6 @@
 // ten best by interface ipTM, one chosen at a time. The view is the
 // modelling tab's own.
 import React, { useEffect, useState } from 'react';
-import styles from '../../styles/SequencesTab.module.css';
 import StructureView from '../modelling/StructureView';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
@@ -36,7 +35,7 @@ function BestModels({ coreApi, screen, best }) {
     return () => { alive = false; };
   }, [api, screenId, wanted]);
 
-  if (best.length === 0) return <p className={styles.muted}>No finished fold has an interface ipTM to rank yet.</p>;
+  if (best.length === 0) return <p className="mff-muted">No finished fold has an interface ipTM to rank yet.</p>;
   const chosen = best.find(r => r.ord === picked) || best[0];
   const model = models[chosen.ord];
   const loaded = best.filter(r => models[r.ord] && models[r.ord].text).length;
@@ -44,19 +43,19 @@ function BestModels({ coreApi, screen, best }) {
   const fileOf = rows => Promise.resolve(rows.filter(r => models[r.ord] && models[r.ord].text).map(r => ({ name: `${moorhenName(screen.name, r.candidate || 'fold', r.ord)}.${extensionOf(models[r.ord].text)}`, text: models[r.ord].text })));
   return (
     <div data-best-models>
-      <div className={styles.controls}>
+      <div className="mff-toolbar">
         <label>Model{' '}
-          <select className={styles.select} value={chosen.ord} onChange={e => setPicked(Number(e.target.value))} aria-label="Model shown">
+          <select className="mff-input" value={chosen.ord} onChange={e => setPicked(Number(e.target.value))} aria-label="Model shown">
             {best.map((r, i) => <option key={r.ord} value={r.ord}>{label(r, i)}</option>)}
           </select>
         </label>
-        <span className={styles.hint}>{`${loaded} of ${best.length} models loaded`}</span>
+        <span className="mff-hint">{`${loaded} of ${best.length} models loaded`}</span>
         <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={!model || !model.text} label="Open this model in Moorhen" getFiles={() => fileOf([chosen])} />
         <OpenInMoorhen coreApi={coreApi} projectId={screen.scienceProjectId} disabled={loaded === 0} label={`Open the ${loaded} loaded in Moorhen`} getFiles={() => fileOf(best)} />
         <HelpIcon page="summary" anchor="models" label="Help on the models" />
       </div>
-      {!model && <p className={styles.muted}>Reading the model…</p>}
-      {model && model.error && <p className={styles.errorText}>{model.error}</p>}
+      {!model && <p className="mff-muted">Reading the model…</p>}
+      {model && model.error && <p className="mff-danger-text">{model.error}</p>}
       {model && model.text && <StructureView key={chosen.ord} text={model.text} rememberAs="alphapulldown.summary.structure" />}
     </div>
   );

@@ -58,7 +58,6 @@ test('no access is 404; a provider that is missing or failing is 503', async () 
   await assert.rejects(science.requireAccess(coreWith(none), USER, 4), status(404));
   await assert.rejects(science.requireAccess(coreWith({ ok: false, error: null }, false), USER, 4), status(503));
   await assert.rejects(science.requireAccess(coreWith({ ok: false, error: 'database down' }), USER, 4), status(503));
-  await assert.rejects(science.requireAccess({}, USER, 4), status(503));
   await assert.rejects(science.requireAccess(coreWith(answer()), USER, 'abc'), status(404));
 });
 

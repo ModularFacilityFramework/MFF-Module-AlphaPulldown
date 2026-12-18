@@ -38,9 +38,9 @@ function Log({ api, base, which }) {
       .catch(err => { if (alive) setError(message(err)); });
     return () => { alive = false; };
   }, [api, base, which]);
-  if (error) return <p className={styles.errorText}>{error}</p>;
-  if (!log) return <p className={styles.muted}>Reading the log…</p>;
-  if (!log.text) return <p className={styles.muted}>This log is empty or not written yet.</p>;
+  if (error) return <p className="mff-danger-text">{error}</p>;
+  if (!log) return <p className="mff-muted">Reading the log…</p>;
+  if (!log.text) return <p className="mff-muted">This log is empty or not written yet.</p>;
   return (
     <div>
       <LogViewer text={log.text} cut={log.truncated} maxLines={5000} label="Log" />
@@ -93,8 +93,8 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
     return () => { alive = false; };
   }, [api, base, chosenFile, chosenKey]);
 
-  if (error) return <p className={styles.errorText}>{error}</p>;
-  if (!job) return <p className={styles.muted}>Reading the job…</p>;
+  if (error) return <p className="mff-danger-text">{error}</p>;
+  if (!job) return <p className="mff-muted">Reading the job…</p>;
   const download = () => {
     const extension = chosenFile.endsWith('.pdb') ? 'pdb' : 'cif';
     save(`${run.name}_${job.candidate || 'fold'}_${chosen.engine}_s${chosen.seed}_${chosen.sample}.${extension}`.replace(/[^A-Za-z0-9_.-]+/g, '_'), new Blob([structure.text], { type: 'text/plain' }));
@@ -115,35 +115,35 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
       .catch(err => { if (tab) tab.close(); setReportError(message(err)); });
   };
   return (
-    <div className={styles.panel} data-model-job>
+    <div className="mff-box" data-model-job>
       <p>
         <strong>{job.candidate || `Fold ${job.foldOrd}`}</strong>{` · ${job.pattern} · ${jobStateText(job)}`}
         {job.startedAt ? ` · started ${formatDateTime(job.startedAt)}` : ''}{job.endedAt ? ` · ended ${formatDateTime(job.endedAt)}` : ''}{' '}
-        {job.abcfoldJobId && <button type="button" className={styles.btnBlue} onClick={openReport}>Open the ABCFold report in a new tab</button>}{' '}
-        <button type="button" className={styles.btnGray} onClick={onClose}>Close</button>
+        {job.abcfoldJobId && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={openReport}>Open the ABCFold report in a new tab</button>}{' '}
+        <button type="button" className="mff-btn mff-btn-small" onClick={onClose}>Close</button>
       </p>
-      {reportError && <p className={styles.errorText} role="alert">{reportError}</p>}
-      {job.error && <p className={styles.warningBanner}>{job.error}</p>}
-      {job.problem && <p className={styles.warningBanner}>{`The scores could not be read just now: ${job.problem}`}</p>}
+      {reportError && <p className="mff-danger-text" role="alert">{reportError}</p>}
+      {job.error && <p className="mff-warning">{job.error}</p>}
+      {job.problem && <p className="mff-warning">{`The scores could not be read just now: ${job.problem}`}</p>}
       {job.diagnosis && (job.diagnosis.failureReason || job.diagnosis.stage) && (
-        <p className={styles.warningBanner}>{`${job.diagnosis.stage ? `Stopped at: ${job.diagnosis.stage}. ` : ''}${job.diagnosis.failureReason || ''}${job.diagnosis.exitCode !== null ? ` (exit code ${job.diagnosis.exitCode})` : ''}`}</p>
+        <p className="mff-warning">{`${job.diagnosis.stage ? `Stopped at: ${job.diagnosis.stage}. ` : ''}${job.diagnosis.failureReason || ''}${job.diagnosis.exitCode !== null ? ` (exit code ${job.diagnosis.exitCode})` : ''}`}</p>
       )}
-      {models.length === 0 ? <p className={styles.muted}>{job.state === 'COMPLETED' ? 'ABCFold gave no models for this job.' : 'No model yet.'}</p> : (
+      {models.length === 0 ? <p className="mff-muted">{job.state === 'COMPLETED' ? 'ABCFold gave no models for this job.' : 'No model yet.'}</p> : (
         <div>
           <h4 className={styles.sectionTitle}>Models <HelpIcon page="modelling" anchor="models" label="Help on the models" /></h4>
-          {clash && <p className={styles.hint}>A model marked "clash" has atoms too close together.</p>}
-          <div className={styles.tableWrapper}>
-            <table className={styles.table}>
+          {clash && <p className="mff-hint">A model marked "clash" has atoms too close together.</p>}
+          <div className="mff-table-wrap">
+            <table className="mff-table">
               <thead>
                 <tr>
                   <SortHeader table={table} column="engine">Engine</SortHeader>
-                  <SortHeader table={table} column="seed" className={styles.numeric}>Seed</SortHeader>
-                  <SortHeader table={table} column="sample" className={styles.numeric}>Sample</SortHeader>
-                  <SortHeader table={table} column="interface" className={styles.numeric}>Interface ipTM</SortHeader>
-                  <SortHeader table={table} column="iptm" className={styles.numeric}>ipTM</SortHeader>
-                  <SortHeader table={table} column="ptm" className={styles.numeric}>pTM</SortHeader>
-                  <SortHeader table={table} column="rank" className={styles.numeric}>Ranking score</SortHeader>
-                  <SortHeader table={table} column="plddt" className={styles.numeric}>pLDDT</SortHeader>
+                  <SortHeader table={table} column="seed" className="mff-num">Seed</SortHeader>
+                  <SortHeader table={table} column="sample" className="mff-num">Sample</SortHeader>
+                  <SortHeader table={table} column="interface" className="mff-num">Interface ipTM</SortHeader>
+                  <SortHeader table={table} column="iptm" className="mff-num">ipTM</SortHeader>
+                  <SortHeader table={table} column="ptm" className="mff-num">pTM</SortHeader>
+                  <SortHeader table={table} column="rank" className="mff-num">Ranking score</SortHeader>
+                  <SortHeader table={table} column="plddt" className="mff-num">pLDDT</SortHeader>
                   <th>Notes</th>
                 </tr>
               </thead>
@@ -151,29 +151,29 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
                 {table.rows.map(m => (
                   <tr key={m.key} onClick={() => m.file && setPicked(m.key)} className={[m.file ? modelStyles.clickRow : '', chosen && chosen.key === m.key ? modelStyles.picked : ''].join(' ')}>
                     <td>{engineLabel(m.engine)}</td>
-                    <td className={styles.numeric}>{m.seed}</td>
-                    <td className={styles.numeric}>{m.sample}</td>
-                    <td className={styles.numeric}>{formatScore(m.interfaceIptm)}</td>
-                    <td className={styles.numeric}>{formatScore(m.iptm)}</td>
-                    <td className={styles.numeric}>{formatScore(m.ptm)}</td>
-                    <td className={styles.numeric}>{formatScore(m.rankingScore)}</td>
-                    <td className={styles.numeric}>{m.plddt === null ? '' : m.plddt.toFixed(1)}</td>
+                    <td className="mff-num">{m.seed}</td>
+                    <td className="mff-num">{m.sample}</td>
+                    <td className="mff-num">{formatScore(m.interfaceIptm)}</td>
+                    <td className="mff-num">{formatScore(m.iptm)}</td>
+                    <td className="mff-num">{formatScore(m.ptm)}</td>
+                    <td className="mff-num">{formatScore(m.rankingScore)}</td>
+                    <td className="mff-num">{m.plddt === null ? '' : m.plddt.toFixed(1)}</td>
                     <td>{[m.best ? 'best' : '', m.clash ? 'clash' : '', chosen && chosen.key === m.key ? 'shown below' : ''].filter(Boolean).join(', ')}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {chosen && !chosen.file && <p className={styles.muted}>ABCFold has no structure file for this model.</p>}
+          {chosen && !chosen.file && <p className="mff-muted">ABCFold has no structure file for this model.</p>}
           {chosen && chosen.file && (
             <div>
               <h4 className={styles.sectionTitle}>{`Structure of ${engineLabel(chosen.engine)}, seed ${chosen.seed}, sample ${chosen.sample}`} <HelpIcon page="modelling" anchor="structure" label="Help on the structure" /></h4>
-              {structure.error && <p className={styles.errorText}>{structure.error}</p>}
-              {!structure.error && structure.text === null && <p className={styles.muted}>Reading the model…</p>}
+              {structure.error && <p className="mff-danger-text">{structure.error}</p>}
+              {!structure.error && structure.text === null && <p className="mff-muted">Reading the model…</p>}
               {structure.text !== null && structure.key === chosen.key && (
                 <div>
                   <StructureView text={structure.text} rememberAs="alphapulldown.modelling.structure" />
-                  <button type="button" className={styles.btnBlue} onClick={download}>Download the model</button>{' '}
+                  <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={download}>Download the model</button>{' '}
                   <OpenInMoorhen coreApi={coreApi} projectId={projectId} label="Open in Moorhen" getFiles={() => [{ name: `${moorhenName(run.name, job.candidate || 'fold', chosen.engine, `s${chosen.seed}`, chosen.sample)}.${chosenFile.endsWith('.pdb') ? 'pdb' : 'cif'}`, text: structure.text }]} />
                 </div>
               )}
@@ -182,9 +182,9 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
         </div>
       )}
       <h4 className={styles.sectionTitle}>Logs <HelpIcon page="modelling" anchor="logs" label="Help on the logs" /></h4>
-      <div className={styles.controls}>
-        <button type="button" className={logName === 'out' ? styles.btnBlue : styles.btnGray} onClick={() => setLogName(logName === 'out' ? '' : 'out')}>Output log</button>
-        <button type="button" className={logName === 'err' ? styles.btnBlue : styles.btnGray} onClick={() => setLogName(logName === 'err' ? '' : 'err')}>Error log</button>
+      <div className="mff-toolbar">
+        <button type="button" className={logName === 'out' ? 'mff-btn mff-btn-primary mff-btn-small' : 'mff-btn mff-btn-small'} onClick={() => setLogName(logName === 'out' ? '' : 'out')}>Output log</button>
+        <button type="button" className={logName === 'err' ? 'mff-btn mff-btn-primary mff-btn-small' : 'mff-btn mff-btn-small'} onClick={() => setLogName(logName === 'err' ? '' : 'err')}>Error log</button>
       </div>
       {logName && <Log api={api} base={base} which={logName} />}
     </div>

@@ -1,6 +1,5 @@
 // One run: how far it is, its statistics, failures, proteins and who did what.
 import React from 'react';
-import shared from '../../styles/SequencesTab.module.css';
 import own from '../../styles/LibraryTab.module.css';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { count, formatBytes } from '../../utils/libraryFormat';
@@ -28,8 +27,8 @@ function Bands({ bands }) {
     slowest: { value: b => b.slowest, type: 'number' }
   }, { rememberAs: 'alphapulldown.features.bands' });
   return (
-    <div className={shared.tableWrapper}>
-      <table className={shared.table}>
+    <div className="mff-table-wrap">
+      <table className="mff-table">
         <thead>
           <tr>
             {[['band', 'Length'], ['proteins', 'Proteins'], ['average', 'Average'], ['median', 'Median'], ['slowest', 'Slowest']].map(([key, label]) => (
@@ -61,17 +60,17 @@ function Proteins({ proteins, attempts }) {
   const columns = [['name', 'Protein'], ['length', 'Length'], ['job', 'Job id'], ['node', 'Node'], ['start', 'Start'], ['end', 'End'], ['seconds', 'Duration'], ['result', 'Result']];
   return (
     <>
-      {attempts > proteins.length && <p className={shared.muted}>{`The latest ${count(proteins.length)} of ${count(attempts)}; the download has all.`}</p>}
-      <div className={shared.tableWrapper}>
-        <table className={shared.table}>
+      {attempts > proteins.length && <p className="mff-muted">{`The latest ${count(proteins.length)} of ${count(attempts)}; the download has all.`}</p>}
+      <div className="mff-table-wrap">
+        <table className="mff-table">
           <thead><tr>{columns.map(([key, label]) => <SortHeader key={key} table={table} column={key} label={label}>{label}</SortHeader>)}</tr></thead>
           <tbody>
             {table.rows.map(p => (
               <tr key={p.id} data-protein={p.name}>
-                <td className={shared.mono}>{p.name}</td><td>{count(p.length)}</td><td>{p.jobId}</td><td>{p.node}</td>
+                <td className="mff-mono">{p.name}</td><td>{count(p.length)}</td><td>{p.jobId}</td><td>{p.node}</td>
                 <td>{formatDateTime(p.startedAt)}</td><td>{formatDateTime(p.endedAt)}</td>
                 <td>{['running', 'requeued'].includes(p.status) ? '' : duration(p.seconds)}</td>
-                <td>{p.status}{p.error ? <div className={shared.muted}>{p.error.slice(-200)}</div> : null}</td>
+                <td>{p.status}{p.error ? <div className="mff-muted">{p.error.slice(-200)}</div> : null}</td>
               </tr>
             ))}
           </tbody>
@@ -100,16 +99,16 @@ function Batches({ slurm }) {
   const columns = [['batch', 'Batch'], ['left', 'Proteins left'], ['longest', 'Longest (residues)'], ['expected', 'Expected for the longest'], ['state', 'Slurm'], ['job', 'Job id'], ['node', 'Node'], ['since', 'Started'], ['preempted', 'Preempted'], ['lost', 'Searching lost']];
   return (
     <>
-      <p className={shared.muted}>
+      <p className="mff-muted">
         {`Every Slurm job of this run counts, whoever sent it.${slurm.scope === 'own' ? ' Only the jobs your account can see are listed.' : ''} A batch whose job Slurm preempted is sent again by itself (one sent by hand waits for Resume).`}
       </p>
       {slurm.unassigned.length > 0 && (
-        <p className={shared.muted}>
+        <p className="mff-muted">
           {`In Slurm for this run, not tied to a batch yet (it ties itself to one when it starts its first protein): ${slurm.unassigned.map(u => `${u.jobId} (${slurmWord(u.state)}${u.partition ? `, ${u.partition}` : ''})`).join(', ')}.`}
         </p>
       )}
-      <div className={shared.tableWrapper}>
-        <table className={shared.table}>
+      <div className="mff-table-wrap">
+        <table className="mff-table">
           <thead><tr>{columns.map(([key, label]) => <SortHeader key={key} table={table} column={key} label={label}>{label}</SortHeader>)}</tr></thead>
           <tbody>
             {table.rows.map(b => (
@@ -118,7 +117,7 @@ function Batches({ slurm }) {
                 <td>{count(b.left)}</td>
                 <td>{count(b.longest)}</td>
                 <td>{duration(b.expectedSeconds)}</td>
-                <td>{slurmWord(b.state)}{b.byHand ? ' (sent by hand)' : ''}{b.partition ? `, ${b.partition}` : ''}{b.current ? <div className={shared.muted}>{`${b.current.name}, ${count(b.current.length)} residues`}</div> : null}</td>
+                <td>{slurmWord(b.state)}{b.byHand ? ' (sent by hand)' : ''}{b.partition ? `, ${b.partition}` : ''}{b.current ? <div className="mff-muted">{`${b.current.name}, ${count(b.current.length)} residues`}</div> : null}</td>
                 <td>{b.slurmJobId}</td>
                 <td>{b.node}</td>
                 <td>{formatDateTime(b.startedAt)}</td>
@@ -150,7 +149,7 @@ function Timing({ timing }) {
           <span>
             {`${formatDateTime(e.endsAt)}, about ${hoursMinutes(e.leftSeconds)} left `}
             <HelpIcon page="library" anchor="precompute-log" label="Help on the estimated end" />
-            <div className={shared.muted}>{estimateNote(e)}</div>
+            <div className="mff-muted">{estimateNote(e)}</div>
           </span>
         </>
       )}
@@ -174,7 +173,7 @@ function FeatureDetail({ run, onDownload }) {
       <progress className={own.progress} max={c.total || 1} value={c.done} />
       {run.copying > 0 && <p>{`${count(run.copying)} ${run.copying === 1 ? 'protein is' : 'proteins are'} being copied from other feature sets.`}</p>}
       {run.timing && <Timing timing={run.timing} />}
-      {run.problem && <div className={shared.warningBanner}>{run.problem}</div>}
+      {run.problem && <div className="mff-warning">{run.problem}</div>}
       {run.slurm && run.slurm.batches.length > 0 && (
         <Section id="batches" title={`Slurm jobs of the ${count(run.slurm.batches.length)} batches still open`}>
           <Batches slurm={run.slurm} />
@@ -206,7 +205,7 @@ function FeatureDetail({ run, onDownload }) {
         <Section id="failed" title={`Failed proteins (${count(run.failed.length)})`}>
           <p>A failed protein is tried once more by itself (with more memory if it ran out), and its batch carries on meanwhile. These still failed, or were not tried again (over the time limit). Use Resume to search them again. <HelpIcon page="library" anchor="failed" label="Help on failed proteins" /></p>
           <ul className={own.warnList}>
-            {run.failed.slice(0, 200).map(f => <li key={f.name} className={own.warnItem}><span className={shared.mono}>{f.name}</span>{` (${count(f.length)} residues${f.node ? `, on ${f.node}` : ''}${f.triedAgain ? ', tried twice' : ''}): ${f.error ? f.error.slice(0, 600) : f.status === 'oom' ? 'out of memory' : `exit code ${f.exit}`}`}</li>)}
+            {run.failed.slice(0, 200).map(f => <li key={f.name} className={own.warnItem}><span className="mff-mono">{f.name}</span>{` (${count(f.length)} residues${f.node ? `, on ${f.node}` : ''}${f.triedAgain ? ', tried twice' : ''}): ${f.error ? f.error.slice(0, 600) : f.status === 'oom' ? 'out of memory' : `exit code ${f.exit}`}`}</li>)}
           </ul>
         </Section>
       )}
@@ -218,7 +217,7 @@ function FeatureDetail({ run, onDownload }) {
           {run.events.map(e => <li key={e.id}>{`${formatDateTime(e.at)} — ${e.action} by ${e.by}${e.detail ? `: ${e.detail}` : ''}`}</li>)}
         </ul>
       </Section>
-      <p><button type="button" className={shared.btnGray} onClick={onDownload}>Download the log (CSV)</button> <HelpIcon page="library" anchor="precompute-log" label="Help on the log" /></p>
+      <p><button type="button" className="mff-btn mff-btn-small" onClick={onDownload}>Download the log (CSV)</button> <HelpIcon page="library" anchor="precompute-log" label="Help on the log" /></p>
     </div>
   );
 }

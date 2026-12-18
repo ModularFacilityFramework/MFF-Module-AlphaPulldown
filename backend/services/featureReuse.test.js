@@ -205,7 +205,7 @@ test('the page counts what will be reused before the start, and a start copies i
     assert.deepStrictEqual([again.done, again.reused, again.toDo, again.featureSet], [2, 0, 0, target]);
   } finally {
     server.close();
-    siteConfig.init({});
+    siteConfig.init({ getModuleConfig: () => ({}) });
     identity.reset();
     clean(root, data);
   }

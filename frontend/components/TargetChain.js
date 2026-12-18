@@ -99,11 +99,11 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
       <div className={styles.chainHeader}>
         <span className={styles.chainNumber}>{`Chain ${index + 1}`}</span>
         {chain.origin === 'uniprot' && info && statusText(info.reviewed) && (
-          <span className={`${shared.chip} ${info.reviewed ? shared.chipGreen : shared.chipAmber}`}>{statusText(info.reviewed)}</span>
+          <span className={`mff-chip ${info.reviewed ? 'mff-chip-ok' : 'mff-chip-warn'}`}>{statusText(info.reviewed)}</span>
         )}
-        {chain.origin === 'sequence' && <span className={shared.chip}>own sequence, not a UniProt entry</span>}
+        {chain.origin === 'sequence' && <span className="mff-chip">own sequence, not a UniProt entry</span>}
         <input
-          className={shared.input}
+          className="mff-input"
           type="text"
           placeholder="Name"
           value={chain.label}
@@ -112,10 +112,10 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
           onChange={e => onChange({ label: e.target.value })}
           aria-label={`Name of chain ${index + 1}`}
         />
-        <label className={shared.checkboxField}>
+        <label className="mff-check">
           <span><HelpTip tab="target" tipKey="copies">Copies</HelpTip></span>
           <input
-            className={shared.inputNarrow}
+            className={`mff-input ${shared.inputNarrow}`}
             type="number"
             min={1}
             max={24}
@@ -126,25 +126,25 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
         </label>
         {!readOnly && (
           <>
-            <label className={shared.checkboxField}>
+            <label className="mff-check">
               <input type="radio" checked={chain.origin === 'uniprot'} onChange={() => onChange({ origin: 'uniprot' })} />
               <span>From a UniProt ID</span>
             </label>
-            <label className={shared.checkboxField}>
+            <label className="mff-check">
               <input type="radio" checked={chain.origin === 'sequence'} onChange={() => onChange({ origin: 'sequence', info: null })} />
               <span>My own sequence</span>
             </label>
           </>
         )}
-        <span className={styles.spacer} />
-        {!readOnly && count > 1 && <button type="button" className={shared.btnGray} onClick={onRemove}>Remove chain</button>}
+        <span className="mff-spacer" />
+        {!readOnly && count > 1 && <button type="button" className="mff-btn mff-btn-small" onClick={onRemove}>Remove chain</button>}
       </div>
 
       {chain.origin === 'uniprot' && !readOnly && (
         <>
           <div className={styles.lookup}>
             <input
-              className={shared.input}
+              className="mff-input"
               type="text"
               placeholder="UniProt accession, e.g. P0AEX9"
               value={chain.accession}
@@ -152,21 +152,21 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); lookup(); } }}
               aria-label={`UniProt accession of chain ${index + 1}`}
             />
-            <button type="button" className={shared.btnBlue} onClick={() => lookup()} disabled={lookupBusy || !accession}>
+            <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => lookup()} disabled={lookupBusy || !accession}>
               {lookupBusy ? 'Fetching...' : 'Fetch sequence'}
             </button>
             <HelpTip tab="target" tipKey="accession" anchor="chains" />
-            <span className={shared.muted}>or search</span>
+            <span className="mff-muted">or search</span>
             <form onSubmit={search} className={styles.lookup}>
-              <input className={shared.input} type="text" placeholder="Gene or protein name (add the organism to narrow)" value={query} onChange={e => setQuery(e.target.value)} />
-              <button type="submit" className={shared.btnGray} disabled={searching || !query.trim()}>{searching ? 'Searching...' : 'Search UniProt'}</button>
+              <input className="mff-input" type="text" placeholder="Gene or protein name (add the organism to narrow)" value={query} onChange={e => setQuery(e.target.value)} />
+              <button type="submit" className="mff-btn mff-btn-small" disabled={searching || !query.trim()}>{searching ? 'Searching...' : 'Search UniProt'}</button>
             </form>
           </div>
           {results && (
             <div className={styles.searchResults}>
               <div className={styles.searchRow}>
                 <span>{searchSummary(results, reviewedOnly)}</span>
-                <label className={shared.checkboxField}>
+                <label className="mff-check">
                   <input type="checkbox" checked={reviewedOnly} onChange={e => onReviewedOnly(e.target.checked)} />
                   <span>Reviewed only</span>
                 </label>
@@ -175,9 +175,9 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
               {shownRows(results, reviewedOnly).length === 0 && <div className={styles.searchRow}>No matches.</div>}
               {shownRows(results, reviewedOnly).map(r => (
                 <div key={r.accession} className={styles.searchRow}>
-                  <button type="button" className={shared.btnGreen} onClick={() => pick(r)}>Use</button>
-                  <span className={shared.mono}>{r.accession}</span>
-                  <span className={`${shared.chip} ${r.reviewed ? shared.chipGreen : shared.chipAmber}`}>{r.reviewed ? 'reviewed' : 'unreviewed'}</span>
+                  <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => pick(r)}>Use</button>
+                  <span className="mff-mono">{r.accession}</span>
+                  <span className={`mff-chip ${r.reviewed ? 'mff-chip-ok' : 'mff-chip-warn'}`}>{r.reviewed ? 'reviewed' : 'unreviewed'}</span>
                   <span>{[r.gene, r.name, r.organism, r.length ? `${r.length} aa` : ''].filter(Boolean).join(' - ')}</span>
                 </div>
               ))}
@@ -187,7 +187,7 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
         </>
       )}
       {chain.origin === 'uniprot' && readOnly && <p className={styles.entryInfo}>{`UniProt ${chain.accession}`}</p>}
-      {lookupError && <p className={shared.errorText}>{lookupError}</p>}
+      {lookupError && <p className="mff-danger-text">{lookupError}</p>}
 
       {info && (
         <p className={styles.entryInfo}>
@@ -214,9 +214,9 @@ function TargetChain({ api, chain, index, count, readOnly, onChange, onRemove, p
         <span>{`${length.toLocaleString('en-GB')} residues`}</span>
         <HelpTip tab="target" tipKey="sequence" anchor="sequence" />
         {differs && <span className={styles.edited}>Edited from the UniProt sequence - what is in this box is what is used.</span>}
-        {!readOnly && differs && <button type="button" className={shared.btnGray} onClick={() => onChange({ sequence: original })}>Reset to UniProt</button>}
+        {!readOnly && differs && <button type="button" className="mff-btn mff-btn-small" onClick={() => onChange({ sequence: original })}>Reset to UniProt</button>}
         {!readOnly && info && info.signalPeptide && !differs && (
-          <button type="button" className={shared.btnGray} onClick={removeSignal}>
+          <button type="button" className="mff-btn mff-btn-small" onClick={removeSignal}>
             {`Remove signal peptide (residues ${info.signalPeptide.start}-${info.signalPeptide.end})`}
           </button>
         )}

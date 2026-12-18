@@ -9,7 +9,6 @@ import { count, formatBytes, splitText, releaseText } from '../utils/libraryForm
 import { buttonState, heldReleases, isDownloading, latestDownload } from '../utils/releaseState';
 import { hasUnsettledStarts, settleStarts, startDownload, startOf, useDownloadStarts } from '../utils/downloadStarts';
 import DownloadButton from './DownloadButton';
-import shared from '../styles/SequencesTab.module.css';
 import own from '../styles/LibraryTab.module.css';
 
 const POLL_MS = 2000;
@@ -90,7 +89,7 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
     if (startNow) start();
   }, [startNow, start]);
 
-  if (!loaded) return error ? <p className={shared.errorText}>{error}</p> : <p className={shared.hint}>Reading the proteome...</p>;
+  if (!loaded) return error ? <p className="mff-danger-text">{error}</p> : <p className="mff-hint">Reading the proteome...</p>;
   const c = info.card;
   const choice = buttonState({ releases: heldReleases(info.held, upid), current: info.currentRelease, isoforms: false, download, start: click });
   const split = splitText(c.reviewedCount, c.unreviewedCount);
@@ -102,12 +101,12 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
         {` - proteome ${upid}`}
         {c.proteinCount ? `: ${count(c.proteinCount)} proteins${split ? `, ${split}` : ''}` : ''}
       </div>
-      <div className={shared.muted}>Reviewed (Swiss-Prot) entries are curator-checked; the annotation of unreviewed (TrEMBL) ones is automatic.</div>
+      <div className="mff-muted">Reviewed (Swiss-Prot) entries are curator-checked; the annotation of unreviewed (TrEMBL) ones is automatic.</div>
       {info.warnings.length > 0 && (
         <ul className={own.warnList}>{info.warnings.map(w => <li key={w.code} className={own.warnItem}>{w.text}</li>)}</ul>
       )}
-      {held && <p className={shared.hint}>{`In the shared library: release ${held.map(h => releaseText(h.release)).join(', ')}.`}</p>}
-      {!held && !library.configured && <p className={shared.errorText}>{`${library.problem} The proteome cannot be downloaded until then.`}</p>}
+      {held && <p className="mff-hint">{`In the shared library: release ${held.map(h => releaseText(h.release)).join(', ')}.`}</p>}
+      {!held && !library.configured && <p className="mff-danger-text">{`${library.problem} The proteome cannot be downloaded until then.`}</p>}
       {running && (
         <div>
           <progress
@@ -116,16 +115,16 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
             max={(download && download.expectedEntries) || 1}
             aria-label={`Download of ${upid}`}
           />
-          <div className={shared.hint}>
+          <div className="mff-hint">
             {`Downloading into the shared library${download && download.expectedEntries ? `: ${count(download.entries)} of ${count(download.expectedEntries)} entries` : ''}. It goes on if you leave this page.`}
           </div>
         </div>
       )}
       {!held && !running && library.configured && (
-        <p className={shared.hint}>{`Not in the shared library yet (about ${formatBytes(info.estimatedBytes)}, an estimate). It takes all entries, reviewed and unreviewed, canonical sequences only.`}</p>
+        <p className="mff-hint">{`Not in the shared library yet (about ${formatBytes(info.estimatedBytes)}, an estimate). It takes all entries, reviewed and unreviewed, canonical sequences only.`}</p>
       )}
       {!held && !running && library.configured && !library.canDownload && (
-        <p className={shared.hint}>Only staff can download a proteome into the shared library. Ask staff to add it.</p>
+        <p className="mff-hint">Only staff can download a proteome into the shared library. Ask staff to add it.</p>
       )}
       {!readOnly && library.configured && library.canDownload && (
         <DownloadButton
@@ -134,7 +133,7 @@ function GenomeStatus({ api, genome, readOnly, onReady }) {
           forStaff={node => node}
         />
       )}
-      {error && <p className={shared.errorText}>{error}</p>}
+      {error && <p className="mff-danger-text">{error}</p>}
     </div>
   );
 }

@@ -24,10 +24,6 @@
   color: var(--ink);
 }
 
-.spacer {
-  flex: 1;
-}
-
 .lookup {
   display: flex;
   align-items: center;

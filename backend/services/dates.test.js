@@ -55,7 +55,7 @@ test('a time is shown as dd/MM/yyyy HH:mm, and a day alone gets no made-up time'
 function fakeCoreDates(seen) {
   const answer = (name, value) => {
     seen.push([name, value]);
-    return /^\d{4}-\d{2}-\d{2}/.test(String(value)) && !String(value).startsWith('2026-13') ? `core:${name}:${value}` : '';
+    return (/^\d{4}-\d{2}-\d{2}/.test(String(value)) || /^\d{1,2}-[A-Za-z]+-\d{4}$/.test(String(value))) && !String(value).startsWith('2026-13') ? `core:${name}:${value}` : '';
   };
   return {
     formatDate: value => answer('date', value),
@@ -72,9 +72,9 @@ test('core\'s formatter is the one used', () => {
   try {
     assert.strictEqual(screen.formatDate('2026-11-04'), 'core:date:2026-11-04');
     assert.strictEqual(screen.formatDateTime('2026-11-04T10:00:00Z'), 'core:time:2026-11-04T10:00:00Z');
-    // UniProt's own way of writing a date reaches core as ISO
-    assert.strictEqual(screen.formatDate('04-November-2026'), 'core:date:2026-11-04');
-    assert.strictEqual(server.formatDate('04-November-2026'), 'core:date:2026-11-04');
+    // what is written as a date goes to core as it is
+    assert.strictEqual(screen.formatDate('04-November-2026'), 'core:date:04-November-2026');
+    assert.strictEqual(server.formatDate('04-November-2026'), 'core:date:04-November-2026');
     // versions and release names are not lost; an unreadable year-first date is not shown
     assert.strictEqual(screen.formatDate('v4'), 'v4');
     assert.strictEqual(server.formatDate('2026_04'), '2026_04');
@@ -84,6 +84,13 @@ test('core\'s formatter is the one used', () => {
   } finally {
     server.setCoreDates(fakeCore.dates);
   }
+});
+
+test('a date for storage is ISO: ISO stays, what core reads becomes ISO, the rest is empty', () => {
+  assert.strictEqual(server.toIso('2026-11-04'), '2026-11-04');
+  assert.strictEqual(server.toIso('04-November-2026'), '2026-11-04');
+  assert.strictEqual(server.toIso('2026_04'), '');
+  assert.strictEqual(server.toIso(''), '');
 });
 
 test('today is the calendar day here, not the day in UTC', () => {

@@ -15,7 +15,7 @@ import { useWriteAccess } from '../utils/access';
 
 const BUSY_MS = 5000;
 const IDLE_MS = 60000;
-const CHIPS = { up_to_date: 'chipGreen', updating: 'chipBlue', update_available: 'chipAmber', failed: 'chipAmber', stopped: 'chipAmber', missing: 'chipAmber' };
+const CHIPS = { up_to_date: 'mff-chip-ok', updating: 'mff-chip-info', update_available: 'mff-chip-warn', failed: 'mff-chip-warn', stopped: 'mff-chip-warn', missing: 'mff-chip-warn' };
 
 const message = err => err.response?.data?.error || err.message;
 
@@ -29,9 +29,9 @@ function JobLog({ api, job }) {
       .catch(err => { if (alive) setError(message(err)); });
     return () => { alive = false; };
   }, [api, job.id, job.state, job.bytesDone, job.phase]);
-  if (error) return <div className={styles.errorText}>{error}</div>;
-  if (lines === null) return <div className={styles.muted}>Loading the log…</div>;
-  return <pre className={styles.mono} data-log style={{ maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{lines.join('\n') || 'Nothing written yet.'}</pre>;
+  if (error) return <div className="mff-danger-text">{error}</div>;
+  if (lines === null) return <div className="mff-muted">Loading the log…</div>;
+  return <pre className="mff-mono" data-log style={{ maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{lines.join('\n') || 'Nothing written yet.'}</pre>;
 }
 
 // A job that is going, or ended without finishing.
@@ -42,20 +42,20 @@ function JobCard({ api, job, name, openLog, setOpenLog, onAction, busy }) {
     <div className={own.downloadRow} data-job={job.id}>
       <div className={own.downloadHead}>
         <strong>{`${actionName(job)}: ${name}`}</strong>
-        <span className={`${styles.chip} ${isLive(job) ? styles.chipBlue : styles.chipAmber}`}>{job.state}</span>
-        {job.canStop && <button type="button" className={styles.btnRed} disabled={busy} onClick={() => onAction(job, 'stop')}>Stop</button>}
-        {job.canResume && <button type="button" className={styles.btnBlue} disabled={busy} onClick={() => onAction(job, 'resume')}>Resume</button>}
-        <button type="button" className={styles.btnGray} aria-expanded={open} onClick={() => setOpenLog(open ? null : job.id)}>{open ? 'Hide log' : 'Log'}</button>
+        <span className={`mff-chip ${isLive(job) ? 'mff-chip-info' : 'mff-chip-warn'}`}>{job.state}</span>
+        {job.canStop && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" disabled={busy} onClick={() => onAction(job, 'stop')}>Stop</button>}
+        {job.canResume && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={busy} onClick={() => onAction(job, 'resume')}>Resume</button>}
+        <button type="button" className="mff-btn mff-btn-small" aria-expanded={open} onClick={() => setOpenLog(open ? null : job.id)}>{open ? 'Hide log' : 'Log'}</button>
       </div>
       {isLive(job) && (
         <>
           <div>{job.phase}</div>
           {part === null ? <progress className={own.progress} aria-label={`${name} progress`} /> : <progress className={own.progress} value={part} max={1} aria-label={`${name} progress`} />}
-          <div className={styles.hint}>{progressLine(job)}</div>
-          <div className={styles.muted}>{`Started by ${job.startedBy} on ${formatDateTime(job.startedAt)}. It goes on if you leave this page.`}</div>
+          <div className="mff-hint">{progressLine(job)}</div>
+          <div className="mff-muted">{`Started by ${job.startedBy} on ${formatDateTime(job.startedAt)}. It goes on if you leave this page.`}</div>
         </>
       )}
-      {!isLive(job) && job.result && <div className={job.state === 'failed' ? styles.errorText : styles.hint}>{job.result}</div>}
+      {!isLive(job) && job.result && <div className={job.state === 'failed' ? 'mff-danger-text' : 'mff-hint'}>{job.result}</div>}
       {open && <JobLog api={api} job={job} />}
     </div>
   );
@@ -78,8 +78,8 @@ function Databases({ databases, busy, onStart }) {
     status: d => STATUS[d.status]
   }, { rememberAs: 'alphapulldown.databases.list' });
   return (
-    <div className={styles.tableWrapper}>
-      <table className={styles.table}>
+    <div className="mff-table-wrap">
+      <table className="mff-table">
         <thead>
           <tr>
             {COLUMNS.map(([key, label]) => (
@@ -95,8 +95,8 @@ function Databases({ databases, busy, onStart }) {
             <tr key={d.id} data-database={d.id}>
               <td>
                 <strong>{d.name}</strong>
-                <div className={styles.muted}>{d.what}</div>
-                <div className={`${styles.muted} ${styles.mono}`}>{d.path}</div>
+                <div className="mff-muted">{d.what}</div>
+                <div className={`mff-muted mff-mono`}>{d.path}</div>
               </td>
               <td>{d.usedBy.join(', ')}</td>
               <td>{d.bytes === null ? '' : formatBytes(d.bytes)}</td>
@@ -105,16 +105,16 @@ function Databases({ databases, busy, onStart }) {
               <td>{formatDate(d.dataDate)}</td>
               <td>{formatDateTime(d.updatedAt)}</td>
               <td>
-                <span className={`${styles.chip} ${styles[CHIPS[d.status]] || ''}`}>{STATUS[d.status]}</span>
-                {d.statusNote && <div className={styles.muted}>{d.statusNote}</div>}
+                <span className={`mff-chip ${CHIPS[d.status] || ''}`}>{STATUS[d.status]}</span>
+                {d.statusNote && <div className="mff-muted">{d.statusNote}</div>}
               </td>
               <td>
                 {d.canUpdate || d.canCheck ? (
                   <>
-                    {d.canUpdate && <button type="button" className={styles.btnBlue} disabled={busy} onClick={() => onStart(d, 'update')}>Update</button>}
-                    {d.canCheck && <button type="button" className={styles.btnGray} disabled={busy} onClick={() => onStart(d, 'check')}>Check</button>}
+                    {d.canUpdate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={busy} onClick={() => onStart(d, 'update')}>Update</button>}
+                    {d.canCheck && <button type="button" className="mff-btn mff-btn-small" disabled={busy} onClick={() => onStart(d, 'check')}>Check</button>}
                   </>
-                ) : <span className={styles.muted}>{d.noUpdateReason}</span>}
+                ) : <span className="mff-muted">{d.noUpdateReason}</span>}
               </td>
             </tr>
           ))}
@@ -136,8 +136,8 @@ function History({ jobs, nameOf }) {
   }, { rememberAs: 'alphapulldown.databases.history' });
   const columns = [['database', 'Database'], ['action', 'Action'], ['started', 'Started'], ['ended', 'Ended'], ['by', 'By'], ['state', 'State'], ['result', 'Result']];
   return (
-    <div className={styles.tableWrapper}>
-      <table className={styles.table}>
+    <div className="mff-table-wrap">
+      <table className="mff-table">
         <thead><tr>{columns.map(([key, label]) => <SortHeader key={key} table={table} column={key} label={label}>{label}</SortHeader>)}</tr></thead>
         <tbody>
           {table.rows.map(j => (
@@ -212,7 +212,7 @@ function GeneticDatabasesTab({ coreApi, canEdit }) {
     act(api.post(`/alphapulldown/genetic-databases/${database.id}/${kind}`));
   }
 
-  if (!data) return error ? <div className={styles.errorBanner}>{error}</div> : <p className={styles.muted}>Looking at the databases…</p>;
+  if (!data) return error ? <div className="mff-error">{error}</div> : <p className="mff-muted">Looking at the databases…</p>;
 
   const nameOf = job => {
     if (job.group === 'pdb') return 'PDB structures and sequences';
@@ -225,16 +225,16 @@ function GeneticDatabasesTab({ coreApi, canEdit }) {
   return (
     <div>
       <h4 className={styles.sectionTitle}>Genetic databases <HelpIcon page="databases" label="Help on the genetic databases" /></h4>
-      <p className={styles.muted}>
+      <p className="mff-muted">
         {`Folder: ${data.folder}`}
         {data.diskFreeBytes !== null && ` · ${formatBytes(data.diskFreeBytes)} free`}
         {` · looked at ${formatDateTime(data.checkedAt)}`}
       </p>
-      {error && <div className={styles.errorBanner}>{error}</div>}
-      {!data.canChange && <p className={styles.hint} data-read-only>You can look at the databases, the history and the logs. Only staff can update, check, stop or resume them.</p>}
-      {actionError && <div className={styles.errorBanner} role="alert">{actionError}</div>}
-      {data.otherUpdate && <div className={styles.warningBanner} data-other-update>{data.otherUpdate.note}</div>}
-      {data.warnings.map(w => <div key={w} className={styles.warningBanner}>{w}</div>)}
+      {error && <div className="mff-error">{error}</div>}
+      {!data.canChange && <p className="mff-hint" data-read-only>You can look at the databases, the history and the logs. Only staff can update, check, stop or resume them.</p>}
+      {actionError && <div className="mff-error" role="alert">{actionError}</div>}
+      {data.otherUpdate && <div className="mff-warning" data-other-update>{data.otherUpdate.note}</div>}
+      {data.warnings.map(w => <div key={w} className="mff-warning">{w}</div>)}
       {latest.map(job => (
         <JobCard key={job.id} api={api} job={job} name={nameOf(job)} busy={busy} openLog={openLog} setOpenLog={setOpenLog}
           onAction={(j, what) => act(api.post(`/alphapulldown/genetic-database-jobs/${j.id}/${what}`))} />

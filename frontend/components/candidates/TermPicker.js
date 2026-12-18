@@ -30,23 +30,23 @@ function TermPicker({ api, base, query, onQuery, terms, onChange }) {
       {terms.length > 0 && (
         <div className={styles.chips}>
           {terms.map(term => (
-            <span key={`${term.type} ${term.id}`} className={shared.chip}>
+            <span key={`${term.type} ${term.id}`} className="mff-chip">
               {KINDS[term.type]}: {term.label || term.id}
               <button type="button" className={styles.chipRemove} aria-label={`Remove term ${term.label || term.id}`} onClick={() => onChange(terms.filter(t => !same(t, term)))}>×</button>
             </span>
           ))}
         </div>
       )}
-      <input className={shared.inputWide} aria-label="Find a term" placeholder="Find a keyword, GO term, InterPro or Pfam entry" value={query} onChange={e => onQuery(e.target.value)} />
-      {found && found.length === 0 && <p className={shared.muted}>No term of this proteome matches.</p>}
+      <input className={`mff-input ${shared.inputWide}`} aria-label="Find a term" placeholder="Find a keyword, GO term, InterPro or Pfam entry" value={query} onChange={e => onQuery(e.target.value)} />
+      {found && found.length === 0 && <p className="mff-muted">No term of this proteome matches.</p>}
       {found && found.length > 0 && (
         <ul className={styles.found}>
           {found.map(term => {
             const on = terms.some(t => same(t, term));
             return (
               <li key={`${term.type} ${term.id}`}>
-                <button type="button" className={shared.btnGray} disabled={on} onClick={() => onChange([...terms, { type: term.type, id: term.id, label: term.label }])}>{on ? 'Added' : 'Add'}</button>
-                <span>{KINDS[term.type]}: {term.label}{term.id !== term.label ? ` (${term.id})` : ''} <span className={shared.muted}>{count(term.count)} proteins, {count(term.reviewed)} reviewed</span></span>
+                <button type="button" className="mff-btn mff-btn-small" disabled={on} onClick={() => onChange([...terms, { type: term.type, id: term.id, label: term.label }])}>{on ? 'Added' : 'Add'}</button>
+                <span>{KINDS[term.type]}: {term.label}{term.id !== term.label ? ` (${term.id})` : ''} <span className="mff-muted">{count(term.count)} proteins, {count(term.reviewed)} reviewed</span></span>
               </li>
             );
           })}

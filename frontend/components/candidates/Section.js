@@ -1,7 +1,6 @@
 // One filter or part of the Candidates tab that opens and closes, with its
 // switch and the count left after it.
 import React from 'react';
-import shared from '../../styles/SequencesTab.module.css';
 import styles from '../../styles/CandidatesTab.module.css';
 import { splitText, count } from '../../utils/libraryFormat';
 import { HelpIcon } from '../../utils/help';
@@ -27,7 +26,7 @@ function Section({ id, title, anchor, open, onToggle, on, onSwitch, disabled, su
         {anchor && <HelpIcon page="baits" anchor={anchor} label={`Help on ${title}`} />}
         {summary && <span className={styles.sectionCount}>{summary}</span>}
       </div>
-      {disabled && <p className={shared.muted}>{disabled}</p>}
+      {disabled && <p className="mff-muted">{disabled}</p>}
       {open && !disabled && <div className={styles.sectionBody}>{children}</div>}
     </div>
   );

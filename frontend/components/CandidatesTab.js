@@ -30,30 +30,30 @@ function versionLabel(v) {
 // What the annotation of the chosen proteome copy offers, in plain words.
 function AnnotationStatus({ version, readOnly, onFetch }) {
   const a = version.annotation;
-  if (a.state === 'running') return <div className={shared.warningBanner}>{`Fetching the genome annotation into the library (${a.phase}). This goes on if you leave the page.`}</div>;
+  if (a.state === 'running') return <div className="mff-warning">{`Fetching the genome annotation into the library (${a.phase}). This goes on if you leave the page.`}</div>;
   if (a.state === 'failed') {
     return (
-      <div className={shared.errorBanner}>
+      <div className="mff-error">
         {`The genome annotation could not be fetched: ${a.error}`}
-        {!readOnly && <> <button type="button" className={shared.btnGray} onClick={() => onFetch(false)}>Try again</button></>}
+        {!readOnly && <> <button type="button" className="mff-btn mff-btn-small" onClick={() => onFetch(false)}>Try again</button></>}
       </div>
     );
   }
   if (a.state === 'none') {
-    return <div className={shared.warningBanner}>The genome annotation of this proteome has not been fetched yet, so only pasted ids and hand picks work.{readOnly ? ' Someone who may change this project can fetch it by opening this tab.' : ''}</div>;
+    return <div className="mff-warning">The genome annotation of this proteome has not been fetched yet, so only pasted ids and hand picks work.{readOnly ? ' Someone who may change this project can fetch it by opening this tab.' : ''}</div>;
   }
   const noGenome = a.genome.status !== 'ok';
   const noUniprot = a.uniprot.status !== 'ok';
   return (
     <>
-      <p className={shared.muted}>
+      <p className="mff-muted">
         {noGenome ? '' : `Gene positions: NCBI annotation of genome assembly ${a.assembly.id}. `}
         {noUniprot ? '' : `Annotation: UniProtKB release ${a.uniprot.release}. `}
         {`Fetched ${formatDate(a.fetchedAt)}.`} <HelpTip tab="baits" tipKey="annotation" anchor="annotation" />
       </p>
-      {noUniprot && <div className={shared.warningBanner} data-no-annotation><strong>This proteome has no annotation.</strong> {a.uniprot.reason} Only gene neighbourhood, same operon, pasted ids and hand picks work.</div>}
-      {noGenome && <div className={shared.warningBanner}><strong>Genes have no positions:</strong> {a.genome.reason} Gene neighbourhood and same operon do not work.</div>}
-      {(noGenome || noUniprot) && !readOnly && <p><button type="button" className={shared.btnGray} onClick={() => onFetch(true)}>Look for the missing annotation again</button></p>}
+      {noUniprot && <div className="mff-warning" data-no-annotation><strong>This proteome has no annotation.</strong> {a.uniprot.reason} Only gene neighbourhood, same operon, pasted ids and hand picks work.</div>}
+      {noGenome && <div className="mff-warning"><strong>Genes have no positions:</strong> {a.genome.reason} Gene neighbourhood and same operon do not work.</div>}
+      {(noGenome || noUniprot) && !readOnly && <p><button type="button" className="mff-btn mff-btn-small" onClick={() => onFetch(true)}>Look for the missing annotation again</button></p>}
     </>
   );
 }
@@ -73,7 +73,7 @@ function BaitGenes({ api, base, info, definition, result, set, open, onToggle })
             <span>
               {a.chain ? `Chain ${a.chain}: ` : ''}
               {a.accession ? `${[a.gene, a.locusTag, a.accession].filter(Boolean).join(' · ')} — ${a.name} (${statusText(a.reviewed)})` : 'no matching protein in this proteome'}
-              <span className={shared.muted}>
+              <span className="mff-muted">
                 {a.position ? ` on ${a.position.replicon}, strand ${strandWord(a.position.strand)}` : a.accession && info.hasGenome ? ' — not placed on the genome' : ''}
                 {a.basis ? `; found by ${a.basis}` : ''}
               </span>
@@ -81,11 +81,11 @@ function BaitGenes({ api, base, info, definition, result, set, open, onToggle })
           </li>
         ))}
       </ul>
-      {unplaced && info.hasGenome && <p className={shared.hint}>None of them has a place on this genome. Choose the gene to measure from.</p>}
-      <p className={shared.muted}>Measure from another gene instead:</p>
+      {unplaced && info.hasGenome && <p className="mff-hint">None of them has a place on this genome. Choose the gene to measure from.</p>}
+      <p className="mff-muted">Measure from another gene instead:</p>
       <ProteinPicker api={api} base={base} label="Find the gene" buttonText="Use as bait gene" chosen={chosen}
         onPick={accession => set({ anchors: [...chosen, accession] })} />
-      {chosen.length > 0 && <button type="button" className={shared.btnGray} onClick={() => set({ anchors: null })}>Use the bait&apos;s own proteins again</button>}
+      {chosen.length > 0 && <button type="button" className="mff-btn mff-btn-small" onClick={() => set({ anchors: null })}>Use the bait&apos;s own proteins again</button>}
     </Section>
   );
 }
@@ -242,19 +242,19 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
 
   const header = (
     <>
-      <h3 className={shared.panelTitle}>{`Candidates for ${target.name}`}</h3>
-      {problem && <div className={shared.errorBanner}>{problem}</div>}
+      <h3 className="mff-box-title">{`Candidates for ${target.name}`}</h3>
+      {problem && <div className="mff-error">{problem}</div>}
     </>
   );
-  if (!context) return <div className={shared.panel}>{header}{!problem && <p className={shared.muted}>Loading...</p>}</div>;
+  if (!context) return <div className="mff-box">{header}{!problem && <p className="mff-muted">Loading...</p>}</div>;
   if (!version) {
     return (
-      <div className={shared.panel}>
+      <div className="mff-box">
         {header}
-        <p className={shared.hint}>
+        <p className="mff-hint">
           {context.problem || `The candidates are picked from the bait's genome, ${context.genome.organism} (${context.genome.upid}), which is not in the shared library yet. Download it in the Library tab, then come back.`}
         </p>
-        {onNavigate && <button type="button" className={shared.btnBlue} onClick={() => onNavigate('library')}>Go to the Library tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('library')}>Go to the Library tab</button>}
       </div>
     );
   }
@@ -264,21 +264,21 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
   const nameTaken = context.lists.some(l => l.name === work.name.trim() && l.id !== work.listId);
 
   return (
-    <div className={shared.panel}>
+    <div className="mff-box">
       {header}
-      {notice && <div className={shared.successBanner}><span>{notice}</span><button type="button" className={shared.bannerClose} aria-label="Close" onClick={() => setNotice('')}>×</button></div>}
-      <p className={shared.hint}>
+      {notice && <div className="mff-ok"><span>{notice}</span><button type="button" className={shared.bannerClose} aria-label="Close" onClick={() => setNotice('')}>×</button></div>}
+      <p className="mff-hint">
         {`Starting proteome: ${version.organism} (${context.genome.upid}): ${count(version.entries)} proteins${version.reviewed === null ? '' : `: ${splitText(version.reviewed, version.unreviewed)}`}. `}
         <HelpTip tab="baits" tipKey="starting_proteome" anchor="what-you-see" />
       </p>
-      <div className={shared.controls}>
+      <div className="mff-toolbar">
         <label htmlFor="candidates-copy">Library copy</label>
-        <select id="candidates-copy" className={shared.select} value={proteomeId} onChange={e => setWork(w => ({ ...w, proteomeId: Number(e.target.value) }))}>
+        <select id="candidates-copy" className="mff-input" value={proteomeId} onChange={e => setWork(w => ({ ...w, proteomeId: Number(e.target.value) }))}>
           {context.versions.map(v => <option key={v.proteomeId} value={v.proteomeId}>{versionLabel(v)}</option>)}
         </select>
       </div>
       <AnnotationStatus version={version} readOnly={context.readOnly} onFetch={fetchAnnotation} />
-      {!info && state !== 'running' && !problem && <p className={shared.muted}>Reading the proteome...</p>}
+      {!info && state !== 'running' && !problem && <p className="mff-muted">Reading the proteome...</p>}
 
       {info && (
         <>
@@ -293,45 +293,45 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
             summary={outsideList.length > 0 ? `${count(outsideList.length)} added` : ''}>
             <OutsideProteins api={api} stateKey={`candidates:${target.id}`} list={outsideList} onChange={outside => set({ outside })} readOnly={context.readOnly} />
           </Section>
-          <button type="button" className={shared.btnGray} onClick={() => setWork(w => ({ ...w, definition: completeDefinition(null), listId: null, name: '', termQuery: '' }))}>Clear all filters</button>
+          <button type="button" className="mff-btn mff-btn-small" onClick={() => setWork(w => ({ ...w, definition: completeDefinition(null), listId: null, name: '', termQuery: '' }))}>Clear all filters</button>
         </>
       )}
 
       {result && (
         <>
-          <h4 className={shared.sectionTitle}>Candidate list {busy ? <span className={shared.muted}>updating...</span> : null}</h4>
-          {result.warnings.map(w => <div key={w} className={shared.warningBanner}>{w}</div>)}
+          <h4 className={shared.sectionTitle}>Candidate list {busy ? <span className="mff-muted">updating...</span> : null}</h4>
+          {result.warnings.map(w => <div key={w} className="mff-warning">{w}</div>)}
           <ol className={own.steps} data-steps>
             {result.steps.map(s => <li key={s.key} data-step={s.key}><strong>{s.label}:</strong> {stepText(s)}</li>)}
           </ol>
           {definition.removed.length > 0 && (
-            <p className={shared.muted}>
+            <p className="mff-muted">
               {`Removed by hand: ${definition.removed.length}. `}
-              <button type="button" className={shared.btnGray} onClick={() => set({ removed: [] })}>Put them back</button>
+              <button type="button" className="mff-btn mff-btn-small" onClick={() => set({ removed: [] })}>Put them back</button>
             </p>
           )}
           {result.rows.length === 0 ? (
-            <div className={shared.empty}>No candidate yet: switch on a filter, paste ids or add proteins by hand.</div>
+            <div className="mff-empty">No candidate yet: switch on a filter, paste ids or add proteins by hand.</div>
           ) : (
             <>
-              {result.total > result.rows.length && <div className={shared.warningBanner}>{`${count(result.total)} proteins: only the first ${count(result.rows.length)} are shown. Narrow the list before saving it.`}</div>}
+              {result.total > result.rows.length && <div className="mff-warning">{`${count(result.total)} proteins: only the first ${count(result.rows.length)} are shown. Narrow the list before saving it.`}</div>}
               <CollapsibleList stateKey={`candidates:${target.id}`} summary={candidatesText(result.total)}>
                 <CandidateTable rows={result.rows} readOnly={context.readOnly} onRemove={remove} />
               </CollapsibleList>
-              <div className={shared.controls}>
-                <button type="button" className={shared.btnGray} onClick={() => exportCurrent('csv')}>Export CSV</button>
-                <button type="button" className={shared.btnGray} onClick={() => exportCurrent('fasta')}>Export FASTA</button>
+              <div className="mff-toolbar">
+                <button type="button" className="mff-btn mff-btn-small" onClick={() => exportCurrent('csv')}>Export CSV</button>
+                <button type="button" className="mff-btn mff-btn-small" onClick={() => exportCurrent('fasta')}>Export FASTA</button>
               </div>
             </>
           )}
           {opened && final && opened.entries !== final.count + outsideList.length && (
-            <p className={shared.muted}>{`"${opened.name}" was saved with ${count(opened.entries)} proteins; the filters now give ${count(final.count + outsideList.length)}.`}</p>
+            <p className="mff-muted">{`"${opened.name}" was saved with ${count(opened.entries)} proteins; the filters now give ${count(final.count + outsideList.length)}.`}</p>
           )}
           {!context.readOnly && (
-            <div className={shared.controls}>
-              <input className={shared.inputWide} aria-label="Name of the list" placeholder="Name this list" maxLength={100} value={work.name} onChange={e => setWork(w => ({ ...w, name: e.target.value }))} />
-              {opened && <button type="button" className={shared.btnBlue} disabled={saving || busy || !work.name.trim() || nameTaken || !final || !(final.count + outsideList.length)} onClick={() => save(false)}>Update saved list</button>}
-              <button type="button" className={opened ? shared.btnGray : shared.btnBlue} disabled={saving || busy || !work.name.trim() || context.lists.some(l => l.name === work.name.trim()) || !final || !(final.count + outsideList.length)} onClick={() => save(true)}>
+            <div className="mff-toolbar">
+              <input className={`mff-input ${shared.inputWide}`} aria-label="Name of the list" placeholder="Name this list" maxLength={100} value={work.name} onChange={e => setWork(w => ({ ...w, name: e.target.value }))} />
+              {opened && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={saving || busy || !work.name.trim() || nameTaken || !final || !(final.count + outsideList.length)} onClick={() => save(false)}>Update saved list</button>}
+              <button type="button" className={opened ? 'mff-btn mff-btn-small' : 'mff-btn mff-btn-primary mff-btn-small'} disabled={saving || busy || !work.name.trim() || context.lists.some(l => l.name === work.name.trim()) || !final || !(final.count + outsideList.length)} onClick={() => save(true)}>
                 {opened ? 'Save as a new list' : 'Save list'}
               </button>
               <HelpTip tab="baits" tipKey="save" anchor="save" />
@@ -339,7 +339,7 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
           )}
           <Section id="methods" title="Methods text" anchor="save" open={sections.methods} onToggle={() => toggle('methods')}>
             <div className={own.methods} data-methods>{result.methods}</div>
-            <button type="button" className={shared.btnGray} onClick={() => navigator.clipboard.writeText(result.methods).then(() => setNotice('Methods text copied.'), () => setProblem('The browser did not allow copying: select the text instead.'))}>Copy</button>
+            <button type="button" className="mff-btn mff-btn-small" onClick={() => navigator.clipboard.writeText(result.methods).then(() => setNotice('Methods text copied.'), () => setProblem('The browser did not allow copying: select the text instead.'))}>Copy</button>
           </Section>
         </>
       )}
@@ -355,7 +355,7 @@ function CandidatesTab({ coreApi, target, canEdit, onNavigate }) {
     return (
       <div className={styles.locked}>
         <p>Confirm the bait first. The candidates are picked from the bait&apos;s genome, so this tab opens once the bait is confirmed.</p>
-        {onNavigate && <button type="button" className={shared.btnBlue} onClick={() => onNavigate('target')}>Go to the Bait tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('target')}>Go to the Bait tab</button>}
       </div>
     );
   }

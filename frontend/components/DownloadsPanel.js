@@ -50,11 +50,11 @@ function DownloadsPanel({ downloads, held, startFor, onRestart, canDownload }) {
           <div key={d.id} className={own.downloadRow}>
             <div className={own.downloadHead}>
               <strong>{label}</strong>
-              <span className={`${styles.chip} ${d.state === 'done' ? styles.chipGreen : d.state === 'downloading' ? styles.chipBlue : styles.chipAmber}`}>{stateText(d)}</span>
-              {d.isoforms && <span className={styles.muted}>with isoforms</span>}
+              <span className={`mff-chip ${d.state === 'done' ? 'mff-chip-ok' : d.state === 'downloading' ? 'mff-chip-info' : 'mff-chip-warn'}`}>{stateText(d)}</span>
+              {d.isoforms && <span className="mff-muted">with isoforms</span>}
               {setOf(d, held) && <span>{setOf(d, held)}</span>}
               {canDownload && (d.state === 'error' || d.state === 'interrupted') && (
-                <button type="button" className={again.busy ? styles.btnGray : styles.btnBlue} onClick={() => onRestart(d)} disabled={again.busy}>
+                <button type="button" className={again.busy ? 'mff-btn mff-btn-small' : 'mff-btn mff-btn-primary mff-btn-small'} onClick={() => onRestart(d)} disabled={again.busy}>
                   {again.busy ? 'Downloading…' : 'Start again'}
                 </button>
               )}
@@ -62,16 +62,16 @@ function DownloadsPanel({ downloads, held, startFor, onRestart, canDownload }) {
             {d.state === 'downloading' && (
               <>
                 <progress className={own.progress} value={value} max={max} aria-label={`Download of ${d.upid}`} />
-                <div className={styles.hint}>
+                <div className="mff-hint">
                   {d.expectedEntries > 0 ? `${count(d.entries)} of ${count(d.expectedEntries)} entries, ` : ''}
                   {`${formatBytes(d.bytes)}${d.estimatedBytes ? ` of about ${formatBytes(d.estimatedBytes)} (estimate)` : ''}. `}
                   It goes on if you leave this page.
                 </div>
               </>
             )}
-            {d.message && <div className={d.state === 'done' ? styles.hint : styles.errorText}>{d.message}</div>}
-            {again.error && <div className={styles.errorText}>{again.error}</div>}
-            {d.state !== 'downloading' && d.finishedAt && <div className={styles.muted}>{formatDateTime(d.finishedAt)}</div>}
+            {d.message && <div className={d.state === 'done' ? 'mff-hint' : 'mff-danger-text'}>{d.message}</div>}
+            {again.error && <div className="mff-danger-text">{again.error}</div>}
+            {d.state !== 'downloading' && d.finishedAt && <div className="mff-muted">{formatDateTime(d.finishedAt)}</div>}
           </div>
         );
       })}

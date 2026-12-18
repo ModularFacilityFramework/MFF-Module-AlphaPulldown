@@ -84,31 +84,31 @@ function Results({ coreApi, run, projectId }) {
   }, [run.engines]);
   const table = useSortedRows(rows, columns, { rememberAs: 'alphapulldown.modelling.results' });
 
-  if (error && !data) return <p className={styles.errorText}>{error}</p>;
-  if (!data) return <p className={styles.muted}>Reading the results…</p>;
+  if (error && !data) return <p className="mff-danger-text">{error}</p>;
+  if (!data) return <p className="mff-muted">Reading the results…</p>;
   const anyUnchecked = rows.some(j => (j.engines || []).some(e => e.interfaceIptm !== null && !e.interfaceChecked));
   return (
     <div>
-      {data.statusError && <p className={styles.warningBanner}>{`The ABCFold module could not be asked just now: ${data.statusError}`}</p>}
-      {data.submitError && <p className={styles.warningBanner}>{data.submitError}</p>}
-      <div className={styles.controls}>
-        <button type="button" className={styles.btnGray} onClick={() => download(`${run.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, csvOf(run, table.rows))}>Download as CSV</button>
+      {data.statusError && <p className="mff-warning">{`The ABCFold module could not be asked just now: ${data.statusError}`}</p>}
+      {data.submitError && <p className="mff-warning">{data.submitError}</p>}
+      <div className="mff-toolbar">
+        <button type="button" className="mff-btn mff-btn-small" onClick={() => download(`${run.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, csvOf(run, table.rows))}>Download as CSV</button>
       </div>
-      {anyUnchecked && <p className={styles.hint}>The interface ipTM of a model with several chains has not yet been compared with a model checked by hand; read it as a guide.</p>}
-      <div className={styles.tableWrapper}>
-        <table className={styles.table}>
+      {anyUnchecked && <p className="mff-hint">The interface ipTM of a model with several chains has not yet been compared with a model checked by hand; read it as a guide.</p>}
+      <div className="mff-table-wrap">
+        <table className="mff-table">
           <thead>
             <tr>
               <SortHeader table={table} column="candidate">Candidate</SortHeader>
               <SortHeader table={table} column="pattern">Fold</SortHeader>
               <SortHeader table={table} column="state">State</SortHeader>
-              <SortHeader table={table} column="screen" className={styles.numeric}>Screen interface ipTM</SortHeader>
-              <SortHeader table={table} column="place" className={styles.numeric}>Place on the screen</SortHeader>
+              <SortHeader table={table} column="screen" className="mff-num">Screen interface ipTM</SortHeader>
+              <SortHeader table={table} column="place" className="mff-num">Place on the screen</SortHeader>
               {run.engines.map(e => (
                 <React.Fragment key={e}>
-                  <SortHeader table={table} column={`${e}:interface`} className={styles.numeric}>{`${engineLabel(e)} interface ipTM`}</SortHeader>
-                  <SortHeader table={table} column={`${e}:iptm`} className={styles.numeric}>{`${engineLabel(e)} ipTM`}</SortHeader>
-                  <SortHeader table={table} column={`${e}:rank`} className={styles.numeric}>{`${engineLabel(e)} ranking score`}</SortHeader>
+                  <SortHeader table={table} column={`${e}:interface`} className="mff-num">{`${engineLabel(e)} interface ipTM`}</SortHeader>
+                  <SortHeader table={table} column={`${e}:iptm`} className="mff-num">{`${engineLabel(e)} ipTM`}</SortHeader>
+                  <SortHeader table={table} column={`${e}:rank`} className="mff-num">{`${engineLabel(e)} ranking score`}</SortHeader>
                 </React.Fragment>
               ))}
               <th>Details</th>
@@ -117,23 +117,23 @@ function Results({ coreApi, run, projectId }) {
           <tbody>
             {table.rows.map(j => (
               <tr key={j.foldOrd}>
-                <td className={styles.mono}>{j.candidate}</td>
+                <td className="mff-mono">{j.candidate}</td>
                 <td title={j.spec}>{j.pattern}</td>
                 <td title={j.error || undefined}>{jobStateText(j)}</td>
-                <td className={styles.numeric}>{j.screenScores ? formatScore(j.screenScores.interfaceIptmBest) : ''}</td>
-                <td className={styles.numeric} title={data.rankedFolds ? `of ${data.rankedFolds} finished folds with an interface ipTM` : undefined}>{j.screenRank || ''}</td>
+                <td className="mff-num">{j.screenScores ? formatScore(j.screenScores.interfaceIptmBest) : ''}</td>
+                <td className="mff-num" title={data.rankedFolds ? `of ${data.rankedFolds} finished folds with an interface ipTM` : undefined}>{j.screenRank || ''}</td>
                 {run.engines.map(e => {
                   const s = engineOf(j, e);
                   return (
                     <React.Fragment key={e}>
-                      <td className={styles.numeric}>{s ? formatScore(s.interfaceIptm) : ''}</td>
-                      <td className={styles.numeric}>{s ? formatScore(s.iptm) : ''}</td>
-                      <td className={styles.numeric}>{s ? formatScore(s.rankingScore) : ''}</td>
+                      <td className="mff-num">{s ? formatScore(s.interfaceIptm) : ''}</td>
+                      <td className="mff-num">{s ? formatScore(s.iptm) : ''}</td>
+                      <td className="mff-num">{s ? formatScore(s.rankingScore) : ''}</td>
                     </React.Fragment>
                   );
                 })}
                 <td>
-                  <button type="button" className={styles.btnGray} onClick={() => setJobOrd(jobOrd === j.foldOrd ? null : j.foldOrd)}>{jobOrd === j.foldOrd ? 'Close' : 'Open'}</button>
+                  <button type="button" className="mff-btn mff-btn-small" onClick={() => setJobOrd(jobOrd === j.foldOrd ? null : j.foldOrd)}>{jobOrd === j.foldOrd ? 'Close' : 'Open'}</button>
                 </td>
               </tr>
             ))}
@@ -207,38 +207,38 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
   return (
     <div>
       <h4 className={styles.sectionTitle}>Model the shortlist <HelpIcon page="modelling" anchor="engines" label="Help on the engines" /></h4>
-      <div className={styles.controls}>
+      <div className="mff-toolbar">
         {ENGINES.map(e => (
-          <label key={e.key} className={styles.checkboxField}>
+          <label key={e.key} className="mff-check">
             <input type="checkbox" checked={engines.includes(e.key)} onChange={() => toggle(e.key)} /><span>{e.label}</span>
           </label>
         ))}
         <label><HelpTip tab="modelling" tipKey="seeds">Seeds</HelpTip>{' '}
-          <input className={styles.input} style={{ width: '4em' }} type="number" min="1" max="20" value={seeds} onChange={e => setSeeds(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
+          <input className="mff-input" style={{ width: '4em' }} type="number" min="1" max="20" value={seeds} onChange={e => setSeeds(Math.max(1, Math.min(20, Number(e.target.value) || 1)))} />
         </label>
-        <label className={styles.checkboxField} title="Templates are only used when AlphaFold 3 is the only engine.">
+        <label className="mff-check" title="Templates are only used when AlphaFold 3 is the only engine.">
           <input type="checkbox" checked={templates} disabled={!onlyAf3} onChange={e => setTemplates(e.target.checked)} /><HelpTip tab="modelling" tipKey="templates"><span>Templates</span></HelpTip>
         </label>
       </div>
       {others.length > 0 && (
-        <div className={styles.controls} data-also-screens>
+        <div className="mff-toolbar" data-also-screens>
           <span>Also model the shortlists of</span>
           {others.map(s => (
-            <label key={s.id} className={styles.checkboxField}>
+            <label key={s.id} className="mff-check">
               <input type="checkbox" checked={also.includes(s.id)} onChange={() => toggleAlso(s.id)} /><span>{`${s.name} · ${formatDateTime(s.createdAt)}`}</span>
             </label>
           ))}
         </div>
       )}
-      {problems.map(p => <p key={p.id} className={styles.warningBanner}>{targets.length > 1 ? `${(targets.find(s => s.id === p.id) || {}).name || `Screen ${p.id}`}: ${p.problems[0]}` : p.problems[0]}</p>)}
+      {problems.map(p => <p key={p.id} className="mff-warning">{targets.length > 1 ? `${(targets.find(s => s.id === p.id) || {}).name || `Screen ${p.id}`}: ${p.problems[0]}` : p.problems[0]}</p>)}
       {ready.length > 0 && (
-        <p className={styles.hint}>
+        <p className="mff-hint">
           {`${count(ready.reduce((n, p) => n + p.folds, 0))} fold${ready.reduce((n, p) => n + p.folds, 0) === 1 ? '' : 's'}${ready.length > 1 ? ` from ${count(ready.length)} screens` : ''}, ${count(ready[0].engines.length)} engine${ready[0].engines.length === 1 ? '' : 's'}, ${count(ready[0].seeds)} seed${ready[0].seeds === 1 ? '' : 's'} each. ${ready[0].note}`}
           {ready.some(p => p.proteinsWithFeatures < p.proteins) ? ` ${count(ready.reduce((n, p) => n + p.proteins - p.proteinsWithFeatures, 0))} proteins have no stored features; ABCFold searches for them itself.` : ''}
         </p>
       )}
-      {error && <p className={styles.errorText} role="alert">{error}</p>}
-      <button type="button" className={styles.btnBlue} disabled={locked || starting || ready.length === 0} onClick={start}>{starting ? 'Starting…' : ready.length > 1 ? `Model the ${count(ready.length)} shortlists` : 'Model the shortlist'}</button>
+      {error && <p className="mff-danger-text" role="alert">{error}</p>}
+      <button type="button" className="mff-btn mff-btn-primary mff-btn-small" disabled={locked || starting || ready.length === 0} onClick={start}>{starting ? 'Starting…' : ready.length > 1 ? `Model the ${count(ready.length)} shortlists` : 'Model the shortlist'}</button>
 
       {runs && runs.length > 0 && (
         <div>
@@ -252,10 +252,10 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
                   {c.queued + c.running > 0 ? `, ${count(c.running)} running, ${count(c.queued)} waiting` : ''}{c.failed > 0 ? `, ${count(c.failed)} failed` : ''}{r.cancelled ? ' · cancelled' : ''}
                   {` · ${SOURCE_TEXT[r.source] || SOURCE_TEXT.shortlist}`}
                   {r.statusError ? ` · ${r.statusError}` : ''}{' '}
-                  <button type="button" className={styles.btnGray} onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}
-                  {!locked && c.failed > 0 && !r.cancelled && <button type="button" className={styles.btnBlue} onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}
-                  {!locked && r.active && <button type="button" className={styles.btnGray} onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`))}>Stop</button>}{' '}
-                  {!locked && !r.active && <button type="button" className={styles.btnRed} onClick={() => { if (window.confirm('Delete this run from the list? The jobs stay in the ABCFold module.')) act(api.delete(`/alphapulldown/models/${r.id}`)); }}>Delete</button>}
+                  <button type="button" className="mff-btn mff-btn-small" onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}
+                  {!locked && c.failed > 0 && !r.cancelled && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}
+                  {!locked && r.active && <button type="button" className="mff-btn mff-btn-small" onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`))}>Stop</button>}{' '}
+                  {!locked && !r.active && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" onClick={() => { if (window.confirm('Delete this run from the list? The jobs stay in the ABCFold module.')) act(api.delete(`/alphapulldown/models/${r.id}`)); }}>Delete</button>}
                 </li>
               );
             })}

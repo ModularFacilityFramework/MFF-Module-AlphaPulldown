@@ -25,13 +25,13 @@ function MethodsPanel({ api, projectId, refreshKey }) {
   return (
     <details className={styles.scripts}>
       <summary>Methods text for this project (what was used, for a paper)</summary>
-      {error && <p className={styles.errorText}>{error}</p>}
-      {!data && !error && <p className={styles.muted}>Loading...</p>}
+      {error && <p className="mff-danger-text">{error}</p>}
+      {!data && !error && <p className="mff-muted">Loading...</p>}
       {data && (
         <>
           <p className={styles.summary}>{data.methods}</p>
-          {data.missing.map(text => <p key={text} className={styles.warning}>{text}</p>)}
-          <button type="button" className={styles.btnBlue} onClick={copy}>{copied ? 'Copied' : 'Copy text'}</button>
+          {data.missing.map(text => <p key={text} className="mff-warning">{text}</p>)}
+          <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={copy}>{copied ? 'Copied' : 'Copy text'}</button>
         </>
       )}
     </details>

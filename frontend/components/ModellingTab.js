@@ -29,25 +29,25 @@ function ModellingTab({ coreApi, target, canEdit, onNavigate }) {
   }, [api, targetId]);
 
   if (!target || target.status !== 'confirmed') {
-    return <div className={styles.panel}><p>Confirm the bait first.</p></div>;
+    return <div className="mff-box"><p>Confirm the bait first.</p></div>;
   }
-  if (screens === null) return error ? <p className={styles.errorText}>{error}</p> : <p className={styles.muted}>Reading the screens…</p>;
+  if (screens === null) return error ? <p className="mff-danger-text">{error}</p> : <p className="mff-muted">Reading the screens…</p>;
   const usable = screens.filter(s => s.counts.done > 0);
   if (usable.length === 0) {
     return (
-      <div className={styles.panel}>
+      <div className="mff-box">
         <p>No screen of this bait has a finished fold yet. Run the screen first.</p>
-        {onNavigate && <button type="button" className={styles.btnBlue} onClick={() => onNavigate('alphapulldown')}>Go to the AlphaPulldown tab</button>}
+        {onNavigate && <button type="button" className="mff-btn mff-btn-primary mff-btn-small" onClick={() => onNavigate('alphapulldown')}>Go to the AlphaPulldown tab</button>}
       </div>
     );
   }
   const chosen = usable.find(s => s.id === screenId) || usable[0];
   return (
-    <div className={styles.panel}>
+    <div className="mff-box">
       <h4 className={styles.sectionTitle}>Modelling with ABCFold <HelpIcon page="modelling" label="Help on the modelling step" /></h4>
-      <label className={styles.controls}>
+      <label className="mff-toolbar">
         <span>Screen</span>
-        <select className={styles.select} value={chosen.id} onChange={e => setScreenId(Number(e.target.value))} aria-label="Screen to take the folds from">
+        <select className="mff-input" value={chosen.id} onChange={e => setScreenId(Number(e.target.value))} aria-label="Screen to take the folds from">
           {usable.map(s => <option key={s.id} value={s.id}>{`${s.name} · ${formatDateTime(s.createdAt)}`}</option>)}
         </select>
       </label>
