@@ -25,6 +25,7 @@ const store = require('../services/libraryStore');
 const paths = require('../services/libraryPaths');
 const plan = require('../services/msaPlan');
 const runPlan = require('../services/featureRunPlan');
+const failureReason = require('../services/failureReason');
 const createFeatureRuns = require('../services/featureRuns');
 
 const SAMPLE = 20;
@@ -449,6 +450,8 @@ module.exports = function buildRouter(coreApi) {
         startedAt: going ? (clock ? clock.startedAt : null) : (began ? began.at : null),
         endedAt: going ? null : row.updated_at,
         ratePerHour: runPlan.rateOf(found.results, Date.now(), going),
+        failures: failureReason.groupFailures(found.failed),
+        preemption: { count: found.summary.jobs.preempted, last: found.summary.jobs.lastPreemptedAt, lostSeconds: found.summary.jobs.lostSeconds },
         estimate: clock && clock.estimate ? { endsAt: clock.estimate.endsAt, leftSeconds: clock.estimate.leftSeconds } : null
       });
     }

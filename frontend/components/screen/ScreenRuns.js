@@ -11,6 +11,7 @@ import ResultsPlot, { PLOT_SCORES, pairName } from './ResultsPlot';
 import { BestPanel, SendTicked, useTicked } from './SendToAbcfold';
 import OpenInMoorhen from '../OpenInMoorhen';
 import { fetchFoldModels } from '../../utils/foldModels';
+import { slurmWord } from '../../utils/featureRuns';
 import { STATE_TEXT, estimateText, foldsToCsv, formatScore, judgeValue } from '../../utils/screenPatterns';
 
 const message = err => err.response?.data?.error || err.message;
@@ -52,6 +53,7 @@ function ResultDetail({ coreApi, screen, fold, onClose }) {
         <button type="button" className="mff-btn" onClick={onClose}>Close</button>
       </p>
       <p className="mff-hint">{`${fold.pattern}, ${count(fold.residues)} residues, ${STATE_TEXT[fold.state] || fold.state}. Proteins: ${fold.spec}`}</p>
+      {fold.reason && <p className="mff-error" role="alert">{`Why it failed: ${fold.reason}`}</p>}
       {named.length > 0 && <p>{named.map(([label, value]) => `${label} ${value}`).join(' · ')}{s.hasClash ? ' · clash' : ''}</p>}
       {judged.length > 0 && (
         <details>
@@ -164,7 +166,7 @@ function Results({ coreApi, screen, canSend }) {
                   <td>{f.candidateDescription}</td>
                   <td title={f.spec}>{f.pattern}</td>
                   <td className="mff-num">{count(f.residues)}</td>
-                  <td>{STATE_TEXT[f.state] || f.state}</td>
+                  <td>{STATE_TEXT[f.state] || f.state}{f.reason ? <div className="mff-danger-text" data-fold-reason>{f.reason}</div> : null}</td>
                   <td className="mff-num">{s ? formatScore(s.interfaceIptmBest) : ''}</td>
                   <td className="mff-num">{s ? formatScore(judgeValue(s.judge, IPSAE)) : ''}</td>
                   <td className="mff-num">{s ? formatScore(judgeValue(s.judge, PDOCKQ2)) : ''}</td>
@@ -233,7 +235,7 @@ function ScreenRuns({ coreApi, target, newestId, canEdit }) {
               {canEdit !== false && s.canChange !== false && !s.active && <button type="button" className="mff-btn mff-btn-danger" onClick={() => { if (window.confirm('Delete this screen and its folder? Its results are lost.')) act(api.delete(`/alphapulldown/screens/${s.id}`)); }}>Delete</button>}
               {(s.problems || []).map(p => (
                 <div key={p.batch} className="mff-danger-text" data-problem>
-                  {`Batch ${p.batch}${p.jobId ? ` (Slurm job ${p.jobId})` : ''}, ${count(p.folds)} fold${p.folds === 1 ? '' : 's'} not finished: ${p.reason}`}
+                  {`Batch ${p.batch}${p.jobId ? ` (Slurm job ${p.jobId}, ${slurmWord(p.state)}${p.endedAt ? `, ended ${formatDateTime(p.endedAt)}` : ''})` : ` (${slurmWord(p.state)})`}, ${count(p.folds)} fold${p.folds === 1 ? '' : 's'} not finished: ${p.reason}`}
                 </div>
               ))}
             </li>

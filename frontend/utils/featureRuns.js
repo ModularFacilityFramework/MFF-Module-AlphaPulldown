@@ -28,7 +28,7 @@ export const timesPreempted = n => `preempted by other work ${count(n)} ${n === 
 const SLURM_WORDS = {
   PENDING: 'queued', REQUEUED: 'queued again', RUNNING: 'running', CONFIGURING: 'starting', COMPLETING: 'ending', COMPLETED: 'ended well',
   PREEMPTED: 'preempted by other work', NODE_FAIL: 'stopped: its node failed', CANCELLED: 'cancelled', FAILED: 'failed', TIMEOUT: 'stopped: out of time',
-  OUT_OF_MEMORY: 'stopped: out of memory', WAITING: 'not sent yet', NOT_SENT: 'not sent', REFUSED: 'refused', UNKNOWN: 'not known'
+  OUT_OF_MEMORY: 'stopped: out of memory', WAITING: 'not sent yet', SUBMIT_FAILED: 'not sent', BOOT_FAIL: 'stopped: its node did not start', NOT_SENT: 'not sent', REFUSED: 'refused', UNKNOWN: 'not known'
 };
 export const slurmWord = state => SLURM_WORDS[String(state || '').split(/[\s+]/)[0].toUpperCase()] || String(state || '').toLowerCase();
 

@@ -9,6 +9,7 @@ const fs = require('fs').promises;
 const path = require('path');
 const workspaceFiles = require('../services/workspaceFiles');
 const abcfold = require('../services/abcfoldClient');
+const failureReason = require('../services/failureReason');
 const slurm = require('../services/slurmClient');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const makeScreenAccess = require('../services/screenAccess');
@@ -346,6 +347,14 @@ module.exports = function buildRouter(coreApi) {
         'UPDATE alphapulldown_model_jobs SET state = ?, started_at = ?, ended_at = ?, checked_at = NOW() WHERE id = ?',
         [String(status.state || item.state).slice(0, 30), toDate(status.startedAt) || item.started_at, toDate(status.endedAt) || item.ended_at, item.id]
       );
+      // a job that has just ended badly: keep why, once, so the row can say it
+      if (!item.last_error && /^(FAILED|CANCELLED|TIMEOUT|OUT_OF_MEMORY|NODE_FAIL|PREEMPTED|BOOT_FAIL)/i.test(String(status.state || ''))) {
+        const why = await abcfold.getDiagnosis(coreApi, req.headers.authorization, item.abcfold_job_id).catch(() => null);
+        const j = why && why.success && why.data ? why.data.job || {} : {};
+        const said = j.failureReason || failureReason.lastErrorLine(why && why.success && why.data && why.data.logs ? why.data.logs.stderr : '');
+        const text = [j.stage ? `Stopped at ${j.stage}.` : '', said, j.exitCode !== undefined && j.exitCode !== null ? `(exit code ${j.exitCode})` : ''].filter(Boolean).join(' ').slice(0, 500);
+        if (text) await conn.query('UPDATE alphapulldown_model_jobs SET last_error = ? WHERE id = ?', [text, item.id]);
+      }
     }
     return statusError;
   }

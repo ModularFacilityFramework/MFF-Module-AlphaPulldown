@@ -29,6 +29,7 @@ const reuse = require('../services/featureReuse');
 const msaStore = require('../services/msaStore');
 const serviceSettings = require('../services/serviceSettings');
 const provenance = require('../services/provenance');
+const failureReason = require('../services/failureReason');
 const manifest = require('../../module.manifest.json');
 const siteConfig = require('../services/siteConfig');
 const { SOURCE } = require('../services/screenSequences');
@@ -39,6 +40,7 @@ const MAX_LISTED_RUNS = 50;
 const UNKNOWN_STATE = 'UNKNOWN';
 const UNKNOWN_TEXT = 'It is not known whether Slurm queued this job. Check your Slurm jobs; delete the run only when its job is not queued or running.';
 const MAX_FAILED_LISTED = 200;
+const REASONS_LISTED = 40;
 const LOG_TAIL_BYTES = 64 * 1024;
 // The run's own files are small; a job could leave anything in their place.
 const MAX_RUN_FILE_BYTES = 8 * 1024 * 1024;
@@ -400,6 +402,20 @@ module.exports = function buildRouter(coreApi) {
     return { ...run, provenance_json: text };
   }
 
+  // Why a run that ended badly did: the end of its error log and, when asked
+  // for, what Slurm says of the job. null for a run that did not fail.
+  async function failureFor(run, workspace, dir, req, { withStatus = false } = {}) {
+    if (!plan.isTerminalState(run.state) || !failureReason.isBad(run.state) || !workspace.active || !run.run_dir) return null;
+    let log = await failureReason.tailOf(workspace.path, path.join(dir, 'slurm.err')).catch(() => '');
+    if (!log.trim()) log = await failureReason.tailOf(workspace.path, path.join(dir, 'slurm.out')).catch(() => '');
+    let status = null;
+    if (withStatus && run.slurm_job_id) {
+      const answer = await slurm.getJobStatus(coreApi, req.headers.authorization, run.slurm_job_id).catch(() => null);
+      status = answer && answer.success ? answer : null;
+    }
+    return failureReason.describe({ state: run.state, log, status, endedAt: run.ended_at });
+  }
+
   function parseProvenance(run) {
     try {
       return run.provenance_json ? JSON.parse(run.provenance_json) : null;
@@ -453,7 +469,8 @@ module.exports = function buildRouter(coreApi) {
         run = await attachEnvironment(conn, run, place.workspace.path, dir);
         timings = plan.parseTimings(await readTextIfExists(place.workspace.path, path.join(dir, 'timings.tsv')));
       }
-      runs.push({ ...describeRun(run, timings, statusError), mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : name(row.owner_id) });
+      const failure = await failureFor(run, place.workspace, place.workspace.active && run.run_dir ? runPath(place.workspace, place.project, run) : '', req);
+      runs.push({ ...describeRun(run, timings, statusError), failure, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : name(row.owner_id) });
     }
     res.json({ runs, ingestedNow });
   }));
@@ -475,8 +492,13 @@ module.exports = function buildRouter(coreApi) {
     const failed = timings
       .filter(t => t.status === 'failed' || t.status === 'oom')
       .slice(0, MAX_FAILED_LISTED)
-      .map(t => ({ index: t.index, name: names[t.index - 1] || '', length: t.length, status: t.status, exit: t.exit, seconds: t.seconds }));
-    res.json({ ...describeRun(run, timings, statusError), failed, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : (await nameLookup(coreApi))(found.owner_id) });
+      .map(t => ({ index: t.index, name: names[t.index - 1] || '', length: t.length, status: t.status, exit: t.exit, seconds: t.seconds, reason: '' }));
+    // what each of the first ones said last, from its own log
+    for (const f of failed.slice(0, REASONS_LISTED)) {
+      f.reason = failureReason.lastErrorLine(await failureReason.tailOf(workspace.path, path.join(dir, 'logs', `${f.index}.log`), 4096).catch(() => ''));
+    }
+    const failure = await failureFor(run, workspace, dir, req, { withStatus: true });
+    res.json({ ...describeRun(run, timings, statusError), failure, failed, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : (await nameLookup(coreApi))(found.owner_id) });
   }));
 
   // GET /api/alphapulldown/projects/:id/msa/runs/:runId/log?file=slurm.out|slurm.err|protein&index=N

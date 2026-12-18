@@ -10,6 +10,8 @@ import { formatDateTime } from '../../utils/dates';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { formatScore } from '../../utils/screenPatterns';
 import { engineLabel, jobStateText } from '../../utils/modelling';
+import FailureNote from '../FailureNote';
+import { endedBadly } from '../../utils/failure';
 import StructureView from './StructureView';
 
 const message = err => err.response?.data?.error || err.message;
@@ -122,11 +124,19 @@ function ModelJob({ coreApi, run, foldOrd, projectId, onClose }) {
         <button type="button" className="mff-btn" onClick={onClose}>Close</button>
       </p>
       {reportError && <p className="mff-danger-text" role="alert">{reportError}</p>}
-      {job.error && <p className="mff-warning">{job.error}</p>}
       {job.problem && <p className="mff-warning">{`The scores could not be read just now: ${job.problem}`}</p>}
-      {job.diagnosis && (job.diagnosis.failureReason || job.diagnosis.stage) && (
-        <p className="mff-warning">{`${job.diagnosis.stage ? `Stopped at: ${job.diagnosis.stage}. ` : ''}${job.diagnosis.failureReason || ''}${job.diagnosis.exitCode !== null ? ` (exit code ${job.diagnosis.exitCode})` : ''}`}</p>
-      )}
+      {endedBadly(job.state) ? (
+        <FailureNote
+          what="This job"
+          stage={job.diagnosis && job.diagnosis.stage ? job.diagnosis.stage : ''}
+          failure={{
+            state: job.state,
+            reason: (job.diagnosis && job.diagnosis.failureReason) || job.error || '',
+            exitCode: job.diagnosis && job.diagnosis.exitCode !== null && job.diagnosis.exitCode !== undefined ? String(job.diagnosis.exitCode) : null,
+            endedAt: job.endedAt
+          }}
+        />
+      ) : job.error && <p className="mff-warning">{job.error}</p>}
       {models.length === 0 ? <p className="mff-muted">{job.state === 'COMPLETED' ? 'ABCFold gave no models for this job.' : 'No model yet.'}</p> : (
         <div>
           <div className="mff-box-head"><h4 className="mff-box-title">Models <HelpIcon page="modelling" anchor="models" label="Help on the models" /></h4></div>

@@ -11,6 +11,7 @@ import { SortHeader, useSortedRows } from '../../utils/sortableTable';
 import { SearchBox, useSearchedRows } from '../../utils/searchBox';
 import { formatScore } from '../../utils/screenPatterns';
 import { ENGINES, engineLabel, engineOf, jobStateText } from '../../utils/modelling';
+import { endedBadly } from '../../utils/failure';
 import ModelJob from './ModelJob';
 
 const message = err => err.response?.data?.error || err.message;
@@ -121,7 +122,7 @@ function Results({ coreApi, run, projectId }) {
               <tr key={j.foldOrd}>
                 <td className="mff-mono">{j.candidate}</td>
                 <td title={j.spec}>{j.pattern}</td>
-                <td title={j.error || undefined}>{jobStateText(j)}</td>
+                <td title={j.error || undefined}>{jobStateText(j)}{endedBadly(j.state) && j.error ? <div className="mff-danger-text" data-job-reason>{j.error.slice(0, 200)}</div> : null}</td>
                 <td className="mff-num">{j.screenScores ? formatScore(j.screenScores.interfaceIptmBest) : ''}</td>
                 <td className="mff-num" title={data.rankedFolds ? `of ${data.rankedFolds} finished folds with an interface ipTM` : undefined}>{j.screenRank || ''}</td>
                 {run.engines.map(e => {

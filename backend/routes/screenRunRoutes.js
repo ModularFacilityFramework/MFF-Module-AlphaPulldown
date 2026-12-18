@@ -22,6 +22,7 @@ const { namesWithFeatures, namesWithWorkingFeatures, existingFolders } = require
 const msaStore = require('../services/msaStore');
 const reuse = require('../services/featureReuse');
 const siteConfig = require('../services/siteConfig');
+const failureReason = require('../services/failureReason');
 const makeScreenInput = require('../services/screenInput');
 const candidateLists = require('../services/candidateLists');
 const makeScreenAccess = require('../services/screenAccess');
@@ -50,6 +51,7 @@ const UNKNOWN_STATE = 'UNKNOWN';
 const NOT_SUBMITTED = 'NOT_SUBMITTED';
 const FINAL_FOLD_STATES = ['done', 'failed', 'oom', 'too_big'];
 const MAX_PROBLEMS_SHOWN = 5;
+const REASONS_LISTED = 40;
 const REASON_TAIL_BYTES = 8 * 1024;
 
 const toDate = slurm.toDate;
@@ -429,8 +431,27 @@ module.exports = function buildRouter(coreApi) {
         state: batch.state,
         folds: bad.length,
         fold: bad[0].ord,
+        endedAt: batch.ended_at,
         reason: reason || `The job ended (${batch.state}) and left no message in its logs.`
       });
+    }
+    return out;
+  }
+
+  // What the first folds that failed said last, from each one's own log.
+  async function foldReasons(workspace, link, screen, batches, folds) {
+    const out = new Map();
+    if (!workspace.active) return out;
+    const seqOf = new Map(batches.map(b => [Number(b.id), b.seq]));
+    const ordsOf = new Map();
+    const dir = screenPath(workspace, link, screen);
+    for (const f of folds.filter(x => x.state === 'failed' || x.state === 'oom').slice(0, REASONS_LISTED)) {
+      const seq = seqOf.get(Number(f.batch_id));
+      if (!seq) continue;
+      const batchDir = path.join(dir, `batch-${seq}`);
+      if (!ordsOf.has(seq)) ordsOf.set(seq, (await readTextIfExists(workspace.path, path.join(batchDir, 'fold_ords.txt'))).split('\n'));
+      const index = ordsOf.get(seq).findIndex(o => Number(o) === Number(f.ord)) + 1;
+      if (index > 0) out.set(Number(f.ord), failureReason.lastErrorLine(await tailText(workspace.path, path.join(batchDir, 'logs', `${index}.log`), 4096)));
     }
     return out;
   }
@@ -521,6 +542,7 @@ module.exports = function buildRouter(coreApi) {
     const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
     const parts = await partsFor(conn, req, screen, link, workspace);
     const rows = await conn.query('SELECT * FROM alphapulldown_screen_folds WHERE screen_id = ? ORDER BY ord LIMIT ?', [screen.id, MAX_FOLDS_LISTED]);
+    const reasons = await foldReasons(workspace, link, screen, parts.batches, rows);
     res.json({
       screen: await describedFor(conn, req, screen, parts),
       truncated: parts.folds.length > MAX_FOLDS_LISTED,
@@ -530,7 +552,7 @@ module.exports = function buildRouter(coreApi) {
         return {
           ord: r.ord, pattern: r.pattern, candidate: r.candidate, candidateDescription: cand ? cand.description || '' : '',
           control: r.control, spec: r.spec, residues: r.residues, state: r.state, seconds: r.seconds,
-          outsideGenome: !!r.outside_genome, scores: compactScores(r.scores_json)
+          outsideGenome: !!r.outside_genome, scores: compactScores(r.scores_json), reason: reasons.get(Number(r.ord)) || ''
         };
       })
     });

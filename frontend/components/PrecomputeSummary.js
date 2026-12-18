@@ -10,7 +10,7 @@ import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { HelpIcon } from '../utils/help';
 import { formatDateTime } from '../utils/dates';
 import { count, percentText } from '../utils/libraryFormat';
-import { STATE_WORDS, hoursMinutes, isGoing } from '../utils/featureRuns';
+import { STATE_WORDS, duration, hoursMinutes, isGoing } from '../utils/featureRuns';
 
 const GOING_MS = 15000;
 const IDLE_MS = 60000;
@@ -88,8 +88,11 @@ function PrecomputeSummary({ api, held, onOpen }) {
                 const b = batchesOf(r.jobs);
                 const c = r.counts;
                 const h = (held || []).find(x => x.upid === r.upid);
+                const pre = r.preemption || { count: 0 };
+                const trouble = (r.failures && r.failures.length > 0) || pre.count > 0 || r.problem;
                 return (
-                  <tr key={r.id} data-run-row={r.id} onClick={() => onOpen(r.upid)} style={{ cursor: 'pointer' }}>
+                  <React.Fragment key={r.id}>
+                  <tr data-run-row={r.id} onClick={() => onOpen(r.upid)} style={{ cursor: 'pointer' }}>
                     <td>
                       <button type="button" className="mff-btn mff-btn-link" onClick={e => { e.stopPropagation(); onOpen(r.upid); }}>{h && h.organism ? h.organism : r.upid}</button>
                       <div className="mff-muted">{`${r.upid}, release ${r.release}${r.mode === 'templates' ? ', templates again' : ''}`}</div>
@@ -105,6 +108,16 @@ function PrecomputeSummary({ api, held, onOpen }) {
                     <td>{isGoing(r) && r.estimate ? <>{formatDateTime(r.estimate.endsAt)}<div className="mff-muted">{`about ${hoursMinutes(r.estimate.leftSeconds)} left`}</div></> : ''}</td>
                     <td>{r.startedAt ? formatDateTime(r.startedAt) : ''}{!isGoing(r) && r.endedAt ? <div className="mff-muted">{`ended ${formatDateTime(r.endedAt)}`}</div> : null}</td>
                   </tr>
+                  {trouble && (
+                    <tr data-run-why={r.id} onClick={() => onOpen(r.upid)} style={{ cursor: 'pointer' }}>
+                      <td colSpan={8}>
+                        {(r.failures || []).map(g => <div key={g.reason} className="mff-danger-text">{`${count(g.count)} failed: ${g.reason}`}</div>)}
+                        {pre.count > 0 && <div className="mff-warn-text">{`Preempted by other work ${count(pre.count)} ${pre.count === 1 ? 'time' : 'times'}${pre.last ? `, last ${formatDateTime(pre.last)}` : ''}${pre.lostSeconds ? `, ${duration(pre.lostSeconds)} of work lost` : ''}. A batch whose job was preempted is sent again.`}</div>}
+                        {r.problem && <div className="mff-danger-text">{`Slurm: ${r.problem}`}</div>}
+                      </td>
+                    </tr>
+                  )}
+                  </React.Fragment>
                 );
               })}
             </tbody>

@@ -9,6 +9,8 @@ import MethodsPanel from './MethodsPanel';
 import ProvenanceView from './ProvenanceView';
 import { formatDuration } from './formatDuration';
 import { errorText, badgeClass, formatWhen } from './runUi';
+import FailureNote from './FailureNote';
+import { shortFailure } from '../utils/failure';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { usePageState, useCoreApi } from '../utils/pageState';
 import styles from '../styles/MsaTab.module.css';
@@ -117,6 +119,7 @@ function RunCard({ run, open, onToggle, onCancel, onDelete, busy, canAct = true 
         {` · started ${formatWhen(run.startedAt || run.createdAt)}`}
         {seconds !== null ? ` · ${run.active ? 'running for' : 'took'} ${formatDuration(seconds)}` : ''}
       </div>
+      {run.failure && <div className="mff-danger-text" data-failure-short>{`Failed: ${shortFailure(run.failure)}`}</div>}
       {run.statusError && <div className="mff-warning">{`Could not refresh the state from Slurm: ${run.statusError}`}</div>}
     </div>
   );
@@ -161,6 +164,7 @@ function RunDetail({ api, projectId, run }) {
   return (
     <div className={styles.detail}>
       {error && <p className="mff-danger-text">{error}</p>}
+      <FailureNote failure={detail ? detail.failure : run.failure} what={`Run ${run.id}`} />
       <ProvenanceView record={detail ? detail.provenance : run.provenance} />
       {failed.length > 0 && (
         <>
@@ -172,7 +176,7 @@ function RunDetail({ api, projectId, run }) {
                 <tr key={f.index}>
                   <td className="mff-mono">{f.name}</td>
                   <td className="mff-num">{`${f.length.toLocaleString()} aa`}</td>
-                  <td>{f.status === 'oom' ? 'Out of memory (killed)' : `Failed (exit ${f.exit})`}</td>
+                  <td>{f.status === 'oom' ? 'Out of memory (killed)' : `Failed (exit ${f.exit})`}{f.reason ? <div className="mff-muted">{f.reason}</div> : null}</td>
                   <td className="mff-num">{f.seconds.toLocaleString()}</td>
                   <td><button type="button" className="mff-btn mff-btn-small" onClick={() => { setProtein(String(f.index)); setFile('protein'); }}>Log</button></td>
                 </tr>
