@@ -435,6 +435,30 @@ module.exports = function buildRouter(coreApi) {
     res.json({ runs: out });
   }));
 
+  // GET /screens/:sid/model-results - for each fold sent to ABCFold, its newest job: state, the numbers of
+  // its models and why it failed, so the screen's own results can show them on the fold's row.
+  // The caller's own runs are brought up to date first, as the Modelling tab does.
+  router.get('/screens/:sid/model-results', ...guard, withConn('Failed to read the ABCFold results', async (req, res, conn) => {
+    const { screen, link, access } = await screenOf(conn, req);
+    const workspace = await storage.workspaceOfLink(coreApi, req.user, link, { write: false });
+    const runs = await conn.query('SELECT * FROM alphapulldown_model_runs WHERE screen_id = ? ORDER BY id DESC LIMIT 30', [screen.id]);
+    const byFold = new Map();
+    let active = false;
+    for (const run of runs) {
+      if (Number(run.owner_id) === Number(req.user.id) && workspace.active) await sync(conn, req, run, screen, link, access, workspace);
+      const jobs = await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]);
+      for (const j of jobs) {
+        if (!model.isFinishedState(j.state)) active = true;
+        if (byFold.has(j.fold_ord)) continue;
+        byFold.set(j.fold_ord, {
+          foldOrd: j.fold_ord, runId: Number(run.id), runName: run.name, state: j.state, error: j.last_error, endedAt: j.ended_at,
+          engines: (parseJson(j.scores_json, null) || { engines: [] }).engines
+        });
+      }
+    }
+    res.json({ jobs: [...byFold.values()], active });
+  }));
+
   // GET /models/:rid - one run with its jobs and their scores
   router.get('/models/:rid', ...guard, withConn('Failed to read the modelling run', async (req, res, conn) => {
     const { run, screen, link, access } = await runOf(conn, req);

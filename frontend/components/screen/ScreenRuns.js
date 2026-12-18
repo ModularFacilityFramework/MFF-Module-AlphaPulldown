@@ -12,6 +12,9 @@ import { BestPanel, SendTicked, useTicked } from './SendToAbcfold';
 import OpenInMoorhen from '../OpenInMoorhen';
 import { fetchFoldModels } from '../../utils/foldModels';
 import { slurmWord } from '../../utils/featureRuns';
+import ModelJob from '../modelling/ModelJob';
+import { jobStateText } from '../../utils/modelling';
+import { endedBadly } from '../../utils/failure';
 import { STATE_TEXT, estimateText, foldsToCsv, formatScore, judgeValue } from '../../utils/screenPatterns';
 
 const message = err => err.response?.data?.error || err.message;
@@ -33,8 +36,9 @@ function download(name, content) {
 
 // One result, opened from the graph or the table: every score it has, and its
 // model to take away.
-function ResultDetail({ coreApi, screen, fold, onClose }) {
+function ResultDetail({ coreApi, screen, fold, abc, onClose }) {
   const [error, setError] = useState('');
+  const [abcOpen, setAbcOpen] = useState(true);
   const box = useRef(null);
   useEffect(() => { if (box.current && box.current.scrollIntoView) box.current.scrollIntoView({ block: 'nearest' }); }, [fold.ord]);
   const s = fold.scores;
@@ -63,15 +67,44 @@ function ResultDetail({ coreApi, screen, fold, onClose }) {
       )}
       {s && s.model && <button type="button" className="mff-btn mff-btn-primary" onClick={save}>Download the model</button>}
       {error && <p className="mff-danger-text" role="alert">{error}</p>}
+      {abc && (abcOpen
+        ? (
+          <div data-abcfold-result>
+            <div className="mff-box-head"><h4 className="mff-box-title">Result from ABCFold</h4></div>
+            <ModelJob coreApi={coreApi} run={{ id: abc.runId, name: abc.runName }} foldOrd={fold.ord} projectId={screen.scienceProjectId} onClose={() => setAbcOpen(false)} />
+          </div>
+        )
+        : <button type="button" className="mff-btn" onClick={() => setAbcOpen(true)}>Show the ABCFold result</button>)}
     </div>
   );
 }
+
+// The best of a job's models, by ABCFold's own ranking score.
+function bestModelOf(job) {
+  const all = (job.engines || []).filter(e => !!e && (Number.isFinite(Number(e.rankingScore)) || Number.isFinite(Number(e.iptm))));
+  return all.sort((a, b) => (Number(b.rankingScore) || 0) - (Number(a.rankingScore) || 0))[0] || null;
+}
+
+// What the ABCFold column says of a fold: its state, and the numbers once it is done.
+function abcText(job) {
+  const best = job.state === 'COMPLETED' ? bestModelOf(job) : null;
+  return best ? `${jobStateText(job)}: ipTM ${formatScore(best.iptm)}, pTM ${formatScore(best.ptm)}` : jobStateText(job);
+}
+
+// Sorts the column by the best model's ranking score; folds not sent come last.
+const abcSort = job => {
+  if (!job) return null;
+  const best = bestModelOf(job);
+  return best && Number.isFinite(Number(best.rankingScore)) ? Number(best.rankingScore) : null;
+};
 
 function Results({ coreApi, screen, canSend }) {
   const { api } = coreApi;
   const { ticked, toggle, clear } = useTicked(screen.id);
   const [sentCount, setSentCount] = useState(0);
   const [data, setData] = useState(null);
+  // the ABCFold job of each fold sent there, by fold number
+  const [abcJobs, setAbcJobs] = useState({ jobs: [], active: false });
   const [error, setError] = useState('');
   const [stateFilter, setStateFilter] = usePageState(`screen:filter-state:${screen.targetId}`, 'all', v => typeof v === 'string');
   const [search, setSearch] = usePageState(`screen:filter-text:${screen.targetId}`, '', v => typeof v === 'string');
@@ -87,6 +120,22 @@ function Results({ coreApi, screen, canSend }) {
     const timer = screen.active ? setInterval(load, POLL_MS) : null;
     return () => { alive = false; if (timer) clearInterval(timer); };
   }, [api, screen.id, screen.active]);
+
+  // What ABCFold made of the folds sent from here: read again after a send, and while a job is not finished
+  useEffect(() => {
+    let alive = true;
+    let timer = null;
+    const load = () => api.get(`/alphapulldown/screens/${screen.id}/model-results`)
+      .then(res => {
+        if (!alive) return;
+        setAbcJobs(res.data);
+        if (res.data.active) timer = setTimeout(load, POLL_MS);
+      })
+      .catch(() => { if (alive) timer = setTimeout(load, POLL_MS * 3); });
+    load();
+    return () => { alive = false; if (timer) clearTimeout(timer); };
+  }, [api, screen.id, sentCount]);
+  const abcOf = useMemo(() => new Map(abcJobs.jobs.map(j => [j.foldOrd, j])), [abcJobs]);
 
   const rows = useMemo(() => {
     const folds = data ? data.folds : [];
@@ -108,7 +157,8 @@ function Results({ coreApi, screen, canSend }) {
     interface: { value: num(s => s.interfaceIptmBest), type: 'number' },
     pae: { value: num(s => s.interfacePaeMinBest), type: 'number' },
     ipsae: { value: num(s => judgeValue(s.judge, IPSAE)), type: 'number' },
-    pdockq2: { value: num(s => judgeValue(s.judge, PDOCKQ2)), type: 'number' }
+    pdockq2: { value: num(s => judgeValue(s.judge, PDOCKQ2)), type: 'number' },
+    abcfold: { value: f => abcSort(abcOf.get(f.ord)), type: 'number' }
   }, { rememberAs: 'alphapulldown.screen.results', defaultSort: BEST_FIRST });
 
   if (error && !data) return <p className="mff-danger-text">{error}</p>;
@@ -131,7 +181,7 @@ function Results({ coreApi, screen, canSend }) {
       <BestPanel api={api} screen={{ ...screen, counts: data.screen ? data.screen.counts : screen.counts }} canSend={canSend} refreshKey={sentCount} />
       {data.truncated && <p className="mff-warning">Only the first folds are listed.</p>}
       <ResultsPlot folds={table.rows} openOrd={openOrd} onOpen={setOpenOrd} />
-      {opened && <ResultDetail coreApi={coreApi} screen={screen} fold={opened} onClose={() => setOpenOrd(null)} />}
+      {opened && <ResultDetail key={opened.ord} coreApi={coreApi} screen={screen} fold={opened} abc={abcOf.get(opened.ord) || null} onClose={() => setOpenOrd(null)} />}
       <p className="mff-hint">
         Interface ipTM is the best of the bait-candidate chain pairs and can be compared between folds of different sizes; the whole-complex ipTM cannot.
         ipSAE and pDockQ2 come from AlphaJudge. {count(table.rows.length)} of {count(data.folds.length)} folds shown.
@@ -152,6 +202,7 @@ function Results({ coreApi, screen, canSend }) {
               <SortHeader table={table} column="pae" className="mff-num">Interface PAE min</SortHeader>
               <SortHeader table={table} column="iptm" className="mff-num">ipTM</SortHeader>
               <SortHeader table={table} column="ptm" className="mff-num">pTM</SortHeader>
+              <SortHeader table={table} column="abcfold">ABCFold</SortHeader>
             </tr>
           </thead>
           <tbody>
@@ -173,6 +224,14 @@ function Results({ coreApi, screen, canSend }) {
                   <td className="mff-num">{s ? formatScore(s.interfacePaeMinBest, 1) : ''}</td>
                   <td className="mff-num">{s ? formatScore(s.iptm) : ''}</td>
                   <td className="mff-num">{s ? formatScore(s.ptm) : ''}</td>
+                  <td data-abcfold-cell>
+                    {abcOf.get(f.ord) && (
+                      <>
+                        <button type="button" className="mff-btn mff-btn-small" onClick={() => setOpenOrd(f.ord)}>{abcText(abcOf.get(f.ord))}</button>
+                        {endedBadly(abcOf.get(f.ord).state) && abcOf.get(f.ord).error ? <div className="mff-danger-text">{abcOf.get(f.ord).error.slice(0, 120)}</div> : null}
+                      </>
+                    )}
+                  </td>
                 </tr>
               );
             })}
