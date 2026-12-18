@@ -3,6 +3,7 @@ import React from 'react';
 import shared from '../../styles/SequencesTab.module.css';
 import styles from '../../styles/CandidatesTab.module.css';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { SearchBox, useSearchedRows } from '../../utils/searchBox';
 import { count, statusText } from '../../utils/libraryFormat';
 import { positionText, relationText } from '../../utils/candidates';
 import { usePageState } from '../../utils/pageState';
@@ -11,7 +12,8 @@ import { HelpTip } from '../../utils/help';
 const SHOWN = 200;
 
 function CandidateTable({ rows, readOnly, onRemove }) {
-  const table = useSortedRows(rows, {
+  const search = useSearchedRows(rows, { rememberAs: 'alphapulldown.candidates.list' });
+  const table = useSortedRows(search.rows, {
     protein: r => r.name,
     gene: r => r.gene,
     locusTag: r => r.locusTag,
@@ -27,6 +29,7 @@ function CandidateTable({ rows, readOnly, onRemove }) {
 
   return (
     <>
+      <SearchBox search={search} placeholder="Search the candidates" />
       <div className="mff-table-wrap">
         <table className="mff-table">
           <thead>

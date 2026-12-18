@@ -3,7 +3,7 @@
 // missing) shown before anything starts. All choices are remembered per bait.
 import React, { useEffect, useState } from 'react';
 import styles from '../../styles/SequencesTab.module.css';
-import { usePageState } from '../../utils/pageState';
+import { useCoreApi, usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 import { count } from '../../utils/libraryFormat';
 import { DEFAULT_CHOICES, estimateText, patternsOf, validChoices } from '../../utils/screenPatterns';
@@ -15,12 +15,14 @@ const asNumber = text => (text === '' ? '' : Number(text));
 
 function ScreenPlanner({ coreApi, target, listId, onStarted }) {
   const { api } = coreApi;
+  const { Dialog } = useCoreApi().ui;
   const targetId = target.id;
   const [choices, setChoices] = usePageState(`screen:choices:${targetId}`, DEFAULT_CHOICES, validChoices);
   const [options, setOptions] = usePageState(`screen:options:${targetId}`, DEFAULT_OPTIONS, v => !!v && Number.isInteger(v.seeds));
   const [predictor, setPredictor] = usePageState(`screen:predictor:${targetId}`, 'alphafold3', v => v === 'alphafold3' || v === 'multimer');
   const [maxResidues, setMaxResidues] = usePageState(`screen:max-residues:${targetId}`, DEFAULT_MAX_RESIDUES, v => Number.isInteger(v));
   const [moreOpen, setMoreOpen] = usePageState(`screen:options-open:${targetId}`, false, v => typeof v === 'boolean');
+  const [formOpen, setFormOpen] = usePageState(`screen:form-open:${targetId}`, false, v => typeof v === 'boolean');
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
@@ -29,6 +31,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
   const request = JSON.stringify({ listId, patterns, options, predictor, maxResidues });
 
   useEffect(() => {
+    if (!formOpen) return undefined;
     let alive = true;
     setPlan(null);
     const timer = setTimeout(() => {
@@ -37,13 +40,13 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
         .catch(err => { if (alive) { setPlan(null); setError(message(err)); } });
     }, 400);
     return () => { alive = false; clearTimeout(timer); };
-  }, [api, targetId, request]);
+  }, [api, targetId, request, formOpen]);
 
   const start = () => {
     setStarting(true);
     setError('');
     api.post(`/alphapulldown/targets/${targetId}/screens`, JSON.parse(request))
-      .then(res => onStarted(res.data.id))
+      .then(res => { setFormOpen(false); onStarted(res.data.id); })
       .catch(err => setError(message(err)))
       .finally(() => setStarting(false));
   };
@@ -55,6 +58,21 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
   return (
     <div>
       <div className="mff-box-head"><h4 className="mff-box-title">What to fold <HelpIcon page="alphapulldown" anchor="screen" label="Help on the screen" /></h4></div>
+      <div className="mff-toolbar">
+        <button type="button" className="mff-btn mff-btn-primary" onClick={() => setFormOpen(true)}>Plan a screen...</button>
+      </div>
+      {formOpen && (
+        <Dialog
+          title="What to fold"
+          onClose={() => setFormOpen(false)}
+          width={1000}
+          actions={(
+            <>
+              <button type="button" className="mff-btn" onClick={() => setFormOpen(false)}>Cancel</button>
+              <button type="button" className="mff-btn mff-btn-primary" disabled={blocked || patterns.length === 0} onClick={start}>{starting ? 'Starting…' : 'Start the screen'}</button>
+            </>
+          )}
+        >
       <p className="mff-hint">
         {`Each candidate is folded with the bait by ${predictor === 'multimer' ? 'AlphaFold-Multimer' : 'AlphaFold 3'}, using the features above.`} Choose how many copies of each to fold together.
         Folds of different sizes are compared on their interface scores, not on the whole-complex score.
@@ -147,9 +165,8 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
           )}
         </div>
       )}
-      <p>
-        <button type="button" className="mff-btn mff-btn-primary" disabled={blocked || patterns.length === 0} onClick={start}>{starting ? 'Starting…' : 'Start the screen'}</button>
-      </p>
+        </Dialog>
+      )}
     </div>
   );
 }

@@ -3,10 +3,11 @@
 // marked "outside the genome" in the screen's results and their features are
 // made for this project alone.
 import React, { useState } from 'react';
-import { usePageState } from '../../utils/pageState';
+import { useCoreApi, usePageState } from '../../utils/pageState';
 import { count } from '../../utils/libraryFormat';
 import { HelpTip } from '../../utils/help';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { SearchBox, useSearchedRows } from '../../utils/searchBox';
 
 const ACCESSION = /^[A-Z][0-9][A-Z0-9]{3}[0-9]([A-Z][A-Z0-9]{2}[0-9])?(-\d+)?$/i;
 const MAX_OUTSIDE = 200;
@@ -23,11 +24,14 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
   const [accession, setAccession] = usePageState(`${stateKey}:outside-accession`, '', v => typeof v === 'string');
   const [name, setName] = usePageState(`${stateKey}:outside-name`, '', v => typeof v === 'string');
   const [pasted, setPasted] = usePageState(`${stateKey}:outside-sequence`, '', v => typeof v === 'string');
+  const { Dialog } = useCoreApi().ui;
+  const [formOpen, setFormOpen] = usePageState(`${stateKey}:outside-form-open`, false, v => typeof v === 'boolean');
   const [found, setFound] = useState(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
 
-  const table = useSortedRows(list, {
+  const search = useSearchedRows(list, { rememberAs: 'alphapulldown.candidates.outside' });
+  const table = useSortedRows(search.rows, {
     name: p => p.name,
     accession: p => p.accession || '',
     organism: p => p.organism || '',
@@ -39,6 +43,7 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
     if (list.some(p => p.sequence === item.sequence)) { setProblem('That sequence is already in the list.'); return false; }
     onChange([...list, item]);
     setProblem('');
+    setFormOpen(false);
     return true;
   };
 
@@ -78,9 +83,15 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
         A protein that is not in the genome&apos;s proteome (a colicin, a toxin of another species, a designed binder). It is screened like the others,
         marked &quot;outside the genome&quot; in the results, and its features are made for this project alone.
       </p>
-      {problem && <p className="mff-danger-text" role="alert">{problem}</p>}
       {!readOnly && (
-        <>
+        <div className="mff-toolbar">
+          <button type="button" className="mff-btn mff-btn-primary" disabled={full} onClick={() => { setProblem(''); setFormOpen(true); }}>Add a protein</button>
+        </div>
+      )}
+      {!readOnly && formOpen && (
+        <Dialog title="Add a protein from outside the genome" onClose={() => setFormOpen(false)} width={760} actions={<button type="button" className="mff-btn" onClick={() => setFormOpen(false)}>Close</button>}>
+          {problem && <p className="mff-danger-text" role="alert">{problem}</p>}
+          <h4 className="mff-box-title">From UniProt</h4>
           <div className="mff-toolbar">
             <input className="mff-input" aria-label="UniProt accession" placeholder="UniProt accession, e.g. P00646" value={accession} onChange={e => setAccession(e.target.value)} />
             <button type="button" className="mff-btn" disabled={busy || !accession.trim() || full} onClick={lookUp}>{busy ? 'Looking...' : 'Look up'}</button>
@@ -92,6 +103,7 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
               <button type="button" className="mff-btn mff-btn-primary" onClick={addFound}>Add to the list</button>
             </div>
           )}
+          <h4 className="mff-box-title">Your own sequence</h4>
           <div className="mff-toolbar">
             <input className="mff-input" aria-label="Name of the pasted protein" placeholder="Name of your own sequence" maxLength={60} value={name} onChange={e => setName(e.target.value)} />
           </div>
@@ -100,10 +112,12 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
             <button type="button" className="mff-btn" disabled={!pasted.trim() || full} onClick={addPasted}>Add the pasted sequence</button>
             <HelpTip tab="baits" tipKey="outside_paste" anchor="outside" />
           </div>
-        </>
+        </Dialog>
       )}
       {full && <p className="mff-hint">{`A list holds at most ${MAX_OUTSIDE} proteins from outside the genome.`}</p>}
       {list.length > 0 && (
+        <>
+        <SearchBox search={search} placeholder="Search the proteins" />
         <div className="mff-table-wrap">
           <HelpTip tab="baits" tipKey="outside_table" anchor="outside" />
           <table className="mff-table">
@@ -129,6 +143,7 @@ function OutsideProteins({ api, stateKey, list, onChange, readOnly }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

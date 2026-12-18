@@ -3,6 +3,7 @@
 // its ID card. Warnings stay under the row; they never stop a download.
 import React from 'react';
 import { useSortedRows, SortHeader } from '../utils/sortableTable';
+import { SearchBox, useSearchedRows } from '../utils/searchBox';
 import { formatBytes, percentText, splitText } from '../utils/libraryFormat';
 import DownloadButton from './DownloadButton';
 import { reviewedOrder, kindOf, kindOrder, KIND_TEXT } from '../utils/proteomeRows';
@@ -27,7 +28,8 @@ function opensCard(event) {
 // and sorted by ({ bytes, estimate }), `buttonFor(upid)` the download button's
 // state; a button that would only repeat the status is left out.
 function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor, openUpid, onOpen, onDownload, forStaff }) {
-  const table = useSortedRows(rows, {
+  const search = useSearchedRows(rows, { rememberAs: 'alphapulldown.library.list2' });
+  const table = useSortedRows(search.rows, {
     kind: p => kindOrder(p, nameOf(p)),
     organism: p => `${nameOf(p)} ${p.strain || ''}`,
     upid: p => p.upid,
@@ -38,6 +40,8 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
   const open = upid => event => { if (opensCard(event)) onOpen(upid); };
   const legend = legendFor(rows);
   return (
+    <>
+    <SearchBox search={search} placeholder="Search the proteomes" />
     <div className="mff-table-wrap">
       {legend.length > 0 && (
         <p className="mff-hint" data-warning-legend>
@@ -117,6 +121,7 @@ function ProteomeList({ rows, runsOf, canCompute, statusFor, sizeFor, buttonFor,
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 

@@ -8,6 +8,7 @@ import { HelpIcon, HelpTip } from '../../utils/help';
 import { formatDateTime } from '../../utils/dates';
 import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { SearchBox, useSearchedRows } from '../../utils/searchBox';
 import { formatScore } from '../../utils/screenPatterns';
 import { ENGINES, engineLabel, engineOf, jobStateText } from '../../utils/modelling';
 import ModelJob from './ModelJob';
@@ -81,7 +82,8 @@ function Results({ coreApi, run, projectId }) {
     });
     return out;
   }, [run.engines]);
-  const table = useSortedRows(rows, columns, { rememberAs: 'alphapulldown.modelling.results' });
+  const search = useSearchedRows(rows, { rememberAs: 'alphapulldown.modelling.results' });
+  const table = useSortedRows(search.rows, columns, { rememberAs: 'alphapulldown.modelling.results' });
 
   if (error && !data) return <p className="mff-danger-text">{error}</p>;
   if (!data) return <p className="mff-muted">Reading the results…</p>;
@@ -94,6 +96,7 @@ function Results({ coreApi, run, projectId }) {
         <button type="button" className="mff-btn" onClick={() => download(`${run.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, csvOf(run, table.rows))}>Download as CSV</button>
       </div>
       {anyUnchecked && <p className="mff-hint">The interface ipTM of a model with several chains has not yet been compared with a model checked by hand; read it as a guide.</p>}
+      <SearchBox search={search} placeholder="Search the results" />
       <div className="mff-table-wrap">
         <table className="mff-table">
           <thead>
@@ -147,12 +150,14 @@ function Results({ coreApi, run, projectId }) {
 function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) {
   const locked = canEdit === false || (screen && screen.canChange === false);
   const { api } = coreApi;
+  const { Dialog } = coreApi.ui;
   const sid = screen.id;
   const [engines, setEngines] = usePageState(`modelling:engines:${sid}`, ['alphafold3'], v => Array.isArray(v));
   const [seeds, setSeeds] = usePageState(`modelling:seeds:${sid}`, 1, v => Number.isInteger(v));
   const [templates, setTemplates] = usePageState(`modelling:templates:${sid}`, true, v => typeof v === 'boolean');
   const [openId, setOpenId] = usePageState(`modelling:open:${sid}`, null, v => v === null || Number.isInteger(v));
   const [also, setAlso] = usePageState(`modelling:also:${sid}`, [], v => Array.isArray(v) && v.every(Number.isInteger));
+  const [formOpen, setFormOpen] = usePageState(`modelling:form-open:${sid}`, false, v => typeof v === 'boolean');
   const [plan, setPlan] = useState(null);
   const [runs, setRuns] = useState(null);
   const [error, setError] = useState('');
@@ -175,6 +180,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
   const targets = [screen, ...chosen];
   const targetIds = targets.map(s => s.id).join(',');
   useEffect(() => {
+    if (!formOpen) return undefined;
     let alive = true;
     setPlan(null);
     const timer = setTimeout(() => {
@@ -183,7 +189,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
         .catch(err => { if (alive) setError(message(err)); });
     }, 400);
     return () => { alive = false; clearTimeout(timer); };
-  }, [api, targetIds, request, shortlistVersion]);
+  }, [api, targetIds, request, shortlistVersion, formOpen]);
 
   const toggle = key => setEngines(engines.includes(key) ? engines.filter(e => e !== key) : [...engines, key]);
   const toggleAlso = id => setAlso(also.includes(id) ? also.filter(i => i !== id) : [...also, id]);
@@ -195,7 +201,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
     setError('');
     // one after the other: each run is sent to ABCFold before the next is made
     ready.reduce((chain, p) => chain.then(() => api.post(`/alphapulldown/screens/${p.id}/models`, JSON.parse(request)).then(res => { if (p.id === sid || !openId) setOpenId(res.data.id); })), Promise.resolve())
-      .then(() => load())
+      .then(() => { setFormOpen(false); return load(); })
       .catch(err => { setError(message(err)); load(); })
       .finally(() => setStarting(false));
   };
@@ -206,6 +212,22 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
   return (
     <div>
       <div className="mff-box-head"><h4 className="mff-box-title">Model the shortlist <HelpIcon page="modelling" anchor="engines" label="Help on the engines" /></h4></div>
+      <div className="mff-toolbar">
+        <button type="button" className="mff-btn mff-btn-primary" disabled={locked} onClick={() => setFormOpen(true)}>Model the shortlist...</button>
+      </div>
+      {error && !formOpen && <p className="mff-danger-text" role="alert">{error}</p>}
+      {formOpen && (
+        <Dialog
+          title="Model the shortlist"
+          onClose={() => setFormOpen(false)}
+          width={900}
+          actions={(
+            <>
+              <button type="button" className="mff-btn" onClick={() => setFormOpen(false)}>Cancel</button>
+              <button type="button" className="mff-btn mff-btn-primary" disabled={locked || starting || ready.length === 0} onClick={start}>{starting ? 'Starting…' : ready.length > 1 ? `Model the ${count(ready.length)} shortlists` : 'Model the shortlist'}</button>
+            </>
+          )}
+        >
       <div className="mff-toolbar">
         {ENGINES.map(e => (
           <label key={e.key} className="mff-check">
@@ -237,7 +259,8 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
         </p>
       )}
       {error && <p className="mff-danger-text" role="alert">{error}</p>}
-      <button type="button" className="mff-btn mff-btn-primary" disabled={locked || starting || ready.length === 0} onClick={start}>{starting ? 'Starting…' : ready.length > 1 ? `Model the ${count(ready.length)} shortlists` : 'Model the shortlist'}</button>
+        </Dialog>
+      )}
 
       {runs && runs.length > 0 && (
         <div>

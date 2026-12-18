@@ -92,6 +92,8 @@ function BaitGenes({ api, base, info, definition, result, set, open, onToggle })
 
 function Candidates({ coreApi, target, canEdit, onNavigate }) {
   const { api } = coreApi;
+  const { Dialog } = coreApi.ui;
+  const [saveOpen, setSaveOpen] = useState(false);
   const url = `/alphapulldown/targets/${target.id}`;
   const draft = usePageDraft(`candidates:${target.id}:draft`);
   const [work, setWork] = useState(() => {
@@ -210,6 +212,7 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
       .then(res => {
         setWork(w => ({ ...w, listId: res.data.id }));
         setNotice(`Saved "${work.name.trim()}".`);
+        setSaveOpen(false);
         return loadContext();
       })
       .catch(err => setProblem(errorText(err)))
@@ -329,13 +332,31 @@ function Candidates({ coreApi, target, canEdit, onNavigate }) {
           )}
           {!context.readOnly && (
             <div className="mff-toolbar">
-              <input className={`mff-input ${shared.inputWide}`} aria-label="Name of the list" placeholder="Name this list" maxLength={100} value={work.name} onChange={e => setWork(w => ({ ...w, name: e.target.value }))} />
-              {opened && <button type="button" className="mff-btn mff-btn-primary" disabled={saving || busy || !work.name.trim() || nameTaken || !final || !(final.count + outsideList.length)} onClick={() => save(false)}>Update saved list</button>}
-              <button type="button" className={opened ? 'mff-btn' : 'mff-btn mff-btn-primary'} disabled={saving || busy || !work.name.trim() || context.lists.some(l => l.name === work.name.trim()) || !final || !(final.count + outsideList.length)} onClick={() => save(true)}>
-                {opened ? 'Save as a new list' : 'Save list'}
+              <button type="button" className="mff-btn mff-btn-primary" disabled={busy || !final || !(final.count + outsideList.length)} onClick={() => { setProblem(''); setSaveOpen(true); }}>
+                {opened ? 'Save this list...' : 'Save list...'}
               </button>
               <HelpTip tab="baits" tipKey="save" anchor="save" />
             </div>
+          )}
+          {!context.readOnly && saveOpen && (
+            <Dialog
+              title={opened ? 'Save the list' : 'Save the list of candidates'}
+              onClose={() => setSaveOpen(false)}
+              width={640}
+              actions={(
+                <>
+                  <button type="button" className="mff-btn" onClick={() => setSaveOpen(false)}>Cancel</button>
+                  {opened && <button type="button" className="mff-btn mff-btn-primary" disabled={saving || busy || !work.name.trim() || nameTaken || !final || !(final.count + outsideList.length)} onClick={() => save(false)}>Update saved list</button>}
+                  <button type="button" className={opened ? 'mff-btn' : 'mff-btn mff-btn-primary'} disabled={saving || busy || !work.name.trim() || context.lists.some(l => l.name === work.name.trim()) || !final || !(final.count + outsideList.length)} onClick={() => save(true)}>
+                {opened ? 'Save as a new list' : 'Save list'}
+              </button>
+                </>
+              )}
+            >
+              {problem && <p className="mff-danger-text" role="alert">{problem}</p>}
+              <input className={`mff-input ${shared.inputWide}`} aria-label="Name of the list" placeholder="Name this list" maxLength={100} value={work.name} onChange={e => setWork(w => ({ ...w, name: e.target.value }))} />
+              {nameTaken && <p className="mff-hint">A list of this project already has that name.</p>}
+            </Dialog>
           )}
           <Section id="methods" title="Methods text" anchor="save" open={sections.methods} onToggle={() => toggle('methods')}>
             <div className={own.methods} data-methods>{result.methods}</div>

@@ -7,6 +7,7 @@ import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
 import { formatDateTime } from '../../utils/dates';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { SearchBox, useSearchedRows } from '../../utils/searchBox';
 import { formatScore } from '../../utils/screenPatterns';
 
 const message = err => err.response?.data?.error || err.message;
@@ -56,7 +57,8 @@ export function BestPanel({ api, screen, canSend, refreshKey }) {
     .catch(err => setError(message(err))), [api, screen.id]);
   useEffect(() => { load(); }, [load, refreshKey, screen.counts.done]);
   const picks = data ? data.picks : [];
-  const table = useSortedRows(picks, {
+  const search = useSearchedRows(picks, { rememberAs: 'alphapulldown.screen.best' });
+  const table = useSortedRows(search.rows, {
     rank: { value: p => p.rank, type: 'number' },
     candidate: { value: p => p.candidate || '', type: 'text' },
     pattern: { value: p => p.pattern, type: 'text' },
@@ -86,6 +88,8 @@ export function BestPanel({ api, screen, canSend, refreshKey }) {
       {error && <p className="mff-danger-text" role="alert">{error}</p>}
       <button type="button" className="mff-btn mff-btn-primary" disabled={!canSend || busy || picks.length === 0} onClick={send}>{busy ? 'Sending…' : 'Send the best to ABCFold'}</button>
       {open && picks.length > 0 && (
+        <>
+        <SearchBox search={search} placeholder="Search the folds" />
         <div className="mff-table-wrap">
           <table className="mff-table">
             <thead>
@@ -108,6 +112,7 @@ export function BestPanel({ api, screen, canSend, refreshKey }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

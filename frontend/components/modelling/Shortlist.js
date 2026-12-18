@@ -5,6 +5,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { HelpIcon, HelpTip } from '../../utils/help';
 import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { SearchBox, useSearchedRows } from '../../utils/searchBox';
 import { formatScore } from '../../utils/screenPatterns';
 
 const message = err => err.response?.data?.error || err.message;
@@ -88,7 +89,8 @@ function Shortlist({ coreApi, screen, canEdit, onChanged }) {
 
   const byOrd = useMemo(() => new Map(folds.map(f => [f.ord, f])), [folds]);
   const rows = useMemo(() => (data ? data.ranking.map(r => ({ ...r, fold: byOrd.get(r.ord) || {}, member: data.members.includes(r.ord) })) : []), [data, byOrd]);
-  const table = useSortedRows(rows, {
+  const search = useSearchedRows(rows, { rememberAs: 'alphapulldown.modelling.shortlist' });
+  const table = useSortedRows(search.rows, {
     member: { value: r => (r.member ? 1 : 0), type: 'number' },
     rank: { value: r => r.rank, type: 'number' },
     candidate: { value: r => r.candidate || '', type: 'text' },
@@ -126,6 +128,8 @@ function Shortlist({ coreApi, screen, canEdit, onChanged }) {
       {error && <p className="mff-danger-text" role="alert">{error}</p>}
       <p><strong>{`${count(data.members.length)} fold${data.members.length === 1 ? '' : 's'} on the shortlist`}</strong>{` of ${count(rows.length)} finished.`}</p>
       {rows.length === 0 ? <p className="mff-muted">No fold has finished yet.</p> : (
+        <>
+        <SearchBox search={search} placeholder="Search the folds" />
         <div className="mff-table-wrap">
           <table className="mff-table">
             <thead>
@@ -164,6 +168,7 @@ function Shortlist({ coreApi, screen, canEdit, onChanged }) {
             </tbody>
           </table>
         </div>
+        </>
       )}
     </div>
   );

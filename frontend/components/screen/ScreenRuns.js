@@ -6,6 +6,7 @@ import { HelpIcon } from '../../utils/help';
 import { formatDateTime } from '../../utils/dates';
 import { count } from '../../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { SearchBox } from '../../utils/searchBox';
 import ResultsPlot, { PLOT_SCORES, pairName } from './ResultsPlot';
 import { BestPanel, SendTicked, useTicked } from './SendToAbcfold';
 import OpenInMoorhen from '../OpenInMoorhen';
@@ -119,7 +120,7 @@ function Results({ coreApi, screen, canSend }) {
           <option value="all">All</option>
           {Object.entries(STATE_TEXT).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
         </select></label>
-        <label>Search <input className="mff-input" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
+        <SearchBox value={search} onChange={setSearch} count={rows.length} total={data.folds.length} placeholder="Search the folds" />
         <label className="mff-check"><input type="checkbox" checked={hideControls} onChange={e => setHideControls(e.target.checked)} /><span>Hide the controls</span></label>
         <button type="button" className="mff-btn" onClick={() => download(`${screen.name.replace(/[^A-Za-z0-9_.-]+/g, '_')}.csv`, foldsToCsv(table.rows))}>Download as CSV</button>
         <SendTicked api={api} screen={screen} ticked={tickedDone} canSend={canSend} onSent={() => { clear(); setSentCount(n => n + 1); }} />

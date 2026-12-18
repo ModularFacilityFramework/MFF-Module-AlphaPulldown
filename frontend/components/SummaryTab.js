@@ -7,6 +7,7 @@ import { HelpIcon, HelpTip } from '../utils/help';
 import { formatDateTime } from '../utils/dates';
 import { count } from '../utils/libraryFormat';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
+import { SearchBox } from '../utils/searchBox';
 import CollapsibleList, { candidatesText } from './CollapsibleList';
 import SummaryGraphs, { bestOf } from './screen/SummaryGraphs';
 import BestModels from './screen/BestModels';
@@ -215,7 +216,7 @@ function Summary({ coreApi, screen, canSend }) {
       )}
       <CollapsibleList stateKey={`summary:${sid}`} summary={candidatesText(new Set(data.rows.filter(r => r.candidate).map(r => r.candidate)).size, `, ${count(data.rows.length)} folds`)}>
       <div className="mff-toolbar">
-        <label>Search <input className="mff-input" type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder="Accession or name" /></label>
+        <SearchBox value={search} onChange={setSearch} count={rows.length} total={data.rows.length} placeholder="Search the candidates" />
         {field('Least interface ipTM', 'min_interface_iptm', minIface, setMinIface)}
         {field('Least ipSAE', 'min_ipsae', minIpsae, setMinIpsae)}
         {field('Least pDockQ2', 'min_pdockq2', minPdock, setMinPdock)}

@@ -2,11 +2,13 @@
 // this bait's genome can be used here, whichever bait it was made on.
 import React from 'react';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { SearchBox, useSearchedRows } from '../../utils/searchBox';
 import { count, splitText } from '../../utils/libraryFormat';
 import { formatDateTime } from '../../utils/dates';
 
 function SavedLists({ lists, baitId, openId, readOnly, busy, onOpen, onExport, onDelete }) {
-  const table = useSortedRows(lists, {
+  const search = useSearchedRows(lists, { rememberAs: 'alphapulldown.candidates.saved' });
+  const table = useSortedRows(search.rows, {
     name: l => l.name,
     proteins: { value: l => l.entries, type: 'number' },
     release: l => l.release,
@@ -15,6 +17,8 @@ function SavedLists({ lists, baitId, openId, readOnly, busy, onOpen, onExport, o
 
   if (lists.length === 0) return <p className="mff-muted">No list saved in this project for this genome yet.</p>;
   return (
+    <>
+    <SearchBox search={search} placeholder="Search the saved lists" />
     <div className="mff-table-wrap">
       <table className="mff-table">
         <thead>
@@ -45,6 +49,7 @@ function SavedLists({ lists, baitId, openId, readOnly, busy, onOpen, onExport, o
         </tbody>
       </table>
     </div>
+    </>
   );
 }
 

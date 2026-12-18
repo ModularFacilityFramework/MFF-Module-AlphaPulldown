@@ -3,6 +3,7 @@ import React from 'react';
 import Progress from '../Progress';
 import own from '../../styles/LibraryTab.module.css';
 import { SortHeader, useSortedRows } from '../../utils/sortableTable';
+import { SearchBox, useSearchedRows } from '../../utils/searchBox';
 import { count, formatBytes } from '../../utils/libraryFormat';
 import { formatDateTime } from '../../utils/dates';
 import { duration, estimateNote, hoursMinutes, jobsLine, proteinsLine, slurmWord, timesPreempted, timesRequeued } from '../../utils/featureRuns';
@@ -48,7 +49,8 @@ function Bands({ bands }) {
 }
 
 function Proteins({ proteins, attempts }) {
-  const table = useSortedRows(proteins, {
+  const search2 = useSearchedRows(proteins, { rememberAs: 'alphapulldown.features.proteins' });
+  const table = useSortedRows(search2.rows, {
     name: p => p.name,
     length: { value: p => p.length, type: 'number' },
     job: p => p.jobId,
@@ -62,6 +64,7 @@ function Proteins({ proteins, attempts }) {
   return (
     <>
       {attempts > proteins.length && <p className="mff-muted">{`The latest ${count(proteins.length)} of ${count(attempts)}; the download has all.`}</p>}
+      <SearchBox search={search2} placeholder="Search the proteins" />
       <div className="mff-table-wrap">
         <table className="mff-table">
           <thead><tr>{columns.map(([key, label]) => <SortHeader key={key} table={table} column={key} label={label}>{label}</SortHeader>)}</tr></thead>
