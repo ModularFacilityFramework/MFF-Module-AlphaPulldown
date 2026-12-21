@@ -475,14 +475,9 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     'start=$(date +%s)',
     'note 0 0 running "$start" 0',
     `if [ "$limit" -gt 0 ]; then run=(timeout "$limit"); else run=(); fi`,
-    // The search programs (jackhmmer, nhmmer, hmmsearch) take as many threads as the job has CPUs, not their own default of 8: most
-    // of their threads wait for the databases. Passed only when the script has the flags.
-    'script=$(command -v create_individual_features.py 2> /dev/null || true)',
-    'module=$(python -c \'import importlib.util as u; s = u.find_spec("alphapulldown.scripts.create_individual_features"); print(s.origin if s else "")\' 2> /dev/null || true)',
-    'threads=("--jackhmmer_n_cpu=${SLURM_CPUS_PER_TASK:-4}" "--nhmmer_n_cpu=${SLURM_CPUS_PER_TASK:-4}")',
-    'extra=()',
-    'for flag in "${threads[@]}"; do [ -n "$script$module" ] && grep -qs -e "${flag%%=*}" ${script:+"$script"} ${module:+"$module"} && extra+=("$flag"); done',
-    `"\${run[@]}" create_individual_features.py ${featuresArgs(settings, { redo }).join(' ')} \${extra[@]+"\${extra[@]}"} > "logs/$i.log" 2>&1`,
+    // The search programs take as many threads as the job has CPUs (run_features.py), not their own fixed 8.
+    'py=$(command -v python || command -v python3)',
+    `"\${run[@]}" "$py" run_features.py create_individual_features.py ${featuresArgs(settings, { redo }).join(' ')} > "logs/$i.log" 2>&1`,
     'code=$?',
     // stopped from outside (put back in the queue, or cancelled): neither done
     // nor failed
@@ -750,6 +745,56 @@ function buildProteinScript({ slug, settings, resources, index }) {
   return lines.join('\n');
 }
 
+// Runs the installed create_individual_features.py with the search programs held to the job's CPUs. The installed
+// AlphaPulldown fixes 8 threads (JACKHMMER_N_CPU and NHMMER_N_CPU in features/af3_pipeline.py; --cpu 8 written in
+// alphafold3's hmmsearch call), and has no flag for it, so this changes them in memory before the script runs:
+// the constants, and every `--cpu 8` of a program started. Nothing installed is changed.
+const CPU_WRAPPER = `import os
+import runpy
+import shutil
+import subprocess
+import sys
+
+cpus = os.environ.get("SLURM_CPUS_PER_TASK", "")
+cpus = cpus if cpus.isdigit() and int(cpus) > 0 else "4"
+
+
+def fixed(args):
+    if isinstance(args, (list, tuple)) and all(isinstance(a, (str, bytes, os.PathLike)) for a in args):
+        out = list(args)
+        for at, a in enumerate(out):
+            if a in ("--cpu", "-cpu") and at + 1 < len(out) and str(out[at + 1]).isdigit():
+                out[at + 1] = cpus
+            elif isinstance(a, str) and a.startswith("--cpu=") and a[6:].isdigit():
+                out[at] = "--cpu=" + cpus
+        return out
+    return args
+
+
+class _Popen(subprocess.Popen):
+    def __init__(self, args, *a, **k):
+        super().__init__(fixed(args), *a, **k)
+
+
+subprocess.Popen = _Popen
+try:
+    from alphapulldown.features import af3_pipeline
+    for name in ("JACKHMMER_N_CPU", "NHMMER_N_CPU"):
+        if hasattr(af3_pipeline, name):
+            setattr(af3_pipeline, name, int(cpus))
+except Exception as err:  # the programs' own --cpu is still held to the job's CPUs
+    print("run_features.py: the pipeline's thread constants were not changed:", err, file=sys.stderr)
+
+script = shutil.which(sys.argv[1]) or sys.argv[1]
+with open(script, "rb") as handle:
+    first = handle.readline()
+if first.startswith(b"#!") and b"python" not in first:
+    # not a Python script (a wrapper): it is run as it is
+    os.execv(script, [script] + sys.argv[2:])
+sys.argv = [script] + sys.argv[2:]
+runpy.run_path(script, run_name="__main__")
+`;
+
 // Everything written into a run's folder, as { name: content }. A protein
 // with an outDir is built into (and linked from) that shared feature set
 // folder; the others are built in featuresDir itself.
@@ -773,6 +818,7 @@ function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir
     'run_one.sh': templatesSince ? buildTemplatesOneScript(settings, { since: templatesSince }) : buildRunOneScript(settings, { featuresDir, redo, service }),
     ...(templatesSince ? { 'redo_templates.py': REDO_TEMPLATES_SCRIPT } : {}),
     'capture_env.py': CAPTURE_SCRIPT,
+    'run_features.py': CPU_WRAPPER,
     'msa_input.fasta': formatFasta(proteins),
     'msa_names.txt': proteins.map(p => `${p.name}\n`).join(''),
     'msa_stems.txt': stems.map(t => `${t}\n`).join(''),
