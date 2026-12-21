@@ -851,7 +851,7 @@ function buildProteinScript({ slug, settings, resources, index }) {
   return lines.join('\n');
 }
 
-// Runs the installed create_individual_features.py with the search programs held to the job's CPUs. The installed
+// Runs the installed create_individual_features.py with each search program held to its share of the job's CPUs (a quarter: four searches run at once). The installed
 // AlphaPulldown fixes 8 threads (JACKHMMER_N_CPU and NHMMER_N_CPU in features/af3_pipeline.py; --cpu 8 written in
 // alphafold3's hmmsearch call), and has no flag for it, so this changes them in memory before the script runs:
 // the constants, and every `--cpu 8` of a program started. Nothing installed is changed.
@@ -862,7 +862,10 @@ import subprocess
 import sys
 
 cpus = os.environ.get("SLURM_CPUS_PER_TASK", "")
-cpus = cpus if cpus.isdigit() and int(cpus) > 0 else "2"
+cpus = cpus if cpus.isdigit() and int(cpus) > 0 else "4"
+# a protein is searched in 4 databases at the same time (bfd, uniref90, uniprot, mgnify): each search gets its share of the
+# job's CPUs, at least 1, so the threads of all of them together do not outnumber the CPUs
+cpus = str(max(1, int(cpus) // 4))
 
 
 def fixed(args):

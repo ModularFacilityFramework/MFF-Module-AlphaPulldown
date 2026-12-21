@@ -21,7 +21,7 @@ test('the feature search is started through run_features.py, with the job\'s CPU
   assert.ok(files['run_features.py']);
 });
 
-test('run_features.py holds every --cpu 8 of the programs it starts to the job\'s CPUs and runs the script', t => {
+test('run_features.py holds every --cpu 8 of the programs it starts to a quarter of the job\'s CPUs and runs the script', t => {
   const python = ['python3', 'python'].find(name => spawnSync(name, ['-V']).status === 0);
   if (!python) return t.skip('no python here');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ap-cpu-'));
@@ -30,5 +30,10 @@ test('run_features.py holds every --cpu 8 of the programs it starts to the job\'
   fs.writeFileSync(path.join(dir, 'fake.py'), 'import subprocess, sys\nprint(subprocess.run(["echo", "hmmsearch", "--cpu", "8", "-cpu", "8", "--cpu=8"], capture_output=True, text=True).stdout.strip(), sys.argv[1:])\n');
   const result = spawnSync(python, ['run_features.py', path.join(dir, 'fake.py'), 'a'], { cwd: dir, env: { ...process.env, SLURM_CPUS_PER_TASK: '4' }, encoding: 'utf8' });
   assert.equal(result.status, 0);
-  assert.match(result.stdout, /hmmsearch --cpu 4 -cpu 4 --cpu=4 \['a'\]/);
+  // four searches run at once, so each gets a quarter of the job's 4 CPUs
+  assert.match(result.stdout, /hmmsearch --cpu 1 -cpu 1 --cpu=1 \['a'\]/);
+  const more = spawnSync(python, ['run_features.py', path.join(dir, 'fake.py'), 'a'], { cwd: dir, env: { ...process.env, SLURM_CPUS_PER_TASK: '8' }, encoding: 'utf8' });
+  assert.match(more.stdout, /hmmsearch --cpu 2 -cpu 2 --cpu=2 \['a'\]/);
+  const fewer = spawnSync(python, ['run_features.py', path.join(dir, 'fake.py'), 'a'], { cwd: dir, env: { ...process.env, SLURM_CPUS_PER_TASK: '2' }, encoding: 'utf8' });
+  assert.match(fewer.stdout, /hmmsearch --cpu 1 -cpu 1 --cpu=1 \['a'\]/);
 });

@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS alphapulldown_settings (
   -- Resource request of ONE MSA array task (one protein).
   -- The searches use CPUs only. An empty value (older rows) is read as 'cpu'.
   msa_partition VARCHAR(100) NOT NULL DEFAULT 'cpu',
-  msa_cpus_per_task INT NOT NULL DEFAULT 2,
+  msa_cpus_per_task INT NOT NULL DEFAULT 4,
   msa_mem VARCHAR(20) NOT NULL DEFAULT '64G',
   msa_time VARCHAR(20) NOT NULL DEFAULT '10:00:00',
   -- How many proteins one MSA job searches at once (its single allocation
@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS alphapulldown_library_config (
   -- What the jobs of the precompute service ask for. They run as the facility's
   -- service account, so nobody's own Setup values are used. Saved by
   -- developers and administrators; validated like the Setup values.
-  service_cpus INT NOT NULL DEFAULT 2,
+  service_cpus INT NOT NULL DEFAULT 4,
   service_mem VARCHAR(20) NOT NULL DEFAULT '64G',
   service_time VARCHAR(20) NOT NULL DEFAULT '10:00:00',
   service_env_manager VARCHAR(20) NOT NULL DEFAULT 'micromamba',
