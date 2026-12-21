@@ -196,3 +196,23 @@ test('stopping a run cancels a job that is still pending in Slurm, and never one
     }
   }
 });
+
+test('stopping a run with all set also cancels a running job, with a plain cancel', async () => {
+  const { library, row, attempts, conn } = setup();
+  Object.assign(row, { slurm_job_id: '14940', state: 'RUNNING', ingested: 0 });
+  attempts.push({ run_id: 1, job_id: 5, slurm_job_id: '14940', by_module: 1, state: 'RUNNING' });
+  const calls = [];
+  const runs = createFeatureRuns({ featureRefreshMs: 0, callModuleAsUser: async (user, moduleId, method, route, opts) => {
+    calls.push({ route, opts });
+    return route === '/external/queue' ? { ok: true, data: { jobs: [{ jobId: 14940, name: 'x', state: 'RUNNING' }] } } : { ok: true, data: {} };
+  } }, fn => fn(conn));
+  try {
+    await runs.cancel(1, { all: true });
+    const cancel = calls.find(c => /14940\/cancel/.test(c.route));
+    assert.ok(cancel);
+    assert.equal(cancel.opts, undefined);
+  } finally {
+    siteConfig.init({ getModuleConfig: () => ({}) });
+    fs.rmSync(library, { recursive: true, force: true });
+  }
+});

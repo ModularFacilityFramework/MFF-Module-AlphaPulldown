@@ -277,7 +277,8 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
                   {r.statusError ? ` · ${r.statusError}` : ''}{' '}
                   <button type="button" className="mff-btn" onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}
                   {!locked && c.failed > 0 && !r.cancelled && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}
-                  {!locked && r.active && <button type="button" className="mff-btn" onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`))}>Stop</button>}{' '}
+                  {!locked && r.active && <button type="button" className="mff-btn" title="Cancels what has not started; the jobs that are running finish." onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`))}>Cancel not running</button>}{' '}
+                  {!locked && r.active && <button type="button" className="mff-btn mff-btn-danger" title="Cancels every job of the run, the running ones too." onClick={() => act(api.post(`/alphapulldown/models/${r.id}/cancel`, { all: true }))}>Cancel all</button>}{' '}
                   {!locked && !r.active && <button type="button" className="mff-btn mff-btn-danger" onClick={() => { if (window.confirm('Delete this run from the list? The jobs stay in the ABCFold module.')) act(api.delete(`/alphapulldown/models/${r.id}`)); }}>Delete</button>}
                 </li>
               );

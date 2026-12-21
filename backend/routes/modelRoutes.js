@@ -565,22 +565,27 @@ module.exports = function buildRouter(coreApi) {
     res.json({ success: true, retried: Number(done.affectedRows) });
   }));
 
-  // POST /models/:rid/cancel - drops what is not yet sent, cancels every job still
+  // POST /models/:rid/cancel - { all: true } ("Cancel all including running") cancels the jobs running in Slurm too; without it
+  // ("Cancel not running") only what has not started is cancelled and a running job finishes. Drops what is not yet sent, cancels every job still
   // queued inside ABCFold FIRST (cancelling in Slurm first would free places and
   // ABCFold would send queued jobs into them), then the ones running in Slurm.
   router.post('/models/:rid/cancel', ...guard, withConn('Failed to cancel the run', async (req, res, conn) => {
     const { run } = await runOf(conn, req, { write: true });
     const dropped = await conn.query("UPDATE alphapulldown_model_jobs SET state = 'CANCELLED', ended_at = NOW() WHERE run_id = ? AND state = 'UNSENT'", [run.id]);
     await conn.query('UPDATE alphapulldown_model_runs SET cancelled_at = COALESCE(cancelled_at, NOW()) WHERE id = ?', [run.id]);
+    const all = !!(req.body && req.body.all === true);
     const open = (await conn.query('SELECT * FROM alphapulldown_model_jobs WHERE run_id = ? AND abcfold_job_id IS NOT NULL', [run.id])).filter(j => !model.isFinishedState(j.state));
     const token = req.headers.authorization;
     let cancelledInAbcfold = 0;
+    let stillRunning = 0;
     const sent = [];
     let failed = 0;
     for (const job of open) {
-      let answer = await abcfold.cancelQueued(coreApi, token, job.abcfold_job_id);
-      if (answer.busy) answer = await abcfold.cancelQueued(coreApi, token, job.abcfold_job_id);
-      if (answer.success) {
+      let answer = await abcfold.cancelQueued(coreApi, token, job.abcfold_job_id, { pendingOnly: !all });
+      if (answer.busy) answer = await abcfold.cancelQueued(coreApi, token, job.abcfold_job_id, { pendingOnly: !all });
+      if (answer.success && answer.started) {
+        stillRunning += 1;
+      } else if (answer.success) {
         cancelledInAbcfold += 1;
         await conn.query("UPDATE alphapulldown_model_jobs SET state = 'CANCELLED', ended_at = NOW() WHERE id = ?", [job.id]);
       } else if (answer.sent) sent.push(job);
@@ -593,11 +598,12 @@ module.exports = function buildRouter(coreApi) {
       if (status.success && model.isFinishedState(status.state)) continue;
       const slurmId = (status.success && (status.slurm_job_id || status.slurmJobId)) || job.slurm_job_id;
       if (!slurmId) { failed += 1; continue; }
-      const result = await slurm.cancelJob(coreApi, token, slurmId);
-      if (result.success) cancelledInSlurm += 1;
+      const result = await slurm.cancelJob(coreApi, token, slurmId, { pendingOnly: !all });
+      if (result.success && result.started) stillRunning += 1;
+      else if (result.success) cancelledInSlurm += 1;
       else failed += 1;
     }
-    res.json({ success: true, dropped: Number(dropped.affectedRows), cancelledInAbcfold, cancelledInSlurm, notCancelled: failed });
+    res.json({ success: true, dropped: Number(dropped.affectedRows), cancelledInAbcfold, cancelledInSlurm, stillRunning, notCancelled: failed });
   }));
 
   // GET /screens/:sid/summary - every finished fold with the screen's scores, its place among them,

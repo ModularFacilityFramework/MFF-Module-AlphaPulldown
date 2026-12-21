@@ -217,9 +217,10 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
 
   // Cancels every live job of the run and everything not sent yet. Returns what could not be cancelled.
   // Stops the run from sending anything more: the jobs not yet sent are dropped, and the jobs Slurm still has PENDING
-  // are cancelled. A job that is RUNNING in Slurm is never cancelled: it finishes, and its protein's features are kept.
+  // are cancelled. "Cancel not running" (the default): a job that is RUNNING in Slurm is not cancelled, it finishes and its
+  // protein's features are kept. all: "Cancel all including running": every job of the run is cancelled, running ones too.
   // The run reads CANCELLING until the last job has ended (step puts it right). Returns what could not be cancelled.
-  async function cancel(run) {
+  async function cancel(run, { all = false } = {}) {
     const runId = Number(run.id);
     const owner = Number(run.owner_id);
     const failures = [];
@@ -228,10 +229,10 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
     // what Slurm says now decides which are pending: a stored state may be old, and a running job is not touched
     const queue = await queueOf(owner).catch(() => null);
     // (each cancel asks for pending jobs only, so a job that started since is never touched)
-    const pending = (await jobsOf(runId)).filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state) && (!queue || ['PENDING', 'REQUEUED'].includes((queue.get(String(j.slurm_job_id)) || {}).state)));
+    const pending = (await jobsOf(runId)).filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state) && (all || !queue || ['PENDING', 'REQUEUED'].includes((queue.get(String(j.slurm_job_id)) || {}).state)));
     for (let at = 0; at < pending.length; at += SEND_AT_ONCE) {
       await Promise.all(pending.slice(at, at + SEND_AT_ONCE).map(async job => {
-        const result = await slurm.cancelJob(coreApi, { asUser: owner }, job.slurm_job_id, { pendingOnly: true });
+        const result = await slurm.cancelJob(coreApi, { asUser: owner }, job.slurm_job_id, { pendingOnly: !all });
         if (!result.success) failures.push(`job ${job.slurm_job_id}: ${result.error}`);
       }));
     }

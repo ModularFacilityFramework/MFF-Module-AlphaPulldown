@@ -640,18 +640,22 @@ module.exports = function buildRouter(coreApi) {
     res.json({ success: true, folds: rows.length, batches: batches.length });
   }));
 
-  // POST /screens/:sid/cancel - stops every batch that is still going
+  // POST /screens/:sid/cancel - stops every batch that is still going: "Cancel not running" (the default) cancels only the batches
+  // Slurm still has pending, a running batch finishes; { all: true } ("Cancel all including running") cancels running ones too
   router.post('/screens/:sid/cancel', ...guard, withConn('Failed to cancel the screen', async (req, res, conn) => {
     const { screen } = await screenOf(conn, req, { write: true });
     const batches = await conn.query('SELECT * FROM alphapulldown_screen_batches WHERE screen_id = ? ORDER BY seq', [screen.id]);
+    const all = !!(req.body && req.body.all === true);
     let cancelled = 0;
+    let running = 0;
     for (const batch of batches) {
       if (msaPlan.isTerminalState(batch.state) || !batch.slurm_job_id) continue;
-      const result = await slurm.cancelJob(coreApi, req.headers.authorization, batch.slurm_job_id);
+      const result = await slurm.cancelJob(coreApi, req.headers.authorization, batch.slurm_job_id, { pendingOnly: !all });
       if (!result.success) throw httpError(502, `The Slurm module could not cancel a job: ${result.error}`);
+      if (result.started) { running += 1; continue; }
       cancelled += 1;
     }
-    res.json({ success: true, cancelled });
+    res.json({ success: true, cancelled, stillRunning: running });
   }));
 
   // DELETE /screens/:sid - the record and its folder, once nothing is running

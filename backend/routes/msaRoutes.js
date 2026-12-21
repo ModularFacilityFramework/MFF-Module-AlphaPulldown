@@ -730,10 +730,12 @@ module.exports = function buildRouter(coreApi) {
     const project = await openOwnLink(coreApi, conn, req, { write: false });
     const run = await requireRun(conn, req, project, { write: true });
     if (plan.isTerminalState(run.state)) throw httpError(409, 'This run has already finished.');
+    // "Cancel all including running" sends all: true; "Cancel not running" leaves every running job to finish
+    const all = !!(req.body && req.body.all === true);
     if (!run.slurm_job_id) {
       if ((await jobs.summary(run.id)).total > 0) {
-        if (run.state === 'CANCELLING') return res.json({ success: true });
-        const failures = await jobs.cancel(run);
+        if (run.state === 'CANCELLING' && !all) return res.json({ success: true });
+        const failures = await jobs.cancel(run, { all });
         if (failures.length > 0) throw httpError(502, `The Slurm module could not cancel: ${failures.slice(0, 3).join('; ')}`);
         // the jobs are asked again now, so a run whose jobs have already ended shows it at once
         await jobs.step({ ...run, state: 'CANCELLING' }, { force: true });
@@ -741,12 +743,12 @@ module.exports = function buildRouter(coreApi) {
       }
       throw httpError(409, run.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'This run was never submitted.');
     }
-    // a job that is running is never cancelled: it finishes and keeps its features
-    const status = await slurm.getJobStatus(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id);
+    // "Cancel not running": a job that is running is not cancelled, it finishes and keeps its features
+    const status = all ? { success: false } : await slurm.getJobStatus(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id);
     if (status.success && ['RUNNING', 'COMPLETING', 'CONFIGURING'].includes(String(status.state || '').split(/[\s+]/)[0])) {
       throw httpError(409, 'This run is one job that is running now. A running job is not cancelled: it finishes and keeps its features.');
     }
-    const result = await slurm.cancelJob(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id, { pendingOnly: true });
+    const result = await slurm.cancelJob(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id, { pendingOnly: !all });
     if (!result.success) throw httpError(502, `The Slurm module could not cancel the job: ${result.error}`);
     if (result.started) throw httpError(409, 'This run is one job that is running now. A running job is not cancelled: it finishes and keeps its features.');
     if (!result.alreadyFinished) await conn.query("UPDATE alphapulldown_msa_runs SET state = 'CANCELLING' WHERE id = ?", [run.id]);

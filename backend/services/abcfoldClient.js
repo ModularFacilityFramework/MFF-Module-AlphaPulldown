@@ -62,9 +62,15 @@ async function getScores(coreApi, token, jobId) {
 // jobs only). Answers { success } or { success: false, sent: true } when the job
 // is not waiting any more (it has been sent to Slurm or has ended), or
 // { success: false, busy: true } when ABCFold's queue was busy (try again).
-async function cancelQueued(coreApi, token, jobId) {
-  const r = await callWithToken(coreApi, token, 'abcfold', 'POST', `/jobs/${encodeURIComponent(jobId)}/cancel`, { timeoutMs: 25000 });
-  if (r.ok) return { success: true };
+// pendingOnly ("Cancel not running"): a job that has started is left to finish, the answer says started: true.
+// Without it ("Cancel all including running") a running job is stopped too.
+async function cancelQueued(coreApi, token, jobId, { pendingOnly = false } = {}) {
+  const r = await callWithToken(coreApi, token, 'abcfold', 'POST', `/jobs/${encodeURIComponent(jobId)}/cancel`, pendingOnly ? { timeoutMs: 25000, body: { pendingOnly: true } } : { timeoutMs: 25000 });
+  if (r.ok) {
+    const data = r.data && typeof r.data === 'object' ? r.data : {};
+    if (pendingOnly && data.cancelled === false && data.started === true) return { success: true, started: true };
+    return { success: true };
+  }
   const text = String(r.error || '');
   if (r.status === 409 && /busy/i.test(text)) return { success: false, busy: true, error: text, status: r.status };
   if (r.status === 409) return { success: false, sent: true, error: text, status: r.status };

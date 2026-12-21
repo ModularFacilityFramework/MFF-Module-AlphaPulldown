@@ -56,7 +56,12 @@ function Sets({ sets, updating, busy, locked, onRedo, onStop }) {
               <td>
                 {going(s) ? (
                   // a precompute is stopped where it is run, on the Library tab
-                  s.mode === 'templates' && <button type="button" className="mff-btn mff-btn-danger mff-btn-small" disabled={locked || busy || s.state === 'stopping'} onClick={() => onStop(s)}>Stop</button>
+                  s.mode === 'templates' && (
+                    <>
+                      <button type="button" className="mff-btn mff-btn-danger mff-btn-small" disabled={locked || busy || s.state === 'stopping'} title="Cancels the jobs still waiting; the running ones finish." onClick={() => onStop(s, false)}>Cancel not running</button>{' '}
+                      <button type="button" className="mff-btn mff-btn-danger mff-btn-small" disabled={locked || busy} title="Cancels every job, the running ones too." onClick={() => onStop(s, true)}>Cancel all</button>
+                    </>
+                  )
                 ) : (
                   <button type="button" className={s.older && !updating ? 'mff-btn mff-btn-primary mff-btn-small' : 'mff-btn mff-btn-small'} disabled={locked || busy || updating || !s.older} onClick={() => onRedo(s)}>
                     Redo templates
@@ -123,7 +128,7 @@ function TemplateRedo({ api, updating, canRedo }) {
       {updating && <p className="mff-muted">Wait for the PDB update to end.</p>}
       {error && <div className="mff-error" role="alert">{error}</div>}
       {data && (data.sets.length === 0 ? <p className="mff-muted">No feature set has been precomputed yet.</p>
-        : <Sets sets={data.sets} updating={updating} busy={busy} locked={canRedo === false} onRedo={redo} onStop={s => act(api.post(`/alphapulldown/feature-runs/${s.runId}/stop`))} />)}
+        : <Sets sets={data.sets} updating={updating} busy={busy} locked={canRedo === false} onRedo={redo} onStop={(s, all) => act(api.post(`/alphapulldown/feature-runs/${s.runId}/stop`, all ? { all: true } : undefined))} />)}
     </div>
   );
 }

@@ -682,8 +682,8 @@ module.exports = function createFeatureRuns(coreApi, db) {
   };
 
   // Stops the run from sending more: jobs not yet sent are dropped, jobs Slurm still has PENDING are cancelled.
-  // A job that is RUNNING is never cancelled: it finishes and its protein's features are kept.
-  async function cancel(runId) {
+  // Unless all is set, a job that is RUNNING is not cancelled: it finishes and its protein's features are kept.
+  async function cancel(runId, { all = false } = {}) {
     const failures = [];
     // what Slurm says now, so that a job that started a moment ago is not taken for a waiting one
     await refresh(runId, { now: true }).catch(() => null);
@@ -691,15 +691,15 @@ module.exports = function createFeatureRuns(coreApi, db) {
     for (const job of await jobsOf(runId)) {
       if (job.state === 'WAITING' && !sending.has(runId)) await setState(job.id, 'NOT_SENT');
       if (!job.slurm_job_id || plan.isTerminalState(job.state)) continue;
-      if (!runPlan.WAITING_AGAIN.includes(runPlan.stateWord(job.state))) continue;
+      if (!all && !runPlan.WAITING_AGAIN.includes(runPlan.stateWord(job.state))) continue;
       const attempt = sent.get(`${job.id}/${job.slurm_job_id}`);
       if (attempt && !Number(attempt.by_module)) {
         // not sent by this module: Slurm would not take its word for it
         failures.push(`job ${job.slurm_job_id} was sent by hand, so it has to be stopped in Slurm`);
         continue;
       }
-      // only a job that has not started; one that has is never touched
-      const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`, { body: { pendingOnly: true } });
+      // "Cancel not running": only a job that has not started; "Cancel all": every job, a running one too
+      const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`, all ? undefined : { body: { pendingOnly: true } });
       if (!answer.ok && answer.status !== 409) {
         failures.push(`job ${job.slurm_job_id}: ${answer.status === 503 && answer.data && answer.data.reason === 'launcher_outdated' ? "the Slurm module's launcher is out of date, so nothing was cancelled" : answer.error}`);
       }

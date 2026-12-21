@@ -172,3 +172,19 @@ test('Cancel drops what is not sent and cancels only the jobs Slurm has PENDING;
   w.slurmState[101] = 'COMPLETED';
   assert.equal(await w.service.step(w.run, { force: true }), 'CANCELLED');
 });
+
+test('Cancel all cancels every job of the run, the running ones too, with a plain cancel', async () => {
+  const w = world(4, { room: 3 });
+  await w.service.step(w.run, { force: true });
+  w.slurmState[101] = 'RUNNING';
+  const bodies = {};
+  const inner = w.coreApi.callModuleAsUser;
+  w.coreApi.callModuleAsUser = async (user, moduleId, method, route, opts) => {
+    const one = /\/external\/jobs\/(\d+)\/cancel$/.exec(route);
+    if (one) { bodies[one[1]] = opts && opts.body; w.slurmState[one[1]] = 'CANCELLED'; return { ok: true, data: { cancelled: true, state: 'CANCELLED' } }; }
+    return inner(user, moduleId, method, route, opts);
+  };
+  assert.deepEqual(await w.service.cancel(w.run, { all: true }), []);
+  assert.deepEqual(Object.keys(bodies).sort(), ['101', '102', '103']);
+  assert.ok(Object.values(bodies).every(b => b === undefined));
+});

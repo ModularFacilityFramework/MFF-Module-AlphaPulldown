@@ -106,7 +106,8 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
             <button type="button" className="mff-btn" disabled={blocked} onClick={() => start(20)}>Timing test (20 proteins)</button>{' '}
           </>
         )}
-        {detail && going && <button type="button" className="mff-btn mff-btn-danger" disabled={readOnly || busy || state === 'stopping' || !detail.canStop} onClick={() => act(() => api.post(`${URL}/${runId}/stop`))}>Cancel</button>}
+        {detail && going && <button type="button" className="mff-btn mff-btn-danger" disabled={readOnly || busy || state === 'stopping' || !detail.canStop} title="Drops what is not sent and cancels the jobs still waiting in Slurm. The jobs that are running finish and keep their features." onClick={() => act(() => api.post(`${URL}/${runId}/stop`))}>Cancel not running</button>}
+        {detail && going && <button type="button" className="mff-btn mff-btn-danger" disabled={readOnly || busy || !detail.canStop} title="Cancels every job of the run, the running ones too. The proteins they were searching are lost." onClick={() => act(() => api.post(`${URL}/${runId}/stop`, { all: true }))}>Cancel all</button>}
         {detail && !going && state !== 'finished' && <button type="button" className="mff-btn" disabled={readOnly || busy} onClick={() => act(() => api.post(`${URL}/${runId}/resume`))}>Restart</button>}
       </p>
       {detail && (

@@ -683,7 +683,7 @@ module.exports = function buildRouter(coreApi) {
     const run = await findRun(req.params.id);
     await db(conn => conn.query("UPDATE alphapulldown_feature_runs SET status = 'stopped' WHERE id = ?", [run.id]));
     await runs.addEvent(run.id, req.user.id, 'stopped');
-    const failures = await runs.cancel(Number(run.id));
+    const failures = await runs.cancel(Number(run.id), { all: !!(req.body && req.body.all === true) });
     await runs.refresh(run.id, { now: true });
     res.json({ success: failures.length === 0, problem: failures.length ? `Some jobs could not be cancelled: ${failures.slice(0, 3).join('; ')}` : '' });
   }));
