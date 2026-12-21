@@ -3,7 +3,7 @@
 // starts it, and follows each run - progress, failed proteins, logs. All of
 // it goes through this module's own /alphapulldown routes; the backend talks
 // to the Slurm module. Only ever touches core through the coreApi prop.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Progress from './Progress';
 import MethodsPanel from './MethodsPanel';
 import ProvenanceView from './ProvenanceView';
@@ -105,6 +105,7 @@ function RunProgress({ run }) {
           <span>
             {` · ${run.jobs.total.toLocaleString()} jobs: ${run.jobs.done.toLocaleString()} done, ${run.jobs.running.toLocaleString()} running, ${run.jobs.queued.toLocaleString()} queued in Slurm, ${run.jobs.waiting.toLocaleString()} not sent yet`}
             {run.jobs.failed > 0 ? `, ${run.jobs.failed.toLocaleString()} failed` : ''}
+            {run.jobs.readAt && run.active ? ` (asked Slurm at ${formatWhen(run.jobs.readAt)})` : ''}
           </span>
         )}
         {` · started ${formatWhen(run.startedAt || run.createdAt)}`}
@@ -210,13 +211,20 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
     .then(res => setPlan(res.data))
     .catch(err => setError(errorText(err))), [api, projectId, redo]);
 
-  const loadRuns = useCallback(() => api.get(`/alphapulldown/projects/${projectId}/msa/runs`)
+  // an answer that comes after a newer one is dropped, so a slow old answer never puts old counts back
+  const asked = useRef(0);
+  const loadRuns = useCallback(() => {
+    asked.current += 1;
+    const mine = asked.current;
+    return api.get(`/alphapulldown/projects/${projectId}/msa/runs`)
     .then(res => {
+      if (mine !== asked.current) return;
       setRuns(res.data.runs);
       // A finished run adds its timings to the speed database, which changes the estimates.
       if (res.data.ingestedNow > 0) onChanged();
     })
-    .catch(err => setError(errorText(err))), [api, projectId, onChanged]);
+    .catch(err => setError(errorText(err)));
+  }, [api, projectId, onChanged]);
 
   // A different project starts from a clean slate.
   useEffect(() => {

@@ -46,7 +46,8 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
 
   const jobsOf = runId => db(conn => conn.query('SELECT * FROM alphapulldown_msa_jobs WHERE run_id = ? ORDER BY length, protein_index', [runId]));
 
-  const summary = async runId => summaryOf(await jobsOf(runId));
+  // the counts of the run's jobs as stored, with when Slurm was last asked about them (null: not since this server started)
+  const summary = async runId => ({ ...summaryOf(await jobsOf(runId)), readAt: looked.has(Number(runId)) ? new Date(looked.get(Number(runId))).toISOString() : null });
 
   // rows: [{ index, length, workDir }]
   async function add(runId, rows, { jobName, scienceProjectId }) {
