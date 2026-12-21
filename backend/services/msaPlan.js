@@ -431,7 +431,41 @@ const CLAIM_LINES = [
   ''
 ];
 
-function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
+// The record a job writes of how a protein's set was made (provenance/<sha256>.json in the store): the method, the
+// time, the job and the run that made it, and the software and databases the store's environment.json recorded.
+// Written whole, once, before the index record that says the store holds the protein.
+function provenanceLines(origin) {
+  const o = origin || {};
+  const run = Number.isInteger(o.runId) && o.kind ? `,"run":{"kind":"${String(o.kind).replace(/[^\w-]/g, '')}","id":${o.runId}}` : '';
+  const user = Number.isInteger(o.userId) ? o.userId : 'null';
+  const method = String(o.method || 'jackhmmer').replace(/[^\w-]/g, '');
+  return [
+    'provenance_record() {',
+    '  [ -d "$out/provenance" ] && mine "$out/provenance" || return 0',
+    '  [ -e "$out/provenance/$1.json" ] && return 0',
+    '  mkdir -p work',
+    `  printf '{"schema":1,"method":"${method}","sha256":"%s","length":%s,"file":"%s","store":"%s","madeAt":"%s","madeBy":{"module":"alphapulldown","userId":${user},"slurmJobId":%s${run}}}\\n' "$1" "$len" "$2" "$(basename -- "$out")" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "\${SLURM_JOB_ID:-0}" > "work/prov-$i.json"`,
+    '  py=$(command -v python || command -v python3)',
+    // the software and databases are copied from the store's environment.json; without Python the record has none and readers take them from set.json
+    '  if [ -n "$py" ] && [ -f "$out/environment.json" ]; then',
+    '    "$py" - "$out/environment.json" "work/prov-$i.json" <<\'PROV\' 2> /dev/null || true',
+    'import json, sys',
+    'env = json.load(open(sys.argv[1]))',
+    'rec = json.load(open(sys.argv[2]))',
+    'rec["tool"] = {"name": rec["method"], "software": env.get("software") or {}}',
+    'rec["databases"] = [d for d in (env.get("databases") or []) if d.get("role") is None]',
+    'rec["fingerprint"] = env.get("msaFingerprint")',
+    'json.dump(rec, open(sys.argv[2], "w"))',
+    'PROV',
+    '  fi',
+    '  publish "work/prov-$i.json" "$out/provenance/$1.json"',
+    '  rm -f -- "work/prov-$i.json"',
+    '  return 0',
+    '}'
+  ];
+}
+
+function buildRunOneScript(settings, { featuresDir, redo, service = false, origin = null }) {
   const lines = [
     '#!/bin/bash',
     '# Searches one protein: $1 is its 1-based position in msa_input.fasta.',
@@ -467,10 +501,12 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '  done',
     '  return 0',
     '}',
+    ...provenanceLines(origin),
     'index_record() {',
     '  [ -s "index/$i.json" ] && mine "$out/index" || return 0',
     '  sha=$(sed -n -e "$i p" msa_sha.txt)',
     '  [ -e "$out/index/$sha.json" ] && return 0',
+    '  provenance_record "$sha" "$1"',
     '  mkdir -p work && sed -e "s/@FILE@/$1/" "index/$i.json" > "work/index-$i.json" && publish "work/index-$i.json" "$out/index/$sha.json"',
     '  rm -f -- "work/index-$i.json"',
     '  return 0',
@@ -872,7 +908,7 @@ runpy.run_path(script, run_name="__main__")
 // the same name msaStore.stemOf gives (that module reads this one)
 const msaStem = sequence => `seq_${crypto.createHash('sha256').update(sequence.toUpperCase()).digest('hex').slice(0, 16)}`;
 
-function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir, redo, service = false, templatesSince = null }) {
+function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir, redo, service = false, templatesSince = null, origin = null }) {
   const targets = proteins.map(p => p.outDir || featuresDir);
   const sets = [...new Set(targets.filter(t => t !== featuresDir))];
   // in the shared store a file is named by its sequence
@@ -885,7 +921,7 @@ function buildRunFiles({ slug, settings, email, resources, proteins, featuresDir
     ...index,
     'msa_sha.txt': records.map(r => `${r ? r.sha256 : '-'}\n`).join(''),
     'submit.sh': buildSubmitScript({ slug, settings, email, resources, count: proteins.length, service }),
-    'run_one.sh': templatesSince ? buildTemplatesOneScript(settings, { since: templatesSince }) : buildRunOneScript(settings, { featuresDir, redo, service }),
+    'run_one.sh': templatesSince ? buildTemplatesOneScript(settings, { since: templatesSince }) : buildRunOneScript(settings, { featuresDir, redo, service, origin }),
     ...(templatesSince ? { 'redo_templates.py': REDO_TEMPLATES_SCRIPT } : {}),
     'capture_env.py': CAPTURE_SCRIPT,
     'run_features.py': CPU_WRAPPER,

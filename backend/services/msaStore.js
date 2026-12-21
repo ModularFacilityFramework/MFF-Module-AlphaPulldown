@@ -20,6 +20,7 @@ const paths = require('./libraryPaths');
 const reuse = require('./featureReuse');
 const { featureNameOf } = require('./msaPlan');
 const { isBrokenLink } = require('./featureFiles');
+const methods = require('./msaMethods');
 
 const EXTENSIONS = ['json.xz', 'json'];
 // what other modules read to find the store
@@ -29,8 +30,11 @@ const COPIES_AT_ONCE = 6;
 const stemOf = sha => `seq_${sha.slice(0, 16)}`;
 
 // The store's name for the sequence databases now in `dataDir`; '' when they
-// cannot be seen (nothing is stored or looked up then).
-async function keyFor(dataDir, tag) {
+// cannot be seen (nothing is stored or looked up then). Only jackhmmer's store
+// is named from the databases of this module: MMseqs2's is named when its
+// service is there, and until then it has no name ('').
+async function keyFor(dataDir, tag, method = methods.JACKHMMER) {
+  if (method !== methods.JACKHMMER) return '';
   const databases = await reuse.databasesOnDisk(dataDir);
   if (!databases) return '';
   const hash = crypto.createHash('sha256').update(JSON.stringify([paths.FEATURE_FORMAT, databases])).digest('hex').slice(0, 8);
@@ -43,6 +47,14 @@ async function writeMarker(libraryDir, key, dataDir) {
     schema: 1, dir: key, format: paths.FEATURE_FORMAT, databases: JSON.parse(await reuse.databasesOnDisk(dataDir)),
     file: 'seq_<first 16 of sha256>_af3_input.json[.xz]', index: 'index/<sha256 of the upper-case sequence>.json'
   }, null, 2)}\n`;
+  await writeIfChanged(libraryDir, file, body);
+  // where each method's store is (a store another method made is kept in the list)
+  const stores = await methods.storesOf(libraryDir);
+  const list = `${JSON.stringify({ schema: 2, stores: Object.fromEntries(Object.entries({ ...stores, [methods.JACKHMMER]: key }).map(([m, dir]) => [m, { dir }])) }, null, 2)}\n`;
+  await writeIfChanged(libraryDir, path.join(libraryDir, 'features', methods.MARKERS), list);
+}
+
+async function writeIfChanged(libraryDir, file, body) {
   const known = await files.readFile(libraryDir, file, 'utf8', { maxBytes: 64 * 1024 }).catch(() => '');
   if (known === body) return;
   const tmp = path.join(libraryDir, 'features', `.new.${crypto.randomBytes(8).toString('hex')}`);

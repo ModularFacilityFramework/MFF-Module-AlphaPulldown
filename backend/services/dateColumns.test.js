@@ -59,6 +59,7 @@ const dateColumns = all.filter(c => c.date);
 test('the date columns of this module are the ones expected, so a new one cannot slip in unchecked', () => {
   assert.deepStrictEqual(dateColumns.map(c => `${c.file}#${c.key}`).sort(), [
     'components/FeatureSets.js#cutoff',
+    'components/FeatureSets.js#made',
     'components/GeneticDatabasesTab.js#dataDate',
     'components/GeneticDatabasesTab.js#ended',
     'components/GeneticDatabasesTab.js#started',

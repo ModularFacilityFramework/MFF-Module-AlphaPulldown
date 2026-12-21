@@ -223,11 +223,13 @@ function proteomeRecords(groups) {
 }
 
 // The frozen, planned record of one feature run (stored when it is created).
-function featureRunRecord({ module, settings, redo, groups, localProteins, total, createdAt }) {
+function featureRunRecord({ module, settings, redo, groups, localProteins, total, createdAt, msa = null }) {
   return {
     schema: 1,
     kind: 'features',
     createdAt,
+    // the MSA method this run used and the set (store folder) it built into or read from
+    msa: msa || { method: 'jackhmmer', label: 'jackhmmer', store: '' },
     module,
     pipeline: 'AlphaPulldown create_individual_features.py, AlphaFold 3 data pipeline (--data_pipeline=alphafold3)',
     settings: {
@@ -306,7 +308,8 @@ function featureSentence(feature) {
   const date = feature.settings && feature.settings.maxTemplateDate;
   const sets = [...new Set(feature.proteomes.filter(p => p.featureSet).map(p => p.featureSet.key))];
   const shared = sets.length > 0 ? ` Features were computed once per protein and shared through the feature ${sets.length > 1 ? 'sets' : 'set'} ${listNames(sets)}.` : '';
-  return `Input features were generated with ${tool}${af}${searched}${date ? `, with a maximum template date of ${formatDate(date)}` : ''}.${shared}`;
+  const msa = feature.msa && feature.msa.method ? ` The alignments (MSA) were made with ${feature.msa.label || feature.msa.method}${feature.msa.store ? ` (set ${feature.msa.store})` : ''}.` : '';
+  return `Input features were generated with ${tool}${af}${searched}${date ? `, with a maximum template date of ${formatDate(date)}` : ''}.${shared}${msa}`;
 }
 
 function cofoldSentence(cofold) {

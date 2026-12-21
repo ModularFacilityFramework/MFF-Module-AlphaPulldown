@@ -17,6 +17,8 @@ const { estimateRun } = require('../services/speedEstimator');
 const { namesWithFeatures, featureTimes } = require('../services/featureFiles');
 const reuse = require('../services/featureReuse');
 const msaStore = require('../services/msaStore');
+const msaMethods = require('../services/msaMethods');
+const runMsa = require('../services/runMsa');
 const dbs = require('../services/geneticDbs');
 const createDbJobs = require('../services/dbJobs');
 const { formatDateTime, today } = require('../services/dates');
@@ -423,7 +425,10 @@ module.exports = function buildRouter(coreApi) {
     const list = [];
     for (const row of rows) {
       const summary = await standing(config, row);
-      if (summary) list.push(summary);
+      if (summary) {
+        const usedMsa = await db(conn => runMsa.of(conn, 'precompute', row.id));
+        list.push({ ...summary, msa: msaMethods.runRecord(usedMsa.method, usedMsa.store) });
+      }
     }
     res.json({ runs: list });
   }));
@@ -514,6 +519,9 @@ module.exports = function buildRouter(coreApi) {
   // prepared is taken back (all of a new run) and the reason is the answer.
   // templatesSince: a Date, to redo the templates of `proteins` instead.
   async function launch(req, info, run, action, { isNew = false, templatesSince = null, proteins = info.toDo, detail = '' } = {}) {
+    // the MSA method is chosen when the run starts; a restart, resume or template redo goes on with the run's own (never a silent switch)
+    const msaMethod = info.msaMethod || (await db(conn => runMsa.of(conn, 'precompute', run.id))).method;
+    info.msaMethod = msaMethod;
     let set = await db(conn => library.ensureSet(conn, info.config, info.proteome, info.settings, req.user.id, { service: true, rowOnly: info.inStore }));
     if (info.inStore) {
       set = await msaStore.ensure(info.config.libraryDir, { dataDir: info.settings.data_dir, tag: info.config.featureSetTag }, { service: true });
@@ -522,6 +530,7 @@ module.exports = function buildRouter(coreApi) {
       ? { ...info.settings, msa_mem: TEMPLATES_MEM, msa_cpus_per_task: Math.min(TEMPLATES_CPUS, info.settings.msa_cpus_per_task) }
       : info.settings;
     const profile = msaProfile(settings);
+    await db(conn => runMsa.record(conn, 'precompute', run.id, { method: msaMethod, store: info.inStore ? info.key : '' }));
     const before = { mode: run.mode || 'features', since: run.since || null };
     await db(conn => conn.query(
       "UPDATE alphapulldown_feature_runs SET status = 'running', mode = ?, since = ?, updated_at = NOW() WHERE id = ?",
@@ -534,7 +543,7 @@ module.exports = function buildRouter(coreApi) {
     let first;
     try {
       ids = await runs.prepareJobs({
-        run, proteins: search, libraryDir: info.config.libraryDir, setDir: set.dir, settings, user: req.user, ...profile,
+        run, proteins: search, libraryDir: info.config.libraryDir, setDir: set.dir, settings, user: req.user, ...profile, msaMethod: info.msaMethod || 'jackhmmer',
         templatesSince: templatesSince ? templatesSince.getTime() / 1000 : null
       });
       first = await runs.launch(Number(run.id));
@@ -632,7 +641,9 @@ module.exports = function buildRouter(coreApi) {
   // POST /feature-runs { proteomeId, scope, sample?, templates? }
   router.post('/feature-runs', ...gate, handle('Failed to start the run', async (req, res) => {
     const wanted = wantedFrom(req.body || {});
+    const msaMethod = msaMethods.usable((req.body || {}).msaMethod);
     const info = await consider(req, wanted);
+    info.msaMethod = msaMethod;
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     if (info.toDo.length === 0) throw httpError(400, 'Every one of these proteins already has its features.');
     const id = await runs.exclusive(info.label, async () => {
@@ -701,8 +712,10 @@ module.exports = function buildRouter(coreApi) {
     const times = found.run.mode === 'templates'
       ? runPlan.expectedTimes(found.results, null, runPlan.GUESS_TEMPLATE_SECONDS)
       : runPlan.expectedTimes(found.results, open.length ? await earlierSeconds({ method: (found.jobs[0] || {}).method, hardware: (found.jobs[0] || {}).hardware }, open) : null);
+    const usedMsa = await db(conn => runMsa.of(conn, 'precompute', found.run.id));
     res.json({
       ...found.summary,
+      msa: msaMethods.runRecord(usedMsa.method, usedMsa.store),
       stats: found.stats,
       slurm: {
         // 'all': every job of the run in Slurm; 'own': only those this account can see

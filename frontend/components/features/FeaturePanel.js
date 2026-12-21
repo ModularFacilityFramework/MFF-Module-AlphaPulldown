@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import own from '../../styles/LibraryTab.module.css';
 import FeatureDetail from './FeatureDetail';
 import DayInput from '../DayInput';
+import MsaMethodSelect, { MsaMethodLine, useMsaMethod } from '../MsaMethodSelect';
 import { count, formatBytes } from '../../utils/libraryFormat';
 import { formatDate } from '../../utils/dates';
 import { duration, isGoing, STATE_WORDS } from '../../utils/featureRuns';
@@ -42,6 +43,7 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
     return () => window.clearInterval(timer);
   }, [going, loadDetail]);
 
+  const msaMethod = useMsaMethod(api);
   const state = detail ? detail.state : '';
   useEffect(() => {
     let live = true;
@@ -62,7 +64,7 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
       .finally(() => setBusy(false));
   }
   // The date shown is the date sent: what was previewed is what is started.
-  const start = sample => act(() => api.post(URL, { proteomeId, scope, sample, templates: preview.maxTemplateDate }));
+  const start = sample => act(() => api.post(URL, { proteomeId, scope, sample, templates: preview.maxTemplateDate, msaMethod: msaMethod.method }));
   const download = () => api.get(`${URL}/${runId}/log`).then(res => saveFile(res.data)).catch(err => setError(errorText(err)));
 
   const e = preview && preview.estimate;
@@ -97,6 +99,7 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
           </span>
         </div>
       )}
+      {!runId && <p><MsaMethodSelect state={msaMethod} disabled={going} /></p>}
       {wrongDate && <div className="mff-warning">Write the template date as day, month and year (DD/MM/YYYY).</div>}
       {preview && preview.problems.map(p => <div key={p} className="mff-warning">{p}</div>)}
       <p>
@@ -112,7 +115,7 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
       </p>
       {detail && (
         <>
-          <div className="mff-box-head"><h4 className="mff-box-title">{`Last run: ${STATE_WORDS[detail.state] || detail.state}${detail.maxTemplateDate ? `, templates up to ${formatDate(detail.maxTemplateDate)}` : ''}`}</h4></div>
+          <div className="mff-box-head"><h4 className="mff-box-title">{`Last run: ${STATE_WORDS[detail.state] || detail.state}${detail.maxTemplateDate ? `, templates up to ${formatDate(detail.maxTemplateDate)}` : ''}`}</h4> <MsaMethodLine msa={detail.msa} /></div>
           <FeatureDetail run={detail} onDownload={download} />
         </>
       )}

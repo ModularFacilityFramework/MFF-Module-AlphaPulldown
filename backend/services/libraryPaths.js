@@ -130,7 +130,8 @@ function featureSetKey({ upid, release, subset, tag, format, maxTemplateDate, da
 }
 
 // the shared store (msaStore.js), a feature set of no proteome
-const STORE_KEY = /^msa_[A-Za-z0-9][\w.-]{0,31}_[0-9a-f]{8}$/;
+// one store folder for each MSA method: msa_ (jackhmmer) and mmseqs2_ (see msaMethods.js)
+const STORE_KEY = /^(msa|mmseqs2)_[A-Za-z0-9][\w.-]{0,31}_[0-9a-f]{8}$/;
 
 function featureSetDir(libraryDir, key) {
   assertPart(key, STORE_KEY.test(key) ? STORE_KEY : SET_KEY, 'feature set key');

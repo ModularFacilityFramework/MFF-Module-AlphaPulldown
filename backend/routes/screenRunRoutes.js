@@ -22,6 +22,8 @@ const { namesWithFeatures, namesWithWorkingFeatures, existingFolders } = require
 const msaStore = require('../services/msaStore');
 const reuse = require('../services/featureReuse');
 const siteConfig = require('../services/siteConfig');
+const msaMethods = require('../services/msaMethods');
+const runMsa = require('../services/runMsa');
 const failureReason = require('../services/failureReason');
 const makeScreenInput = require('../services/screenInput');
 const candidateLists = require('../services/candidateLists');
@@ -242,6 +244,7 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /targets/:tid/screens { listId, patterns, options, maxResidues, name }
   router.post('/targets/:tid/screens', ...guard, withConn('Failed to start the screen', async (req, res, conn) => {
+    const msaMethod = msaMethods.usable((req.body || {}).msaMethod);
     const info = await evaluate(conn, req, req.body, { write: true });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     const link = await science.linkForWork(coreApi, conn, req.user, info.input.access);
@@ -253,6 +256,7 @@ module.exports = function buildRouter(coreApi) {
       [link.id, req.user.id, info.input.row.id, info.input.list.id, name, info.predictor, JSON.stringify(req.body.patterns), JSON.stringify(info.options), info.maxResidues]
     );
     const screenId = Number(created.insertId);
+    await runMsa.recordWithStore(conn, 'screen', screenId, msaMethod, siteConfig.libraryDir());
     const screen = { id: screenId };
     const dir = screenPath(info.workspace, link, screen);
     const rootPath = info.workspace.path;
@@ -295,6 +299,8 @@ module.exports = function buildRouter(coreApi) {
         featureDirs: info.shelf ? [info.shelf.key] : featureDirs.map(d => path.basename(d)),
         environment: info.settings.env_name, createdAt: new Date().toISOString()
       };
+      // the MSA method and the exact set (store folder) the features come from
+      record.msa = msaMethods.runRecord(msaMethod, record.featureDirs.length === 1 && libraryPaths.STORE_KEY.test(record.featureDirs[0]) ? record.featureDirs[0] : '');
       await conn.query('UPDATE alphapulldown_screens SET provenance_json = ?, run_dir = ? WHERE id = ?', [JSON.stringify(record), path.join(SCREEN_DIRNAME, `screen-${screenId}`), screenId]);
       await screenFiles.writeProvenance(rootPath, dir, record);
       submittedAny = await launch(conn, req, {
@@ -480,6 +486,8 @@ module.exports = function buildRouter(coreApi) {
   // describeWithTime, plus whose screen it is when it is not the caller's.
   async function describedFor(conn, req, screen, parts) {
     const out = await describeWithTime(conn, screen, parts);
+    const usedMsa = await runMsa.of(conn, 'screen', screen.id);
+    out.msa = msaMethods.runRecord(usedMsa.method, usedMsa.store);
     const mine = Number(screen.owner_id) === Number(req.user.id);
     // a screen that has ended sends its best folds to ABCFold, once (see modelRoutes)
     const left = out.counts.pending + out.counts.running;

@@ -29,6 +29,8 @@ const libraryPaths = require('../services/libraryPaths');
 const { namesWithFeatures, namesWithWorkingFeatures } = require('../services/featureFiles');
 const reuse = require('../services/featureReuse');
 const msaStore = require('../services/msaStore');
+const msaMethods = require('../services/msaMethods');
+const runMsa = require('../services/runMsa');
 const serviceSettings = require('../services/serviceSettings');
 const provenance = require('../services/provenance');
 const failureReason = require('../services/failureReason');
@@ -231,8 +233,9 @@ module.exports = function buildRouter(coreApi) {
     return { settings, workspace, config, proteins, has, groups, localProteins, problems, done, toDo, featuresDir, redo: kept ? false : redo, store: kept ? kept.key : '' };
   }
 
-  function buildFiles(info, email, slug) {
+  function buildFiles(info, email, slug, origin = null) {
     return plan.buildRunFiles({
+      origin,
       slug,
       settings: { ...info.settings, ...siteConfig.mambaSettings() },
       email,
@@ -321,6 +324,8 @@ module.exports = function buildRouter(coreApi) {
       },
       scripts: example ? { 'jobs/<protein>/submit.sh (one job for each protein)': example, 'run_one.sh': files['run_one.sh'] } : null,
       activeRun: await activeRunOf(conn, project.id),
+      msaMethods: msaMethods.choices(),
+      msaSets: info.config && info.config.libraryDir ? await msaMethods.countsOf(info.config.libraryDir).catch(() => ({})) : {},
       // the project's one run, when it has one (its card is this plan and its progress)
       hasRun: !!theRun
     });
@@ -330,6 +335,8 @@ module.exports = function buildRouter(coreApi) {
   // where it left (Restart: the same row, number and folder; what is done is kept, the job skips it and the
   // counter goes on). The earlier timings are kept in the folder under another name.
   async function launchRun(req, res, conn, project, { existing = null, ownerId, token, redo }) {
+    // the MSA method is chosen when the run is made; Restart goes on with the one the run has (never a silent switch)
+    const method = existing ? (await runMsa.of(conn, 'msa-run', existing.id)).method : msaMethods.usable(req.body && req.body.msaMethod);
     const info = await evaluate(req, conn, project, { redo, ownerId });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     if (info.toDo === 0) throw httpError(400, 'Every protein already has its features.');
@@ -354,6 +361,7 @@ module.exports = function buildRouter(coreApi) {
       );
       runId = Number(insert.insertId);
     }
+    await runMsa.record(conn, 'msa-run', runId, { method, store: info.store || '' });
     const run = { run_dir: existing ? existing.run_dir : path.join('msa', `run-${runId}`) };
     const dir = runPath(info.workspace, project, run);
 
@@ -376,10 +384,11 @@ module.exports = function buildRouter(coreApi) {
         groups: info.groups,
         localProteins: info.localProteins,
         total: info.proteins.length,
-        createdAt: new Date().toISOString()
+        createdAt: new Date().toISOString(),
+        msa: msaMethods.runRecord(method, info.store)
       });
       const slug = `ap-msa-P${project.project_number}`;
-      const files = { ...buildFiles(info, email, slug), 'provenance.json': `${JSON.stringify(record, null, 2)}\n` };
+      const files = { ...buildFiles(info, email, slug, { method, kind: 'msa-run', runId, userId: Number(ownerId) }), 'provenance.json': `${JSON.stringify(record, null, 2)}\n` };
       // a protein is a job of its own: the run's own submit.sh is not used
       delete files['submit.sh'];
       await conn.query('UPDATE alphapulldown_msa_runs SET provenance_json = ? WHERE id = ?', [JSON.stringify(record), runId]);
@@ -651,7 +660,7 @@ module.exports = function buildRouter(coreApi) {
         timings = plan.parseTimings(await readTextIfExists(place.workspace.path, path.join(dir, 'timings.tsv')));
       }
       const failure = await failureFor(run, place.workspace, place.workspace.active && run.run_dir ? runPath(place.workspace, place.project, run) : '', req);
-      runs.push({ ...describeRun(run, timings, statusError), jobs: await jobSummary(run), failure, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : name(row.owner_id) });
+      runs.push({ ...describeRun(run, timings, statusError), msa: msaMethods.runRecord(...(m => [m.method, m.store])(await runMsa.of(conn, 'msa-run', run.id))), jobs: await jobSummary(run), failure, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : name(row.owner_id) });
     }
     res.json({ runs, ingestedNow });
   }));

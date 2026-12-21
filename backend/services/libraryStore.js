@@ -206,13 +206,17 @@ async function ensureFeatureSet(libraryDir, key, description, { service = false 
   const index = path.join(dir, 'index');
   await files.mkdir(libraryDir, locks);
   await files.mkdir(libraryDir, index);
+  // how each protein's set was made (provenance/<sha256>.json), written whole by the job that computed it
+  const provenanceDir = path.join(dir, 'provenance');
+  await files.mkdir(libraryDir, provenanceDir);
   // (fails, harmlessly, for a folder another account made)
   await files.chmodDir(libraryDir, path.join(libraryDir, 'features'), ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
   await files.chmodDir(libraryDir, index, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
+  await files.chmodDir(libraryDir, provenanceDir, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
   await files.chmodDir(libraryDir, dir, ADD_ONLY).catch(err => { if (err.outsideWorkspace) throw err; });
   await files.chmodDir(libraryDir, locks, GROUP_WRITABLE).catch(err => { if (err.outsideWorkspace) throw err; });
   if (service) {
-    for (const folder of [dir, index, locks]) await mustBeOurs(folder);
+    for (const folder of [dir, index, provenanceDir, locks]) await mustBeOurs(folder);
   }
   await lockFile(path.join(locks, 'set.lock'));
   const file = path.join(dir, paths.SET_FILE);

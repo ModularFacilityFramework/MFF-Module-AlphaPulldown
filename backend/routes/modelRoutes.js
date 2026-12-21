@@ -24,6 +24,8 @@ const detail = require('../services/modelDetail');
 const best = require('../services/bestPick');
 const { screenMethods } = require('../services/screenMethods');
 const provenance = require('../services/provenance');
+const msaMethods = require('../services/msaMethods');
+const runMsa = require('../services/runMsa');
 const libraryStore = require('../services/libraryStore');
 const libraryPaths = require('../services/libraryPaths');
 const manifest = require('../../module.manifest.json');
@@ -190,12 +192,13 @@ module.exports = function buildRouter(coreApi) {
 
   // One modelling run for the folds `info` holds, sent to ABCFold at once as far as it will take them.
   // source: 'shortlist', 'hand', 'best' or 'auto-best' (told on the page); extra is kept with the run.
-  async function createRun(conn, req, info, { name, source, extra = {} }) {
+  async function createRun(conn, req, info, { name, source, extra = {}, msaMethod = msaMethods.DEFAULT_METHOD }) {
     const created = await conn.query(
       'INSERT INTO alphapulldown_model_runs (screen_id, owner_id, name, engines_json, options_json) VALUES (?, ?, ?, ?, ?)',
       [info.screen.id, req.user.id, name, JSON.stringify(info.options.engines), JSON.stringify({ seeds: info.options.seeds, templates: info.options.templates, source, ...extra })]
     );
     const runId = Number(created.insertId);
+    await runMsa.recordWithStore(conn, 'model', runId, msaMethod, siteConfig.libraryDir());
     await conn.query(
       `INSERT INTO alphapulldown_model_jobs (run_id, fold_ord) VALUES ${info.folds.map(() => '(?, ?)').join(', ')}`,
       info.folds.flatMap(f => [runId, f.ord])
@@ -209,11 +212,12 @@ module.exports = function buildRouter(coreApi) {
   // chosen by hand (any finished folds); without them, the screen's shortlist
   router.post('/screens/:sid/models', ...guard, withConn('Failed to start the modelling', async (req, res, conn) => {
     const ords = chosenOrds(req.body);
+    const msaMethod = msaMethods.usable((req.body || {}).msaMethod);
     const info = await prepare(conn, req, req.body, { write: true, ords });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     const label = ords ? 'chosen' : 'shortlist';
     const name = String((req.body || {}).name || '').trim().slice(0, 100) || `${info.screen.name} (${label})`;
-    res.status(201).json({ id: await createRun(conn, req, info, { name, source: ords ? 'hand' : 'shortlist' }) });
+    res.status(201).json({ id: await createRun(conn, req, info, { name, source: ords ? 'hand' : 'shortlist', msaMethod }) });
   }));
 
   // What the best folds of the screen are, and the runs made from them already
@@ -430,7 +434,8 @@ module.exports = function buildRouter(coreApi) {
     for (const run of runs) {
       // somebody else's run is shown as last stored: only its owner's request sends or follows its jobs
       const synced = Number(run.owner_id) === Number(req.user.id) && workspace.active ? await sync(conn, req, run, screen, link, access, workspace) : null;
-      out.push({ ...describeRun(run, await conn.query('SELECT state FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]), synced), ...(await ownerOf(req, run)) });
+      const usedMsa = await runMsa.of(conn, 'model', run.id);
+      out.push({ ...describeRun(run, await conn.query('SELECT state FROM alphapulldown_model_jobs WHERE run_id = ?', [run.id]), synced), msa: msaMethods.runRecord(usedMsa.method, usedMsa.store), ...(await ownerOf(req, run)) });
     }
     res.json({ runs: out });
   }));

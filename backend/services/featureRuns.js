@@ -134,16 +134,17 @@ module.exports = function createFeatureRuns(coreApi, db) {
       featuresDir: '',
       redo: false,
       service: true,
-      templatesSince: spec.templatesSince
+      templatesSince: spec.templatesSince,
+      origin: spec.origin || null
     });
-    written['provenance.json'] = `${JSON.stringify({ schema: 1, kind: 'proteome-features', module: { id: manifest.id, version: manifest.version }, featureSet: path.basename(spec.setDir), createdAt: spec.createdAt }, null, 2)}\n`;
+    written['provenance.json'] = `${JSON.stringify({ schema: 1, kind: 'proteome-features', msaMethod: (spec.origin && spec.origin.method) || 'jackhmmer', module: { id: manifest.id, version: manifest.version }, featureSet: path.basename(spec.setDir), createdAt: spec.createdAt }, null, 2)}\n`;
     for (const made of [dir, path.join(dir, 'logs'), path.join(dir, 'index')]) await store.keepToBackend(libraryDir, made);
     for (const [name, content] of Object.entries(written)) {
       await files.writeFile(libraryDir, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644, exact: true });
     }
   }
 
-  async function prepareJobs({ run, proteins, libraryDir, setDir, settings, user, method, hardware, templatesSince = null }) {
+  async function prepareJobs({ run, proteins, libraryDir, setDir, settings, user, method, hardware, templatesSince = null, msaMethod = 'jackhmmer' }) {
     const ids = [];
     const runsDir = path.join(libraryDir, store.RUNS_DIRNAME);
     for (const made of [libraryDir, runsDir]) await store.keepToBackend(libraryDir, made);
@@ -165,7 +166,8 @@ module.exports = function createFeatureRuns(coreApi, db) {
         proteins: batch.map(p => ({ name: p.name, length: p.length, sequence: p.sequence })),
         setDir,
         templatesSince,
-        createdAt
+        createdAt,
+        origin: { method: msaMethod, kind: 'precompute', runId: Number(run.id), userId: Number(user.id) }
       };
       await db(conn => conn.query('UPDATE alphapulldown_feature_jobs SET run_dir = ? WHERE id = ?', [path.relative(libraryDir, dir), jobId]));
       if (ids.length <= FOLDERS_NOW) await writeJobFiles(libraryDir, dir, spec);
@@ -728,7 +730,8 @@ module.exports = function createFeatureRuns(coreApi, db) {
         const proteins = names.map(name => ({ name, length: records.get(name).length, sequence: records.get(name), outDir: storeDir }));
         const written = plan.buildRunFiles({
           slug: `ap-features-${job.run_id}`, settings: { ...settings, ...siteConfig.mambaSettings() }, email: '',
-          resources: runPlan.batchResources(settings, proteins.length, 0), proteins, featuresDir: '', redo: false, service: true
+          resources: runPlan.batchResources(settings, proteins.length, 0), proteins, featuresDir: '', redo: false, service: true,
+          origin: { method: 'jackhmmer', kind: 'precompute', runId: Number(job.run_id), userId: Number(job.user_id) }
         });
         const order = ['msa_stems.txt', 'msa_sha.txt', ...Object.keys(written).filter(n => n.startsWith('index/')), 'capture_env.py', 'run_one.sh', 'sets.txt', 'msa_targets.txt'];
         for (const name of order) {

@@ -39,7 +39,7 @@ function screenMethods({ screen, environment, counts, runs = [], moduleVersion =
   }
 
   if (environment) {
-    const text = provenance.featureSentence({ environment, proteomes: [], settings: {} });
+    const text = provenance.featureSentence({ environment, proteomes: [], settings: {}, msa: record.msa || null });
     sentences.push(text);
   } else {
     missing.push('The software and database versions of the features were not recorded for this screen (its feature set has no environment record), so they are not named.');

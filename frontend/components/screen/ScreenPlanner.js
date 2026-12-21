@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import styles from '../../styles/SequencesTab.module.css';
 import { useCoreApi, usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
+import MsaMethodSelect, { useMsaMethod } from '../MsaMethodSelect';
 import { count } from '../../utils/libraryFormat';
 import { DEFAULT_CHOICES, estimateText, patternsOf, validChoices } from '../../utils/screenPatterns';
 
@@ -26,6 +27,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
+  const msaMethod = useMsaMethod(api);
 
   const patterns = patternsOf(choices);
   const request = JSON.stringify({ listId, patterns, options, predictor, maxResidues });
@@ -45,7 +47,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
   const start = () => {
     setStarting(true);
     setError('');
-    api.post(`/alphapulldown/targets/${targetId}/screens`, JSON.parse(request))
+    api.post(`/alphapulldown/targets/${targetId}/screens`, { ...JSON.parse(request), msaMethod: msaMethod.method })
       .then(res => { setFormOpen(false); onStarted(res.data.id); })
       .catch(err => setError(message(err)))
       .finally(() => setStarting(false));
@@ -133,6 +135,7 @@ function ScreenPlanner({ coreApi, target, listId, onStarted }) {
             </select>
           </label>
           <HelpIcon page="alphapulldown" anchor="predictor" label="Help on the predictor" />
+          <MsaMethodSelect state={msaMethod} />
           <label>Largest fold (residues in all) <input className={`mff-input ${styles.inputNarrow}`} type="number" min="500" max="8000" value={maxResidues} onChange={e => setMaxResidues(asNumber(e.target.value))} /></label>
           <label>{predictor === 'multimer' ? 'Predictions per model' : 'Seeds'} <input className={`mff-input ${styles.inputNarrow}`} type="number" min="1" max="20" value={options.seeds} onChange={e => setOptions({ ...options, seeds: asNumber(e.target.value) })} /></label>
           {predictor === 'alphafold3' && <label>Samples per seed <input className={`mff-input ${styles.inputNarrow}`} type="number" min="1" max="20" value={options.diffusionSamples} onChange={e => setOptions({ ...options, diffusionSamples: asNumber(e.target.value) })} /></label>}

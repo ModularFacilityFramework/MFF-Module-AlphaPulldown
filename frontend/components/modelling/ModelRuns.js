@@ -13,6 +13,7 @@ import { formatScore } from '../../utils/screenPatterns';
 import { ENGINES, engineLabel, engineOf, jobStateText } from '../../utils/modelling';
 import { endedBadly } from '../../utils/failure';
 import ModelJob from './ModelJob';
+import MsaMethodSelect, { useMsaMethod } from '../MsaMethodSelect';
 
 const message = err => err.response?.data?.error || err.message;
 const POLL_MS = 10000;
@@ -163,6 +164,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
   const [runs, setRuns] = useState(null);
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(false);
+  const msaMethod = useMsaMethod(api);
 
   const load = useCallback(() => api.get(`/alphapulldown/screens/${sid}/models`)
     .then(res => { setRuns(res.data.runs); setError(''); })
@@ -201,7 +203,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
     setStarting(true);
     setError('');
     // one after the other: each run is sent to ABCFold before the next is made
-    ready.reduce((chain, p) => chain.then(() => api.post(`/alphapulldown/screens/${p.id}/models`, JSON.parse(request)).then(res => { if (p.id === sid || !openId) setOpenId(res.data.id); })), Promise.resolve())
+    ready.reduce((chain, p) => chain.then(() => api.post(`/alphapulldown/screens/${p.id}/models`, { ...JSON.parse(request), msaMethod: msaMethod.method }).then(res => { if (p.id === sid || !openId) setOpenId(res.data.id); })), Promise.resolve())
       .then(() => { setFormOpen(false); return load(); })
       .catch(err => { setError(message(err)); load(); })
       .finally(() => setStarting(false));
@@ -230,6 +232,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
           )}
         >
       <div className="mff-toolbar">
+        <MsaMethodSelect state={msaMethod} />
         {ENGINES.map(e => (
           <label key={e.key} className="mff-check">
             <input type="checkbox" checked={engines.includes(e.key)} onChange={() => toggle(e.key)} /><span>{e.label}</span>
@@ -274,6 +277,7 @@ function ModelRuns({ coreApi, screen, others = [], canEdit, shortlistVersion }) 
                   <strong>{r.name}</strong>{` · ${formatDateTime(r.createdAt)} · ${r.engines.map(engineLabel).join(', ')} · ${count(c.done)} of ${count(r.total)} done${r.ownerName ? ` · made by ${r.ownerName}` : ''}`}
                   {c.queued + c.running > 0 ? `, ${count(c.running)} running, ${count(c.queued)} waiting` : ''}{c.failed > 0 ? `, ${count(c.failed)} failed` : ''}{r.cancelled ? ' · cancelled' : ''}
                   {` · ${SOURCE_TEXT[r.source] || SOURCE_TEXT.shortlist}`}
+                  {r.msa ? ` · MSA method: ${r.msa.label}` : ''}
                   {r.statusError ? ` · ${r.statusError}` : ''}{' '}
                   <button type="button" className="mff-btn" onClick={() => setOpenId(open && open.id === r.id ? null : r.id)}>{open && open.id === r.id ? 'Hide results' : 'Show results'}</button>{' '}
                   {!locked && c.failed > 0 && !r.cancelled && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(api.post(`/alphapulldown/models/${r.id}/retry`))}>Send the unsent again</button>}{' '}

@@ -541,6 +541,18 @@ CREATE TABLE IF NOT EXISTS alphapulldown_msa_jobs (
   UNIQUE KEY uniq_msa_job (run_id, protein_index)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Which MSA method and which set (store folder) each run used, for every kind of run
+-- (msa-run, precompute, screen, model). A run with no row here was made with jackhmmer.
+CREATE TABLE IF NOT EXISTS alphapulldown_run_msa (
+  run_kind VARCHAR(20) NOT NULL,
+  run_id BIGINT NOT NULL,
+  method VARCHAR(20) NOT NULL DEFAULT 'jackhmmer',
+  store_key VARCHAR(120) NOT NULL DEFAULT '',
+  extra_json TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (run_kind, run_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Where the claim on a protein's sequence is (the file the job that searches it
 -- makes in the shared store), for the jobs of a project's MSA run: the sender
 -- does not send a job for a sequence another job is already searching.

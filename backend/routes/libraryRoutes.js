@@ -13,6 +13,7 @@ const paths = require('../services/libraryPaths');
 const library = require('../services/libraryService');
 const siteConfig = require('../services/siteConfig');
 const msaStore = require('../services/msaStore');
+const msaMethods = require('../services/msaMethods');
 const reuse = require('../services/featureReuse');
 const serviceSettings = require('../services/serviceSettings');
 const dates = require('../services/dates');
@@ -164,6 +165,7 @@ module.exports = function buildRouter(coreApi) {
       const features = sequencesOf.get(row.sha256).filter(sha => held.has(sha)).length;
       if (features === 0) continue;
       out.push({
+        method: msaMethods.methodOfKey(key) || msaMethods.JACKHMMER, methodLabel: msaMethods.label(msaMethods.methodOfKey(key) || msaMethods.JACKHMMER),
         id: Number(row.id), proteomeId: Number(row.id), key, tag: config.featureSetTag, format: record ? 'af3_json' : '', maxTemplateDate: '', createdAt: record ? record.createdAt : null, features,
         environment: environment
           ? { capturedAt: environment.capturedAt, software: environment.software, databases: environment.databases, host: environment.host }
@@ -179,8 +181,12 @@ module.exports = function buildRouter(coreApi) {
     const sets = await conn.query('SELECT * FROM alphapulldown_library_feature_sets ORDER BY id');
     const key = await msaStore.keyFor(siteConfig.geneticDbDir(), config.featureSetTag);
     let featureSets = [];
-    if (key) featureSets = await fromStore(config, key, rows);
-    else for (const s of sets) featureSets.push(await describeSet(config, s));
+    if (key) {
+      featureSets = await fromStore(config, key, rows);
+      // the proteins' sets made with the other MSA methods, side by side
+      const stores = await msaMethods.storesOf(config.libraryDir);
+      for (const other of Object.values(stores)) if (other !== key) featureSets.push(...await fromStore(config, other, rows));
+    } else for (const s of sets) featureSets.push(await describeSet(config, s));
     const used = await conn.query(
       'SELECT proteome_id, COUNT(*) AS n FROM alphapulldown_project_sequences WHERE proteome_id IS NOT NULL GROUP BY proteome_id'
     );
@@ -297,6 +303,13 @@ module.exports = function buildRouter(coreApi) {
     }
     return out;
   }
+
+  // GET /api/alphapulldown/msa-methods - the ways the alignments (MSA) can be made, which can be chosen now, and what
+  // the shared store holds of each (proteins and the store's folder)
+  router.get('/msa-methods', auth, page(['library', 'target', 'baits', 'alphapulldown']), handle('Failed to read the MSA methods', async (req, res) => {
+    const dir = siteConfig.libraryDir();
+    res.json({ default: msaMethods.DEFAULT_METHOD, methods: msaMethods.choices(), stores: dir ? await msaMethods.countsOf(dir).catch(() => ({})) : {} });
+  }));
 
   // GET /api/alphapulldown/library/suggested - the proteomes always listed, with live sizes
   router.get('/library/suggested', auth, page(['library', 'target', 'baits', 'alphapulldown']), handle('Failed to read the suggestions', async (req, res) => {

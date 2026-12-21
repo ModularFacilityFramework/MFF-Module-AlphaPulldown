@@ -17,6 +17,8 @@ function databaseList(set) {
 function FeatureSets({ sets }) {
   const table = useSortedRows(sets, {
     key: { value: set => set.key, type: 'text' },
+    method: { value: set => set.methodLabel || 'jackhmmer', type: 'text' },
+    made: { value: set => set.createdAt, type: 'date' },
     proteins: { value: set => set.features, type: 'number' },
     cutoff: { value: set => set.maxTemplateDate, type: 'date' },
     software: builtWith,
@@ -27,14 +29,16 @@ function FeatureSets({ sets }) {
     <div className="mff-table-wrap">
       <table className="mff-table">
         <thead>
-          <tr><SortHeader table={table} column="key">Feature set</SortHeader><SortHeader table={table} column="proteins" className="mff-num">Proteins</SortHeader><SortHeader table={table} column="cutoff">Template cut-off</SortHeader><SortHeader table={table} column="software">Built with</SortHeader><SortHeader table={table} column="databases">Databases</SortHeader></tr>
+          <tr><SortHeader table={table} column="key">Feature set</SortHeader><SortHeader table={table} column="method">MSA method</SortHeader><SortHeader table={table} column="made">Set made</SortHeader><SortHeader table={table} column="proteins" className="mff-num">Proteins</SortHeader><SortHeader table={table} column="cutoff">Template cut-off</SortHeader><SortHeader table={table} column="software">Built with</SortHeader><SortHeader table={table} column="databases">Databases</SortHeader></tr>
         </thead>
         <tbody>
           {table.rows.map(set => {
             const sw = set.environment && set.environment.software;
             return (
-              <tr key={set.id}>
+              <tr key={`${set.id}:${set.method || 'jackhmmer'}`}>
                 <td className="mff-mono">{set.key}</td>
+                <td>{set.methodLabel || 'jackhmmer'}</td>
+                <td>{set.createdAt ? formatDate(set.createdAt) : ''}</td>
                 <td className="mff-num">{set.features.toLocaleString('en-GB')}</td>
                 <td>{set.maxTemplateDate ? formatDate(set.maxTemplateDate) : 'Each protein its own'}</td>
                 <td>

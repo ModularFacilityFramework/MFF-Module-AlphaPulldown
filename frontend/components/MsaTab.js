@@ -13,6 +13,7 @@ import FailureNote from './FailureNote';
 import { shortFailure } from '../utils/failure';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
 import { usePageState, useCoreApi } from '../utils/pageState';
+import MsaMethodSelect, { MsaMethodLine, useMsaMethod } from './MsaMethodSelect';
 import styles from '../styles/MsaTab.module.css';
 
 const POLL_MS = 10000;
@@ -53,6 +54,11 @@ function PlanText({ plan, redo, onRedo, hasRun }) {
             </p>
           )}
         </>
+      )}
+      {plan.msaSets && Object.keys(plan.msaSets).length > 0 && (
+        <p className="mff-hint">
+          {`In the shared store: ${(plan.msaMethods || []).map(m => `${m.label} ${plan.msaSets[m.id] ? `${plan.msaSets[m.id].proteins.toLocaleString()} proteins` : 'none yet'}`).join(', ')}. Each protein can have a set of each method, kept side by side.`}
+        </p>
       )}
       {plan.shared && plan.proteins > 0 && (
         <p className="mff-hint">Features are kept in one shared store, found by sequence, so a protein anybody has searched with these databases is not searched again.</p>
@@ -198,6 +204,7 @@ function RunDetail({ api, projectId, run }) {
 // canEdit false: somebody who may only read the project sees the card, not the plan or the buttons.
 function MsaTab({ coreApi, project, onChanged, canEdit }) {
   const { api } = coreApi;
+  const msaMethod = useMsaMethod(api);
   const projectId = project.id;
   const [plan, setPlan] = useState(null);
   // what the user had open and chosen is kept per project
@@ -266,7 +273,7 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
           {run && run.slurmJobId && <span className="mff-muted">{`Slurm job ${run.slurmJobId}`}</span>}
           <span className="mff-spacer" />
           {run && <button type="button" className="mff-btn" onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Details'}</button>}
-          {canAct && !run && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(() => api.post(base, { redo }))} disabled={busy || blocked}>{busy ? 'Submitting...' : 'Run'}</button>}
+          {canAct && !run && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(() => api.post(base, { redo, msaMethod: msaMethod.method }))} disabled={busy || blocked}>{busy ? 'Submitting...' : 'Run'}</button>}
           {run && run.state === 'CANCELLING' && <span className="mff-muted">{run.jobs ? `Stopping: ${run.jobs.running.toLocaleString()} still running, they will finish` : 'Stopping: the job that is running will finish'}</span>}
           {canAct && run && run.active && run.state !== 'CANCELLING' && <button type="button" className="mff-btn mff-btn-danger" title="Drops what is not sent and cancels the jobs still waiting in Slurm. The jobs that are running finish and keep their features." onClick={() => act(() => api.post(`${base}/${run.id}/cancel`))} disabled={busy}>Cancel not running</button>}
           {canAct && run && run.active && <button type="button" className="mff-btn mff-btn-danger" title="Cancels every job of the run, the running ones too. The proteins they were searching are lost." onClick={() => act(() => api.post(`${base}/${run.id}/cancel`, { all: true }))} disabled={busy}>Cancel all</button>}
@@ -274,6 +281,8 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
         </div>
         {runs === null && <p className="mff-muted">Loading...</p>}
         {runs !== null && !run && canEdit === false && <p className="mff-empty">This project has not run yet.</p>}
+        {canEdit !== false && !run && <p><MsaMethodSelect state={msaMethod} /></p>}
+        {run && <p><MsaMethodLine msa={run.msa} /></p>}
         {canEdit !== false && <PlanText plan={plan} redo={redo} onRedo={setRedo} hasRun={!!run} />}
         {run && <RunProgress run={run} />}
         {run && open && <RunDetail api={api} projectId={projectId} run={run} />}
