@@ -8,7 +8,9 @@ const slurm = require('./slurmClient');
 
 const { toDate } = slurm;
 // a run's jobs are read from Slurm at most this often, whoever asks
-const LOOK_EVERY_MS = 15000;
+const LOOK_EVERY_MS = 5000;
+// jobs sent to Slurm, or cancelled, this many at a time
+const SEND_AT_ONCE = 10;
 
 const RUNNING = ['RUNNING', 'COMPLETING', 'CONFIGURING'];
 // the words of a job that ended badly, worst first, for the state the run takes
@@ -133,6 +135,7 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
       }
       let room = Math.max(0, atOnce() - jobs.filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state)).length);
       const cancelling = fresh.state === 'CANCELLING';
+      const toSend = [];
       for (const job of jobs.filter(j => j.state === 'WAITING')) {
         if (cancelling || !queue) break;
         const there = byName.get(`${job.job_name}-${job.protein_index}`);
@@ -145,20 +148,27 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
           continue;
         }
         if (room <= 0) continue;
-        const sent = await withTimeout(slurm.submitJob(coreApi, token, { workDir: job.work_dir, jobName: job.job_name, projectId: job.science_project_id }), 70000)
-          .catch(err => ({ success: false, mayBeQueued: true, status: 0, error: err.message }));
-        if (sent.success) {
-          job.slurm_job_id = String(sent.jobId);
-          job.state = 'PENDING';
-          await db(conn => conn.query('UPDATE alphapulldown_msa_jobs SET slurm_job_id = ?, state = ? WHERE id = ?', [job.slurm_job_id, job.state, job.id]));
-          room -= 1;
-        } else {
-          // refused (or no answer: it may be queued, so it is never sent again by itself)
-          job.state = 'FAILED';
-          job.message = (sent.mayBeQueued ? 'Slurm gave no answer, so this job may be queued: check Slurm before restarting. ' : '') + slurm.refusalText(sent).slice(0, 250);
-          await db(conn => conn.query('UPDATE alphapulldown_msa_jobs SET state = ?, message = ? WHERE id = ?', [job.state, job.message, job.id]));
-          if (sent.mayBeQueued) break;
-        }
+        toSend.push(job);
+        room -= 1;
+      }
+      // sent a few at a time: 50 jobs one after the other kept the card waiting for seconds
+      const answer = { missing: false };
+      for (let at = 0; at < toSend.length && !answer.missing; at += SEND_AT_ONCE) {
+        await Promise.all(toSend.slice(at, at + SEND_AT_ONCE).map(async job => {
+          const sent = await withTimeout(slurm.submitJob(coreApi, token, { workDir: job.work_dir, jobName: job.job_name, projectId: job.science_project_id }), 70000)
+            .catch(err => ({ success: false, mayBeQueued: true, status: 0, error: err.message }));
+          if (sent.success) {
+            job.slurm_job_id = String(sent.jobId);
+            job.state = 'PENDING';
+            await db(conn => conn.query('UPDATE alphapulldown_msa_jobs SET slurm_job_id = ?, state = ? WHERE id = ?', [job.slurm_job_id, job.state, job.id]));
+          } else {
+            // refused (or no answer: it may be queued, so it is never sent again by itself)
+            job.state = 'FAILED';
+            job.message = (sent.mayBeQueued ? 'Slurm gave no answer, so this job may be queued: check Slurm before restarting. ' : '') + slurm.refusalText(sent).slice(0, 250);
+            await db(conn => conn.query('UPDATE alphapulldown_msa_jobs SET state = ?, message = ? WHERE id = ?', [job.state, job.message, job.id]));
+            if (sent.mayBeQueued) answer.missing = true;
+          }
+        }));
       }
       trouble.set(runId, problem);
       let next = runStateOf(jobs, { startedAt: started, endedAt: ended || new Date() });
@@ -185,9 +195,12 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
     // The run reads CANCELLING until Slurm says every job has really ended (step puts it right), and nothing is sent meanwhile.
     await db(conn => conn.query("UPDATE alphapulldown_msa_runs SET state = 'CANCELLING', ended_at = NULL WHERE id = ?", [runId]));
     await db(conn => conn.query("UPDATE alphapulldown_msa_jobs SET state = 'CANCELLED' WHERE run_id = ? AND slurm_job_id IS NULL AND state = 'WAITING'", [runId]));
-    for (const job of jobs.filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state))) {
-      const result = await slurm.cancelJob(coreApi, { asUser: owner }, job.slurm_job_id);
-      if (!result.success) failures.push(`job ${job.slurm_job_id}: ${result.error}`);
+    const live = jobs.filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state));
+    for (let at = 0; at < live.length; at += SEND_AT_ONCE) {
+      await Promise.all(live.slice(at, at + SEND_AT_ONCE).map(async job => {
+        const result = await slurm.cancelJob(coreApi, { asUser: owner }, job.slurm_job_id);
+        if (!result.success) failures.push(`job ${job.slurm_job_id}: ${result.error}`);
+      }));
     }
     // some job could not be cancelled: the run is not cancelling after all, and can be cancelled again
     if (failures.length > 0) await db(conn => conn.query('UPDATE alphapulldown_msa_runs SET state = ? WHERE id = ?', [run.state, runId]));
