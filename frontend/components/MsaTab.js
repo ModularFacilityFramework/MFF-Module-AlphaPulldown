@@ -96,7 +96,7 @@ function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
   );
 }
 
-function RunCard({ run, open, onToggle, onCancel, onDelete, onAgain, busy, canAct = true }) {
+function RunCard({ run, open, onToggle, onCancel, onDelete, onResume, busy, canAct = true }) {
   const done = run.progress.searched + run.progress.skipped;
   const percent = run.total > 0 ? Math.min(100, Math.round((done / run.total) * 100)) : 0;
   const seconds = runSeconds(run);
@@ -109,7 +109,7 @@ function RunCard({ run, open, onToggle, onCancel, onDelete, onAgain, busy, canAc
         <span className="mff-spacer" />
         <button type="button" className="mff-btn mff-btn-primary" onClick={onToggle}>{open ? 'Hide details' : 'Details'}</button>
         {canAct && run.active && <button type="button" className="mff-btn mff-btn-danger" onClick={onCancel} disabled={busy}>Cancel</button>}
-        {canAct && !run.active && <button type="button" className="mff-btn mff-btn-primary" onClick={onAgain} disabled={busy}>Run again</button>}
+        {canAct && !run.active && <button type="button" className="mff-btn mff-btn-primary" onClick={onResume} disabled={busy}>Resume</button>}
         {canAct && !run.active && <button type="button" className="mff-btn" onClick={onDelete} disabled={busy}>Delete</button>}
       </div>
       <Progress value={percent} max={100} label="Searched" tone="ok" />
@@ -278,7 +278,7 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
             onToggle={() => setOpenId(openId === run.id ? null : run.id)}
             onCancel={() => act(run, () => api.post(`${base}/${run.id}/cancel`))}
             onDelete={() => act(run, () => api.delete(`${base}/${run.id}`))}
-            onAgain={() => act(run, () => api.post(`${base}/${run.id}/again`).then(res => setOpenId(res.data.id)))}
+            onResume={() => act(run, () => api.post(`${base}/${run.id}/resume`))}
           />
           {openId === run.id && <RunDetail api={api} projectId={projectId} run={run} />}
         </div>
