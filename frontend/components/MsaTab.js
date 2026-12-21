@@ -29,13 +29,12 @@ function runSeconds(run) {
   return Math.max(0, Math.round((end - new Date(run.startedAt)) / 1000));
 }
 
-function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
-  if (!plan) return <div className="mff-box">Loading...</div>;
+// What the run is, or would be: the proteins, what already has features, what is searched, what it asks Slurm for.
+function PlanText({ plan, redo, onRedo, hasRun }) {
+  if (!plan) return <p className="mff-muted">Loading...</p>;
   const r = plan.resources;
-  const blocked = plan.problems.length > 0 || plan.toDo === 0 || !!plan.activeRun;
   return (
-    <div className="mff-box">
-      <h4 className="mff-box-title">New run</h4>
+    <div>
       {plan.problems.map(text => <p key={text} className="mff-warning">{text}</p>)}
       {plan.proteins > 0 && (
         <>
@@ -66,21 +65,15 @@ function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
       {plan.library && plan.library.ownProteins > 0 && plan.library.proteins > 0 && (
         <p className="mff-hint">{plan.shared ? `${plan.library.ownProteins.toLocaleString()} are your own sequences.` : `${plan.library.ownProteins.toLocaleString()} are your own sequences, searched into the project's folder.`}</p>
       )}
-      {plan.activeRun && <p className="mff-warning">A run for this project is still going (run {plan.activeRun.id}).</p>}
       {plan.toDo === 0 && plan.proteins > 0 && plan.problems.length === 0 && (
         <p className="mff-hint">Every protein already has its features - the next tab can start.</p>
       )}
-      <div className="mff-toolbar">
-        {!plan.shared && (
-          <label className="mff-check">
-            <input type="checkbox" checked={redo} onChange={e => onRedo(e.target.checked)} />
-            <span>Search again, even for your own proteins that already have features (shared library features are never rebuilt)</span>
-          </label>
-        )}
-        <button type="button" className="mff-btn mff-btn-primary" onClick={onStart} disabled={blocked || starting}>
-          {starting ? 'Submitting...' : 'Run'}
-        </button>
-      </div>
+      {!plan.shared && !hasRun && (
+        <label className="mff-check">
+          <input type="checkbox" checked={redo} onChange={e => onRedo(e.target.checked)} />
+          <span>Search again, even for your own proteins that already have features (shared library features are never rebuilt)</span>
+        </label>
+      )}
       {plan.scripts && (
         <details className={styles.scripts}>
           <summary>Show the scripts that will run</summary>
@@ -96,22 +89,13 @@ function PlanPanel({ plan, redo, onRedo, onStart, starting }) {
   );
 }
 
-function RunCard({ run, open, onToggle, onCancel, onDelete, onResume, busy, canAct = true }) {
+// How far the run is.
+function RunProgress({ run }) {
   const done = run.progress.searched + run.progress.skipped;
   const percent = run.total > 0 ? Math.min(100, Math.round((done / run.total) * 100)) : 0;
   const seconds = runSeconds(run);
   return (
-    <div className={styles.runCard}>
-      <div className={styles.runHeader}>
-        <strong>{`Run ${run.id}`}</strong>
-        <span className={badgeClass(run.state)}>{run.state}</span>
-        {run.slurmJobId && <span className="mff-muted">{`Slurm job ${run.slurmJobId}`}</span>}
-        <span className="mff-spacer" />
-        <button type="button" className="mff-btn mff-btn-primary" onClick={onToggle}>{open ? 'Hide details' : 'Details'}</button>
-        {canAct && run.active && <button type="button" className="mff-btn mff-btn-danger" onClick={onCancel} disabled={busy}>Cancel</button>}
-        {canAct && !run.active && <button type="button" className="mff-btn mff-btn-primary" onClick={onResume} disabled={busy}>Resume</button>}
-        {canAct && !run.active && <button type="button" className="mff-btn" onClick={onDelete} disabled={busy}>Delete</button>}
-      </div>
+    <div>
       <Progress value={percent} max={100} label="Searched" tone="ok" />
       <div className={styles.runMeta}>
         {`${done.toLocaleString()} of ${run.total.toLocaleString()} done`}
@@ -199,7 +183,9 @@ function RunDetail({ api, projectId, run }) {
   );
 }
 
-// canEdit false: somebody who may only read the project sees the runs, not the plan or the buttons.
+// The project has one run, shown in one card: the plan, the progress and the buttons Run (the first time), Cancel
+// (while it goes) and Restart (after it stopped or failed: the same run goes on where it left).
+// canEdit false: somebody who may only read the project sees the card, not the plan or the buttons.
 function MsaTab({ coreApi, project, onChanged, canEdit }) {
   const { api } = coreApi;
   const projectId = project.id;
@@ -207,9 +193,8 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
   // what the user had open and chosen is kept per project
   const [redo, setRedo] = usePageState(`features:redo:${projectId}`, false, v => typeof v === 'boolean');
   const [runs, setRuns] = useState(null);
-  const [openId, setOpenId] = usePageState(`features:open-run:${projectId}`, null, v => v === null || Number.isInteger(v));
-  const [starting, setStarting] = useState(false);
-  const [busyId, setBusyId] = useState(null);
+  const [open, setOpen] = usePageState(`features:details:${projectId}`, false, v => typeof v === 'boolean');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const loadPlan = useCallback(() => api.get(`/alphapulldown/projects/${projectId}/msa/plan`, { params: { redo: redo ? 1 : 0 } })
@@ -219,7 +204,7 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
   const loadRuns = useCallback(() => api.get(`/alphapulldown/projects/${projectId}/msa/runs`)
     .then(res => {
       setRuns(res.data.runs);
-      // Finished runs add their timings to the speed database, which changes the estimates.
+      // A finished run adds its timings to the speed database, which changes the estimates.
       if (res.data.ingestedNow > 0) onChanged();
     })
     .catch(err => setError(errorText(err))), [api, projectId, onChanged]);
@@ -234,56 +219,70 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
   useEffect(() => { if (canEdit !== false) loadPlan(); }, [loadPlan, canEdit]);
   useEffect(() => { loadRuns(); }, [loadRuns]);
 
-  const anyActive = !!runs && runs.some(r => r.active);
+  // the run is the newest; older rows are shown (under Details) only when they hold results
+  const run = runs && runs.length > 0 ? runs[0] : null;
+  const earlier = (runs || []).slice(1).filter(r => r.progress.searched > 0 || r.progress.failed > 0);
   useEffect(() => {
-    if (!anyActive) return undefined;
+    if (!run || !run.active) return undefined;
     const timer = setInterval(() => { loadRuns(); if (canEdit !== false) loadPlan(); }, POLL_MS);
     return () => clearInterval(timer);
-  }, [anyActive, loadRuns, loadPlan, canEdit]);
+  }, [run, loadRuns, loadPlan, canEdit]);
 
-  function start() {
-    setStarting(true);
-    setError('');
-    api.post(`/alphapulldown/projects/${projectId}/msa/runs`, { redo })
-      .then(res => Promise.all([loadRuns(), loadPlan()]).then(() => setOpenId(res.data.id)))
-      .catch(err => setError(errorText(err)))
-      .finally(() => setStarting(false));
-  }
-
-  function act(run, request) {
-    setBusyId(run.id);
+  const base = `/alphapulldown/projects/${projectId}/msa/runs`;
+  const act = request => {
+    setBusy(true);
     setError('');
     request()
       .then(() => Promise.all([loadRuns(), loadPlan()]))
       .catch(err => setError(errorText(err)))
-      .finally(() => setBusyId(null));
-  }
-
-  const base = `/alphapulldown/projects/${projectId}/msa/runs`;
+      .finally(() => setBusy(false));
+  };
+  const canAct = canEdit !== false && (!run || run.canChange !== false);
+  const blocked = !plan || plan.problems.length > 0 || plan.toDo === 0 || !!plan.activeRun;
   return (
     <div>
       {error && <p className="mff-danger-text">{error}</p>}
-      {canEdit !== false && <PlanPanel plan={plan} redo={redo} onRedo={setRedo} onStart={start} starting={starting} />}
-
-      <div className="mff-box-head"><h4 className="mff-box-title">Runs</h4></div>
-      {runs === null && <p className="mff-muted">Loading...</p>}
-      {runs !== null && runs.length === 0 && <p className="mff-empty">No runs yet.</p>}
-      {(runs || []).map(run => (
-        <div key={run.id}>
-          <RunCard
-            run={run}
-            open={openId === run.id}
-            busy={busyId === run.id}
-            canAct={canEdit !== false && run.canChange !== false}
-            onToggle={() => setOpenId(openId === run.id ? null : run.id)}
-            onCancel={() => act(run, () => api.post(`${base}/${run.id}/cancel`))}
-            onDelete={() => act(run, () => api.delete(`${base}/${run.id}`))}
-            onResume={() => act(run, () => api.post(`${base}/${run.id}/resume`))}
-          />
-          {openId === run.id && <RunDetail api={api} projectId={projectId} run={run} />}
+      <div className="mff-box" data-msa-run>
+        <div className={styles.runHeader}>
+          <h4 className="mff-box-title">MSA run</h4>
+          {run && <span className={badgeClass(run.state)}>{run.state}</span>}
+          {run && run.slurmJobId && <span className="mff-muted">{`Slurm job ${run.slurmJobId}`}</span>}
+          <span className="mff-spacer" />
+          {run && <button type="button" className="mff-btn" onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Details'}</button>}
+          {canAct && !run && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(() => api.post(base, { redo }))} disabled={busy || blocked}>{busy ? 'Submitting...' : 'Run'}</button>}
+          {canAct && run && run.active && <button type="button" className="mff-btn mff-btn-danger" onClick={() => act(() => api.post(`${base}/${run.id}/cancel`))} disabled={busy}>Cancel</button>}
+          {canAct && run && !run.active && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(() => api.post(`${base}/${run.id}/restart`))} disabled={busy || (!!plan && (plan.problems.length > 0 || plan.toDo === 0))}>{busy ? 'Submitting...' : 'Restart'}</button>}
         </div>
-      ))}
+        {runs === null && <p className="mff-muted">Loading...</p>}
+        {runs !== null && !run && canEdit === false && <p className="mff-empty">This project has not run yet.</p>}
+        {canEdit !== false && <PlanText plan={plan} redo={redo} onRedo={setRedo} hasRun={!!run} />}
+        {run && <RunProgress run={run} />}
+        {run && open && <RunDetail api={api} projectId={projectId} run={run} />}
+        {run && open && earlier.length > 0 && (
+          <div>
+            <div className="mff-box-head"><h4 className="mff-box-title">Earlier runs with results</h4></div>
+            {earlier.map(r => <EarlierRun key={r.id} api={api} projectId={projectId} run={r} />)}
+          </div>
+        )}
+      </div>
       <MethodsPanel api={api} projectId={projectId} refreshKey={(runs || []).map(r => `${r.id}${r.state}`).join(',')} />
+    </div>
+  );
+}
+
+// An older row of the project that holds results: read only.
+function EarlierRun({ api, projectId, run }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <div className={styles.runHeader}>
+        <strong>{`Run ${run.id}`}</strong>
+        <span className={badgeClass(run.state)}>{run.state}</span>
+        <span className="mff-spacer" />
+        <button type="button" className="mff-btn" onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Details'}</button>
+      </div>
+      <RunProgress run={run} />
+      {open && <RunDetail api={api} projectId={projectId} run={run} />}
     </div>
   );
 }

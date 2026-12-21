@@ -17,7 +17,7 @@ const { loadSettings } = require('../services/settingsStore');
 const { msaProfile } = require('../services/speedProfiles');
 const { recordSamples } = require('../services/speedRecorder');
 const slurm = require('../services/slurmClient');
-const { linkIdsFor, placeOf, ownerClause, mustBeOwner, tokenFor } = require('../services/staffView');
+const { linkIdsFor, placeOf, ownerClause, mustBeOwner, mayChange, tokenFor } = require('../services/staffView');
 const science = require('../services/scienceProjects');
 const { openOwnLink, projectAccess } = science;
 const { nameLookup } = require('../services/people');
@@ -231,12 +231,40 @@ module.exports = function buildRouter(coreApi) {
     return rows.find(r => !plan.isTerminalState(r.state)) || null;
   }
 
-  // GET /api/alphapulldown/projects/:id/msa/plan?redo=1 - what a run would be
+  // The project has ONE run: the newest of the runs in its links. What the plan and the buttons work on is that run
+  // as its owner has it (their link, settings, storage and Slurm account), whoever asks, when the asker is an
+  // administrator or a developer; otherwise the asker's own link.
+  async function theRunOf(conn, req, seen) {
+    const ids = await linkIdsFor(conn, req, seen);
+    const rows = await conn.query(
+      `SELECT * FROM alphapulldown_msa_runs WHERE project_id IN (${ids.map(() => '?').join(', ')}) ORDER BY created_at DESC, id DESC LIMIT 1`, ids
+    );
+    return rows[0] || null;
+  }
+
+  async function contextOf(conn, req, seen, run) {
+    if (!run || Number(run.owner_id) === Number(req.user.id) || !mayChange(req, run)) {
+      return { project: seen, ownerId: req.user.id, token: req.headers.authorization };
+    }
+    const link = await science.linkById(conn, run.project_id);
+    if (!link) throw httpError(404, 'The project this run belongs to is not there any more.');
+    const access = await projectAccess(coreApi, { id: Number(run.owner_id) }, req.params.id);
+    if (!access.canWrite) throw httpError(403, access.reason || 'Nothing can be started in this project.');
+    return { project: { ...link, name: access.title, science: access }, ownerId: Number(run.owner_id), token: tokenFor(req, run.owner_id) };
+  }
+
+  const emailOf = async (req, ownerId) => (Number(ownerId) === Number(req.user.id)
+    ? (await getRequestContext(coreApi, req)).email
+    : ((await coreApi.listUsers()).find(u => Number(u.id) === Number(ownerId)) || {}).email);
+
+  // GET /api/alphapulldown/projects/:id/msa/plan?redo=1 - what the run is, or would be
   router.get('/projects/:id/msa/plan', auth, page('alphapulldown'), withConn('Failed to prepare the MSA plan', async (req, res, conn) => {
-    const project = await requireProject(conn, req);
-    const info = await evaluate(req, conn, project, { redo: req.query.redo === '1' });
+    const seen = await requireProject(conn, req);
+    const theRun = await theRunOf(conn, req, seen);
+    const { project, ownerId } = await contextOf(conn, req, seen, theRun);
+    const info = await evaluate(req, conn, project, { redo: !theRun && req.query.redo === '1', ownerId });
     const resources = plan.msaResources(info.settings, info.toDo);
-    const { email } = await getRequestContext(coreApi, req);
+    const email = await emailOf(req, ownerId);
     const files = info.proteins.length > 0 && info.featuresDir
       ? buildFiles(info, email, `ap-msa-P${project.project_number}`)
       : null;
@@ -266,32 +294,43 @@ module.exports = function buildRouter(coreApi) {
         partition: info.settings.msa_partition || null
       },
       scripts: files ? { 'submit.sh': files['submit.sh'], 'run_one.sh': files['run_one.sh'] } : null,
-      activeRun: await activeRunOf(conn, project.id)
+      activeRun: await activeRunOf(conn, project.id),
+      // the project's one run, when it has one (its card is this plan and its progress)
+      hasRun: !!theRun
     });
   }));
 
-  // POST /api/alphapulldown/projects/:id/msa/runs - { redo? }
-  router.post('/projects/:id/msa/runs', auth, page('alphapulldown'), withConn('Failed to start the MSA run', async (req, res, conn) => {
-    const project = await requireProject(conn, req);
-    const redo = !!(req.body && req.body.redo);
-    const info = await evaluate(req, conn, project, { redo });
+  // Writes the run's files and submits its job: the project's one run, made now (Run) or taken up again
+  // where it left (Restart: the same row, number and folder; what is done is kept, the job skips it and the
+  // counter goes on). The earlier timings are kept in the folder under another name.
+  async function launchRun(req, res, conn, project, { existing = null, ownerId, token, redo }) {
+    const info = await evaluate(req, conn, project, { redo, ownerId });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     if (info.toDo === 0) throw httpError(400, 'Every protein already has its features.');
     const active = await activeRunOf(conn, project.id);
-    if (active) throw httpError(409, active.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'A run for this project is still going. Wait for it or cancel it first.');
+    if (active) throw httpError(409, active.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'The run of this project is still going. Wait for it or cancel it first.');
 
-    const { email } = await getRequestContext(coreApi, req);
+    const email = await emailOf(req, ownerId);
     const resources = plan.msaResources(info.settings, info.toDo);
     const profile = msaProfile(info.settings);
-    const insert = await conn.query(
-      `INSERT INTO alphapulldown_msa_runs (project_id, owner_id, run_dir, total, to_do, parallel, redo, method, hardware)
-       VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)`,
-      [project.id, req.user.id, info.proteins.length, info.toDo, resources.parallel, redo ? 1 : 0, profile.method, profile.hardware]
-    );
-    const runId = Number(insert.insertId);
+    let runId;
+    if (existing) {
+      runId = Number(existing.id);
+      await conn.query(
+        'UPDATE alphapulldown_msa_runs SET total = ?, to_do = ?, parallel = ?, redo = 0, method = ?, hardware = ? WHERE id = ?',
+        [info.proteins.length, info.toDo, resources.parallel, profile.method, profile.hardware, runId]
+      );
+    } else {
+      const insert = await conn.query(
+        `INSERT INTO alphapulldown_msa_runs (project_id, owner_id, run_dir, total, to_do, parallel, redo, method, hardware)
+         VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)`,
+        [project.id, ownerId, info.proteins.length, info.toDo, resources.parallel, redo ? 1 : 0, profile.method, profile.hardware]
+      );
+      runId = Number(insert.insertId);
+    }
     let jobId = null;
     let unknown = '';
-    const run = { run_dir: path.join('msa', `run-${runId}`) };
+    const run = { run_dir: existing ? existing.run_dir : path.join('msa', `run-${runId}`) };
     const dir = runPath(info.workspace, project, run);
 
     try {
@@ -301,7 +340,7 @@ module.exports = function buildRouter(coreApi) {
         await takeOver(conn, info);
       } else {
         for (const group of info.groups) {
-          const made = await library.ensureSet(conn, info.config, group.proteome, info.settings, req.user.id);
+          const made = await library.ensureSet(conn, info.config, group.proteome, info.settings, ownerId);
           group.set = made.row;
           group.dir = made.dir;
         }
@@ -320,70 +359,55 @@ module.exports = function buildRouter(coreApi) {
       await workspaceFiles.mkdir(info.workspace.path, path.join(dir, 'logs'));
       await workspaceFiles.mkdir(info.workspace.path, path.join(dir, 'index'));
       await workspaceFiles.mkdir(info.workspace.path, info.featuresDir);
+      if (existing) {
+        // the new input lists the proteins again, so the earlier timings are kept under another name, and the earlier logs are kept
+        const before = await readTextIfExists(info.workspace.path, path.join(dir, 'timings.tsv'));
+        if (before) {
+          await workspaceFiles.writeFile(info.workspace.path, path.join(dir, `timings-before-${Date.now()}.tsv`), before, { mode: 0o644 });
+          await workspaceFiles.remove(info.workspace.path, path.join(dir, 'timings.tsv'), { force: true });
+        }
+        files['submit.sh'] = files['submit.sh'].replace(/^(#SBATCH --error=.*)$/m, '$1\n#SBATCH --open-mode=append');
+      }
       for (const [name, content] of Object.entries(files)) {
         await workspaceFiles.writeFile(info.workspace.path, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644 });
       }
-      const submitted = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: dir, jobName: `ap-msa-P${project.project_number}`, projectId: storage.keepLinkInside(project) ? project.science.id : null });
+      const submitted = await slurm.submitJob(coreApi, token, { workDir: dir, jobName: `ap-msa-P${project.project_number}`, projectId: storage.keepLinkInside(project) ? project.science.id : null });
       if (submitted.success) jobId = String(submitted.jobId);
       else if (submitted.mayBeQueued) unknown = slurm.refusalText(submitted);
       else throw httpError(502, slurm.refusalText(submitted));
     } catch (err) {
-      await conn.query('DELETE FROM alphapulldown_msa_runs WHERE id = ?', [runId]);
-      await workspaceFiles.remove(info.workspace.path, dir, { recursive: true, force: true }).catch(() => {});
+      if (!existing) {
+        await conn.query('DELETE FROM alphapulldown_msa_runs WHERE id = ?', [runId]);
+        await workspaceFiles.remove(info.workspace.path, dir, { recursive: true, force: true }).catch(() => {});
+      }
       throw err;
     }
     // From here on the job may exist: the record and its folder stay.
     const state = jobId ? 'PENDING' : UNKNOWN_STATE;
-    await conn.query('UPDATE alphapulldown_msa_runs SET run_dir = ?, slurm_job_id = ?, state = ? WHERE id = ?', [run.run_dir, jobId, state, runId]);
+    await conn.query(
+      'UPDATE alphapulldown_msa_runs SET run_dir = ?, slurm_job_id = ?, state = ?, started_at = NULL, ended_at = NULL, speed_ingested_at = NULL WHERE id = ?',
+      [run.run_dir, jobId, state, runId]
+    );
     const itemWarning = await listRun(req, project, runId, state);
     if (!jobId) return res.status(502).json({ error: `${unknown}\n${UNKNOWN_TEXT}`, id: runId });
-    res.status(201).json(itemWarning ? { id: runId, itemWarning } : { id: runId });
-  }));
-
-  // The run's own submit.sh, asked of the site's partitions and QOS and keeping the earlier log, as a run that was
-  // written before they were set has it.
-  function resumedScript(text) {
-    const partition = `#SBATCH --partition=${siteConfig.precomputePartition()}`;
-    const lines = text.split('\n').filter(l => !/^#SBATCH --(qos|open-mode)=/.test(l));
-    const at = lines.findIndex(l => /^#SBATCH --partition=/.test(l));
-    const extra = [`#SBATCH --qos=${siteConfig.precomputeQos()}`, '#SBATCH --open-mode=append'];
-    if (at >= 0) lines.splice(at, 1, partition, ...extra);
-    else lines.splice(Math.max(1, lines.findIndex(l => /^#SBATCH --ntasks=/.test(l)) + 1), 0, partition, ...extra);
-    return lines.join('\n');
+    res.status(existing ? 200 : 201).json(itemWarning ? { id: runId, itemWarning } : { id: runId });
   }
 
-  // POST /projects/:id/msa/runs/:runId/resume - the same run goes on: the same row, number and folder, its
-  // finished proteins kept (the job skips them and the counter goes on from where it was), a new Slurm job
-  // submitted as the run's owner. The owner, an administrator or a developer may ask.
-  router.post('/projects/:id/msa/runs/:runId/resume', auth, page('alphapulldown'), withConn('Failed to resume the run', async (req, res, conn) => {
+  // POST /api/alphapulldown/projects/:id/msa/runs - { redo? }: Run, the first time. The project has one run.
+  router.post('/projects/:id/msa/runs', auth, page('alphapulldown'), withConn('Failed to start the MSA run', async (req, res, conn) => {
+    const project = await requireProject(conn, req);
+    if (await theRunOf(conn, req, project)) throw httpError(409, 'This project already has its run. Restart it to pick up where it left.');
+    await launchRun(req, res, conn, project, { ownerId: req.user.id, token: req.headers.authorization, redo: !!(req.body && req.body.redo) });
+  }));
+
+  // POST /api/alphapulldown/projects/:id/msa/runs/:runId/restart - the same run goes on where it left. The owner,
+  // an administrator or a developer may ask; it is submitted as the run's owner.
+  router.post('/projects/:id/msa/runs/:runId/restart', auth, page('alphapulldown'), withConn('Failed to restart the run', async (req, res, conn) => {
     const seen = await openOwnLink(coreApi, conn, req, { write: false });
     const run = await requireRun(conn, req, seen, { write: true });
     if (!plan.isTerminalState(run.state)) throw httpError(409, 'This run is still going.');
-    if (run.redo) throw httpError(409, 'A run that searches again cannot be carried on, because it would search everything again. Start a new search from the plan.');
-    if (await activeRunOf(conn, run.project_id)) throw httpError(409, 'Another run of this project is still going. Wait for it or cancel it first.');
-    const link = await science.linkById(conn, run.project_id);
-    if (!link) throw httpError(404, 'The project this run belongs to is not there any more.');
-    const access = await projectAccess(coreApi, { id: Number(run.owner_id) }, req.params.id);
-    if (!access.canWrite) throw httpError(403, access.reason || 'Nothing can be started in this project.');
-    const project = { ...link, name: access.title, science: access };
-    const workspace = await storage.workspaceForWork(coreApi, req.user, access, link, { write: true });
-    if (!workspace.active) throw httpError(503, storage.unavailableText(workspace, { mine: false }));
-    const dir = runPath(workspace, project, run);
-    const script = path.join(dir, 'submit.sh');
-    const text = await readTextIfExists(workspace.path, script);
-    if (!text) throw httpError(409, 'The files of this run are not there any more, so it cannot be carried on.');
-    await workspaceFiles.writeFile(workspace.path, script, resumedScript(text), { mode: 0o755 });
-    const submitted = await slurm.submitJob(coreApi, tokenFor(req, run.owner_id), { workDir: dir, jobName: `ap-msa-P${link.project_number}`, projectId: storage.keepLinkInside(link) ? access.id : null });
-    if (!submitted.success && !submitted.mayBeQueued) throw httpError(502, slurm.refusalText(submitted));
-    const jobId = submitted.success ? String(submitted.jobId) : null;
-    // the run is going again: its end is not known, the counter is read from the same timings.tsv
-    await conn.query(
-      'UPDATE alphapulldown_msa_runs SET slurm_job_id = ?, state = ?, started_at = NULL, ended_at = NULL WHERE id = ?',
-      [jobId, jobId ? 'PENDING' : UNKNOWN_STATE, run.id]
-    );
-    const itemWarning = await listRun(req, project, run.id, jobId ? 'PENDING' : UNKNOWN_STATE);
-    if (!jobId) return res.status(502).json({ error: `${slurm.refusalText(submitted)}\n${UNKNOWN_TEXT}`, id: Number(run.id) });
-    res.json(itemWarning ? { id: Number(run.id), itemWarning } : { id: Number(run.id) });
+    const { project, ownerId, token } = await contextOf(conn, req, seen, run);
+    await launchRun(req, res, conn, project, { existing: run, ownerId, token, redo: false });
   }));
 
   // Asks Slurm where an unfinished run is and stores the answer. A Slurm
@@ -597,11 +621,11 @@ module.exports = function buildRouter(coreApi) {
 
   // POST /api/alphapulldown/projects/:id/msa/runs/:runId/cancel
   router.post('/projects/:id/msa/runs/:runId/cancel', auth, page('alphapulldown'), withConn('Failed to cancel the run', async (req, res, conn) => {
-    const project = await requireProject(conn, req);
+    const project = await openOwnLink(coreApi, conn, req, { write: false });
     const run = await requireRun(conn, req, project, { write: true });
     if (plan.isTerminalState(run.state)) throw httpError(409, 'This run has already finished.');
     if (!run.slurm_job_id) throw httpError(409, run.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'This run was never submitted.');
-    const result = await slurm.cancelJob(coreApi, req.headers.authorization, run.slurm_job_id);
+    const result = await slurm.cancelJob(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id);
     if (!result.success) throw httpError(502, `The Slurm module could not cancel the job: ${result.error}`);
     res.json({ success: true, alreadyFinished: !!result.alreadyFinished });
   }));

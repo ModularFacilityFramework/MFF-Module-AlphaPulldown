@@ -87,7 +87,7 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
           <span className={own.cardLabel}>Disk (estimate)</span>
           <span>{`${formatBytes(e.bytes)}${e.sizeBasis === 'guess' ? ' (a rough guess)' : ''}`}</span>
           <span className={own.cardLabel}>Jobs</span>
-          <span>{`${count(preview.jobs)}, ${preview.cpusPerJob} CPUs and ${preview.memory} each, partition ${preview.partition} (lowest priority: other jobs go first)${preview.cpusFree === null ? '' : `; ${count(preview.cpusFree)} CPUs free now`}; run as the facility's service account`}</span>
+          <span>{`${count(preview.jobs)}, ${preview.cpusPerJob} CPUs and ${preview.memory} each, partition ${preview.partition}${preview.cpusFree === null ? '' : `; ${count(preview.cpusFree)} CPUs free now`}; run as the facility's service account`}</span>
           <span className={own.cardLabel}>Templates up to</span>
           <span>
             <DayInput id="alphapulldown-features-templates" label="Templates up to" value={chosen || preview.maxTemplateDate} onChange={choose} disabled={going} />{' '}
@@ -100,12 +100,14 @@ function FeaturePanel({ api, proteomeId, run, readOnly, onChanged }) {
       {wrongDate && <div className="mff-warning">Write the template date as day, month and year (DD/MM/YYYY).</div>}
       {preview && preview.problems.map(p => <div key={p} className="mff-warning">{p}</div>)}
       <p>
-        <button type="button" className="mff-btn mff-btn-primary" disabled={blocked || preview.toDo + preview.reused === 0} onClick={() => start(null)}>
-          {going ? 'Running…' : !preview ? 'Precompute' : preview.toDo === 0 && preview.reused > 0 ? `Copy ${count(preview.reused)} proteins` : `Precompute ${count(preview.toDo)} proteins`}
-        </button>{' '}
-        <button type="button" className="mff-btn" disabled={blocked} onClick={() => start(20)}>Timing test (20 proteins)</button>{' '}
-        {detail && going && <button type="button" className="mff-btn mff-btn-danger" disabled={readOnly || busy || state === 'stopping' || !detail.canStop} onClick={() => act(() => api.post(`${URL}/${runId}/stop`))}>Stop</button>}
-        {detail && !going && state !== 'finished' && <button type="button" className="mff-btn" disabled={readOnly || busy} onClick={() => act(() => api.post(`${URL}/${runId}/resume`))}>Resume (missing and failed only)</button>}
+        {!runId && (
+          <>
+            <button type="button" className="mff-btn mff-btn-primary" disabled={blocked || preview.toDo + preview.reused === 0} onClick={() => start(null)}>Run</button>{' '}
+            <button type="button" className="mff-btn" disabled={blocked} onClick={() => start(20)}>Timing test (20 proteins)</button>{' '}
+          </>
+        )}
+        {detail && going && <button type="button" className="mff-btn mff-btn-danger" disabled={readOnly || busy || state === 'stopping' || !detail.canStop} onClick={() => act(() => api.post(`${URL}/${runId}/stop`))}>Cancel</button>}
+        {detail && !going && state !== 'finished' && <button type="button" className="mff-btn" disabled={readOnly || busy} onClick={() => act(() => api.post(`${URL}/${runId}/resume`))}>Restart</button>}
       </p>
       {detail && (
         <>
