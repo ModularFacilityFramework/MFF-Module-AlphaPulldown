@@ -195,18 +195,25 @@ module.exports = function createFeatureRuns(coreApi, db) {
     "DELETE FROM alphapulldown_feature_job_inputs WHERE job_id IN (SELECT id FROM alphapulldown_feature_jobs WHERE run_id = ? AND state IN ('NOT_SENT', 'REFUSED'))", [runId]
   ));
 
-  // One run at a time: a run sends its jobs only when no earlier run (the one
-  // whose first job still to end or to send was made first) has any left.
-  async function earlierRunBusy(runId) {
+  // Runs go in turn (the one whose first job still to end or to send was made
+  // first): a run has the places the others leave, after their jobs in Slurm and
+  // the jobs earlier runs have still to send, so one window is queued in all.
+  async function placesOfOtherRuns(runId) {
     const rows = await db(conn => conn.query(
-      "SELECT j.run_id, j.id, j.state, j.slurm_job_id FROM alphapulldown_feature_jobs j JOIN alphapulldown_feature_runs r ON r.id = j.run_id WHERE r.status <> 'stopped' AND j.state NOT IN ('COMPLETED', 'NOT_SENT', 'REFUSED')"
+      "SELECT j.run_id, j.id, j.state, j.slurm_job_id, j.ingested FROM alphapulldown_feature_jobs j JOIN alphapulldown_feature_runs r ON r.id = j.run_id WHERE r.status <> 'stopped' AND j.state NOT IN ('COMPLETED', 'NOT_SENT', 'REFUSED')"
     ));
+    const live = rows.filter(runPlan.isLive);
     const first = new Map();
-    for (const j of rows.filter(runPlan.isLive)) {
+    for (const j of live) {
       if (!first.has(Number(j.run_id)) || Number(j.id) < first.get(Number(j.run_id))) first.set(Number(j.run_id), Number(j.id));
     }
     const mine = first.get(Number(runId));
-    return [...first].some(([id, at]) => id !== Number(runId) && (mine === undefined || at < mine));
+    return live.filter(j => {
+      const other = Number(j.run_id);
+      if (other === Number(runId)) return false;
+      if (j.state === 'WAITING') return mine === undefined || first.get(other) < mine;
+      return !j.ingested;
+    }).length;
   }
 
   // Takes back jobs that were prepared and never accepted: their rows and folders.
@@ -260,11 +267,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
       let refused = '';
       const seen = {};
       let deferred = 0;
-      // only one run goes at a time: this one waits for the runs before it
-      if (waiting.length > 0 && await earlierRunBusy(runId)) {
-        tell('');
-        return;
-      }
+      if (waiting.length > 0) room -= await placesOfOtherRuns(runId);
       for (const job of waiting) {
         const [run] = await db(conn => conn.query('SELECT status FROM alphapulldown_feature_runs WHERE id = ?', [runId]));
         if (!run || run.status === 'stopped' || refused) {
@@ -722,7 +725,12 @@ module.exports = function createFeatureRuns(coreApi, db) {
       const dir = path.join(libraryDir, job.run_dir);
       const own = file => files.readFile(libraryDir, path.join(dir, file), 'utf8', { maxBytes: MAX_TIMINGS_BYTES });
       try {
-        const sets = (await own('sets.txt')).split('\n').filter(Boolean);
+        // (a job not sent yet may have no folder: it is turned once it has one)
+        const listed = await own('sets.txt').catch(err => {
+          if (err.code === 'ENOENT') return '';
+          throw err;
+        });
+        const sets = listed.split('\n').filter(Boolean);
         if (sets.length !== 1 || sets[0] === storeDir) continue;
         const names = (await own('msa_names.txt')).split('\n').filter(Boolean);
         const records = new Map(parseFasta(await own('msa_input.fasta')).map(r => [r.header, r.sequence]));

@@ -1,6 +1,7 @@
-// A run with hundreds of jobs does not fill the queue ahead of the other runs,
-// and a job that cannot set its environment up looks again in place, then
-// fails: nothing is put back in the queue by the module (order of 10/12/2026).
+// A run has a window of jobs in Slurm at once (how runs share it is in
+// precomputeOneByOne.test.js), and a job that cannot set its environment up
+// looks again in place, then fails: nothing is put back in the queue by the
+// module (order of 10/12/2026).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -74,30 +75,6 @@ test('a run has only a window of jobs in Slurm (waiting or running); the rest wa
     await runs.send(1);
     assert.strictEqual(count('PENDING'), runPlan.QUEUE_WINDOW);
     assert.strictEqual(count('WAITING'), W + 10 - W - 10);
-  } finally {
-    fs.rmSync(library, { recursive: true, force: true });
-  }
-});
-
-test('another run\'s jobs are not behind this run\'s hundreds of jobs: each run has its own window', async () => {
-  const { library, rows, conn } = fakeLibrary(400, [3]);
-  // run 1 has 8 jobs to send
-  for (let i = 0; i < 8; i += 1) {
-    const dir = path.join('precompute-runs', `run-1-batch-${1000 + i}`);
-    fs.mkdirSync(path.join(library, dir), { recursive: true });
-    rows.push({ id: 1000 + i, run_id: 1, user_id: 1, state: 'WAITING', run_dir: dir, slurm_job_id: null, message: '' });
-  }
-  const order = [];
-  const coreApi = { callModuleAsUser: async (u, m, method, route, opts) => { order.push(path.basename(opts.body.workDir)); return { ok: true, data: { jobId: order.length } }; } };
-  const runs = createFeatureRuns(coreApi, fn => fn(conn));
-  try {
-    await runs.send(3);
-    await runs.send(1);
-    const queued = order.length;
-    // what was in the queue ahead of run 1's last job: at most one window of the big run
-    assert.strictEqual(order.filter(d => d.startsWith('run-3-')).length, runPlan.QUEUE_WINDOW);
-    assert.strictEqual(order.filter(d => d.startsWith('run-1-')).length, 8);
-    assert.strictEqual(queued, runPlan.QUEUE_WINDOW + 8);
   } finally {
     fs.rmSync(library, { recursive: true, force: true });
   }

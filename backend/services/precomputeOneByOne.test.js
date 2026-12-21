@@ -1,5 +1,5 @@
 // The precompute searches one protein in each Slurm job, writes a job's folder
-// only when it is about to be sent, and sends one run at a time (order of 21/12/2026).
+// only when it is about to be sent, and sends the runs in turn (order of 21/12/2026).
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -87,12 +87,12 @@ test('only the first jobs get their folder at once; the others have it written w
   }
 });
 
-test('one run at a time: a run sends nothing while an earlier run has jobs left, and goes when it has none', async () => {
+test('runs go in turn: a later run has only the places an earlier run leaves, without waiting for it to finish', async () => {
   const library = fs.mkdtempSync(path.join(os.tmpdir(), 'apone-'));
   siteConfig.init({ getModuleConfig: () => ({ LIBRARY_DIR: library, GENETIC_DB_DIR: '/db' }) });
   const { jobs, conn } = fakeDatabase();
-  for (const runId of [3, 4]) {
-    for (let i = 0; i < 3; i += 1) {
+  for (const [runId, count] of [[3, W + 5], [4, 8]]) {
+    for (let i = 0; i < count; i += 1) {
       const id = jobs.length + 1;
       const dir = path.join('precompute-runs', `run-${runId}-batch-${id}`);
       fs.mkdirSync(path.join(library, dir), { recursive: true });
@@ -102,17 +102,41 @@ test('one run at a time: a run sends nothing while an earlier run has jobs left,
   const sent = [];
   const coreApi = { callModuleAsUser: async (u, m, method, route, opts) => { sent.push(path.basename(opts.body.workDir)); return { ok: true, data: { jobId: 100 + sent.length } }; } };
   const runs = createFeatureRuns(coreApi, fn => fn(conn));
+  const of = runId => sent.filter(d => d.startsWith(`run-${runId}-`)).length;
+  const end = count => jobs.filter(j => j.run_id === 3 && j.state === 'PENDING').slice(0, count).forEach(j => { j.state = 'COMPLETED'; });
   try {
     await runs.send(4);
-    assert.strictEqual(sent.length, 0, 'run 4 waits for run 3');
+    assert.strictEqual(sent.length, 0, 'run 3 has more to send than there are places');
     await runs.send(3);
-    assert.strictEqual(sent.length, 3);
+    assert.strictEqual(of(3), W);
+    end(8);
     await runs.send(4);
-    assert.strictEqual(sent.length, 3, 'run 3 still has jobs in Slurm');
-    jobs.filter(j => j.run_id === 3).forEach(j => { j.state = 'COMPLETED'; });
+    assert.strictEqual(of(4), 3, 'five places are kept for what run 3 has still to send');
+    await runs.send(3);
+    assert.strictEqual(of(3), W + 5);
+    end(W - 4);
+    // run 3 still has jobs in Slurm, and nothing left to send
     await runs.send(4);
-    assert.strictEqual(sent.length, 6);
+    assert.strictEqual(of(4), 8);
   } finally {
+    fs.rmSync(library, { recursive: true, force: true });
+  }
+});
+
+test('a job with no folder yet is left alone, without a word, when jobs are turned to the shared store', async () => {
+  const library = fs.mkdtempSync(path.join(os.tmpdir(), 'apone-'));
+  siteConfig.init({ getModuleConfig: () => ({ LIBRARY_DIR: library, GENETIC_DB_DIR: '/db' }) });
+  const { jobs, conn } = fakeDatabase();
+  jobs.push({ id: 1, run_id: 3, user_id: 1, state: 'WAITING', ingested: 0, mode: 'features', run_dir: path.join('precompute-runs', 'run-3-batch-1'), slurm_job_id: null });
+  const runs = createFeatureRuns({}, fn => fn({ query: async sql => (sql.includes("mode = 'features'") ? jobs : conn.query(sql)) }));
+  const logged = [];
+  const error = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  try {
+    assert.strictEqual(await runs.retarget(library, path.join(library, 'features', 'msa_v1_00000000'), {}), 0);
+    assert.deepStrictEqual(logged, []);
+  } finally {
+    console.error = error;
     fs.rmSync(library, { recursive: true, force: true });
   }
 });
