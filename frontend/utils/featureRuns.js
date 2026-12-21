@@ -2,7 +2,7 @@
 import { count } from './libraryFormat';
 
 export const STATE_WORDS = {
-  running: 'running', stopping: 'stopping', stopped: 'stopped', finished: 'finished', interrupted: 'interrupted'
+  running: 'running', stopping: 'cancelling', stopped: 'cancelled', finished: 'finished', interrupted: 'interrupted'
 };
 export const isGoing = run => !!run && (run.state === 'running' || run.state === 'stopping');
 

@@ -143,7 +143,7 @@ test('the progress line counts each protein once, and the jobs apart', () => {
   assert.strictEqual(progressText(run),
     'Features running. Proteins: 0 done, 41 in progress, 5,421 waiting, 0 failed · SLURM jobs: 41 running, 155 queued (each job does about 28 proteins)');
   const stopped = { state: 'stopped', counts: { total: 20, done: 5, running: 0, failed: 1, left: 14 }, jobs: runPlan.jobCounts([]) };
-  assert.strictEqual(progressText(stopped), 'Features stopped. Proteins: 5 done, 14 left, 1 failed');
+  assert.strictEqual(progressText(stopped), 'Features cancelled. Proteins: 5 done, 14 left, 1 failed');
 });
 
 test('the end of a run follows the jobs, their proteins and the measured times', () => {

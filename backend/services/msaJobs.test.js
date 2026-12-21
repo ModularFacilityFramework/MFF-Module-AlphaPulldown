@@ -77,3 +77,18 @@ test('the run is over when every job is', async () => {
   w.slurmState[102] = 'COMPLETED';
   assert.equal(await w.service.step(w.run, { force: true }), 'COMPLETED');
 });
+
+test('a cancelled run reads Cancelling until every job has really ended in Slurm, and sends nothing meanwhile', async () => {
+  const w = world(4, { room: 2 });
+  await w.service.step(w.run, { force: true });
+  assert.equal(w.sent.length, 2);
+  // the cancel: unsent jobs dropped, the run waits for Slurm
+  w.run.state = 'CANCELLING';
+  w.jobs.filter(j => j.state === 'WAITING').forEach(j => { j.state = 'CANCELLED'; });
+  assert.equal(await w.service.step(w.run, { force: true }), 'CANCELLING');
+  assert.equal(w.sent.length, 2);
+  w.slurmState[101] = 'CANCELLED';
+  assert.equal(await w.service.step(w.run, { force: true }), 'CANCELLING');
+  w.slurmState[102] = 'CANCELLED';
+  assert.equal(await w.service.step(w.run, { force: true }), 'CANCELLED');
+});

@@ -465,9 +465,17 @@ module.exports = function buildRouter(coreApi) {
       // A run still going as ONE Slurm job (the way runs were made before) is changed to a job for each protein: its job
       // is ended and the run goes on from what it had done. A run that already has its jobs is never restarted while it goes.
       const oneJob = run.slurm_job_id && (await jobs.summary(run.id)).total === 0;
-      if (!oneJob) throw httpError(409, 'This run is still going. Cancel it first.');
+      if (!oneJob) throw httpError(409, run.state === 'CANCELLING' ? 'This run is still being cancelled. Restart is possible when every job has ended.' : 'This run is still going. Cancel it first.');
       const ended = await slurm.cancelJob(coreApi, token, run.slurm_job_id);
       if (!ended.success) throw httpError(502, `The Slurm module could not end the run's job: ${ended.error}`);
+      // the files are written only when Slurm says the job has really ended
+      let over = !!ended.alreadyFinished;
+      for (let at = 0; !over && at < 20; at += 1) {
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        const status = await slurm.getJobStatus(coreApi, token, run.slurm_job_id);
+        over = (status.success && plan.isTerminalState(String(status.state || ''))) || (!status.success && status.status === 404);
+      }
+      if (!over) throw httpError(409, "The run's job is still ending in Slurm. Restart again in a minute.");
       await conn.query("UPDATE alphapulldown_msa_runs SET state = 'CANCELLED', ended_at = NOW() WHERE id = ?", [run.id]);
     }
     await launchRun(req, res, conn, project, { existing: run, ownerId, token, redo: false });
@@ -497,7 +505,8 @@ module.exports = function buildRouter(coreApi) {
     if (!status.success) return { run, statusError: status.error || 'Slurm status unavailable' };
     const next = {
       ...run,
-      state: String(status.state || run.state).slice(0, 30),
+      // asked to cancel: it reads Cancelling until Slurm says the job has ended
+      state: run.state === 'CANCELLING' && !plan.isTerminalState(String(status.state || '')) ? 'CANCELLING' : String(status.state || run.state).slice(0, 30),
       started_at: toDate(status.startedAt) || run.started_at,
       ended_at: toDate(status.endedAt) || run.ended_at
     };
@@ -714,14 +723,18 @@ module.exports = function buildRouter(coreApi) {
     if (plan.isTerminalState(run.state)) throw httpError(409, 'This run has already finished.');
     if (!run.slurm_job_id) {
       if ((await jobs.summary(run.id)).total > 0) {
+        if (run.state === 'CANCELLING') return res.json({ success: true });
         const failures = await jobs.cancel(run);
         if (failures.length > 0) throw httpError(502, `The Slurm module could not cancel: ${failures.slice(0, 3).join('; ')}`);
+        // the jobs are asked again now, so a run whose jobs have already ended shows it at once
+        await jobs.step({ ...run, state: 'CANCELLING' }, { force: true });
         return res.json({ success: true });
       }
       throw httpError(409, run.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'This run was never submitted.');
     }
     const result = await slurm.cancelJob(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id);
     if (!result.success) throw httpError(502, `The Slurm module could not cancel the job: ${result.error}`);
+    if (!result.alreadyFinished) await conn.query("UPDATE alphapulldown_msa_runs SET state = 'CANCELLING' WHERE id = ?", [run.id]);
     res.json({ success: true, alreadyFinished: !!result.alreadyFinished });
   }));
 
