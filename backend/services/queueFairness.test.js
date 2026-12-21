@@ -48,8 +48,10 @@ function fakeLibrary(jobCount, runs) {
   return { library, rows, conn };
 }
 
+const W = runPlan.QUEUE_WINDOW;
+
 test('a run has only a window of jobs in Slurm (waiting or running); the rest wait and follow as those end', async () => {
-  const { library, rows, conn } = fakeLibrary(60, [1]);
+  const { library, rows, conn } = fakeLibrary(W + 10, [1]);
   let slurmId = 100;
   const coreApi = { callModuleAsUser: async () => ({ ok: true, data: { jobId: ++slurmId } }) };
   const runs = createFeatureRuns(coreApi, fn => fn(conn));
@@ -57,7 +59,7 @@ test('a run has only a window of jobs in Slurm (waiting or running); the rest wa
     await runs.send(1);
     const count = state => rows.filter(r => r.state === state).length;
     assert.strictEqual(count('PENDING'), runPlan.QUEUE_WINDOW);
-    assert.strictEqual(count('WAITING'), 60 - runPlan.QUEUE_WINDOW);
+    assert.strictEqual(count('WAITING'), W + 10 - W);
     // nothing more while they all wait
     await runs.send(1);
     assert.strictEqual(count('PENDING'), runPlan.QUEUE_WINDOW);
@@ -66,12 +68,12 @@ test('a run has only a window of jobs in Slurm (waiting or running); the rest wa
     await runs.send(1);
     assert.strictEqual(count('PENDING'), runPlan.QUEUE_WINDOW - 10);
     assert.strictEqual(count('RUNNING'), 10);
-    assert.strictEqual(count('WAITING'), 60 - runPlan.QUEUE_WINDOW);
+    assert.strictEqual(count('WAITING'), W + 10 - W);
     // ten end: ten more go
     rows.filter(r => r.state === 'RUNNING').forEach(r => { r.state = 'COMPLETED'; });
     await runs.send(1);
     assert.strictEqual(count('PENDING'), runPlan.QUEUE_WINDOW);
-    assert.strictEqual(count('WAITING'), 60 - runPlan.QUEUE_WINDOW - 10);
+    assert.strictEqual(count('WAITING'), W + 10 - W - 10);
   } finally {
     fs.rmSync(library, { recursive: true, force: true });
   }

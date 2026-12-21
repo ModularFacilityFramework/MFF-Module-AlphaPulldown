@@ -49,6 +49,8 @@ function fakeDatabase(runStatus = {}) {
   return { jobs, inputs, conn };
 }
 
+const W = runPlan.QUEUE_WINDOW;
+
 test('only the first jobs get their folder at once; the others have it written when they are sent, and then forget their input', async () => {
   const library = fs.mkdtempSync(path.join(os.tmpdir(), 'apone-'));
   siteConfig.init({ getModuleConfig: () => ({ LIBRARY_DIR: library, GENETIC_DB_DIR: '/db' }) });
@@ -61,20 +63,20 @@ test('only the first jobs get their folder at once; the others have it written w
     const setDir = path.join(library, 'features', 'set');
     fs.mkdirSync(setDir, { recursive: true });
     const settings = { msa_cpus_per_task: 8, msa_mem: '16G', msa_time: '2:00:00', msa_partition: 'msa', msa_qos: 'msa', data_dir: '/db', env_manager: 'none', env_name: '' };
-    const ids = await runs.prepareJobs({ run: { id: 3 }, proteins: proteins(120), libraryDir: library, setDir, settings, user: { id: 1 }, method: 'af3', hardware: 'cpu/8cpu' });
-    assert.strictEqual(ids.length, 120);
+    const ids = await runs.prepareJobs({ run: { id: 3 }, proteins: proteins(W * 2 + 20), libraryDir: library, setDir, settings, user: { id: 1 }, method: 'af3', hardware: 'cpu/8cpu' });
+    assert.strictEqual(ids.length, W * 2 + 20);
     assert.ok(jobs.every(j => JSON.parse(j.names_json).length === 1));
     const written = jobs.filter(j => fs.existsSync(path.join(library, j.run_dir, 'submit.sh')));
     assert.strictEqual(written.length, 50);
-    assert.strictEqual(inputs.size, 70);
+    assert.strictEqual(inputs.size, W * 2 + 20 - 50);
     // the first window goes; a later job that is sent gets its folder then
     await runs.send(3);
     assert.strictEqual(sent.length, runPlan.QUEUE_WINDOW);
-    jobs.slice(0, 25).forEach(j => { j.state = 'COMPLETED'; });
+    jobs.slice(0, W).forEach(j => { j.state = 'COMPLETED'; });
     await runs.send(3);
-    jobs.slice(25, 50).forEach(j => { j.state = 'COMPLETED'; });
+    jobs.slice(W, W * 2).forEach(j => { j.state = 'COMPLETED'; });
     await runs.send(3);
-    const last = jobs.find(j => j.slurm_job_id && fs.existsSync(path.join(library, j.run_dir, 'submit.sh')) && j.id > 50);
+    const last = jobs.find(j => j.slurm_job_id && fs.existsSync(path.join(library, j.run_dir, 'submit.sh')) && j.id > W + 50);
     assert.ok(last, 'a later job was written and sent');
     assert.ok(!inputs.has(last.id));
     const script = fs.readFileSync(path.join(library, last.run_dir, 'submit.sh'), 'utf8');

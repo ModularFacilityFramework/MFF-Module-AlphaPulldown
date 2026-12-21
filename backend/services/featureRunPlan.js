@@ -11,7 +11,7 @@ const MAX_JOB_SECONDS = 7 * 86400;
 // A run has at most this many jobs in Slurm at once (waiting or running); the
 // rest are sent as those end. Each protein is a job of its own, so without it a
 // proteome would put thousands of jobs in the queue.
-const QUEUE_WINDOW = 50;
+const QUEUE_WINDOW = 200;
 // Until this site has measured its own: labelled as a rough guess on screen.
 const GUESS_SECONDS = 15 * 60;
 const GUESS_BYTES = 2 * 1024 * 1024;
