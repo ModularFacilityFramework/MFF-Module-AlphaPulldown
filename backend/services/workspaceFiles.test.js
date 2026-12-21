@@ -94,3 +94,16 @@ test('a folder where a file is expected is refused', async t => {
   const { root, run } = layout(t);
   await assert.rejects(files.readFile(root, run, 'utf8'), isRefusal);
 });
+
+test('a file is replaced by renaming a new one over it: a job that has the old one open keeps it, the mode stays, nothing is left behind', async t => {
+  const { root, run } = layout(t);
+  const file = path.join(run, 'run_one.sh');
+  await files.writeFile(root, file, 'old script', { mode: 0o755 });
+  const open = fs.openSync(file, 'r');
+  t.after(() => { try { fs.closeSync(open); } catch (err) { /* closed */ } });
+  await files.writeFile(root, file, 'new script', { mode: 0o644 });
+  assert.strictEqual(fs.readFileSync(file, 'utf8'), 'new script');
+  assert.strictEqual(fs.readFileSync(open, 'utf8'), 'old script');
+  assert.strictEqual(fs.statSync(file).mode & 0o777, 0o755);
+  assert.deepStrictEqual(fs.readdirSync(run), ['run_one.sh']);
+});

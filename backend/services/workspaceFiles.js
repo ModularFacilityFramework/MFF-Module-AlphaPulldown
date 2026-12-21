@@ -99,17 +99,54 @@ async function readFile(root, file, encoding, { maxBytes = MAX_BYTES } = {}) {
   }
 }
 
+// A file that a job may still have open (a script of a run just cancelled, on a folder shared with the nodes) is
+// busy for a moment: opening it for writing fails with these.
+const BUSY = ['EAGAIN', 'EBUSY', 'ETXTBSY', 'ESTALE'];
+const TRIES = 6;
+const WAIT_MS = 500;
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 // As fs.writeFile: `mode` applies when the file is new, less the process's
-// umask; with `exact` the file ends up with just that mode.
+// umask; with `exact` the file ends up with just that mode. The new content is written under another name and
+// renamed over the old file, so a file a job still has open is never written into (it keeps what it read), and
+// a busy moment is waited out a few times before the error is given.
 async function writeFile(root, file, content, { mode = 0o644, exact = false } = {}) {
   await assertInside(root, file);
-  const handle = await openOrdinary(root, file, constants.O_WRONLY | constants.O_CREAT, mode);
+  let last;
+  for (let attempt = 1; attempt <= TRIES; attempt += 1) {
+    try {
+      return await writeOnce(root, file, content, { mode, exact });
+    } catch (err) {
+      if (!BUSY.includes(err.code)) throw err;
+      last = err;
+      if (attempt < TRIES) await pause(WAIT_MS * attempt);
+    }
+  }
+  throw Object.assign(httpError(503, `The file ${path.basename(file)} is busy (a job may still have it open), so it could not be written. Wait a minute and try again.`), { code: last.code });
+}
+
+async function writeOnce(root, file, content, { mode, exact }) {
+  const before = await fs.lstat(file).catch(err => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  // what was refused before is refused now: a link, anything but an ordinary file, a file with a second name
+  if (before && (!before.isFile() || before.nlink > 1)) throw refused();
+  const keep = before && !exact ? before.mode & 0o7777 : mode;
+  const temp = path.join(path.dirname(file), `.new.${process.pid}.${Math.random().toString(36).slice(2, 10)}.${path.basename(file).slice(0, 100)}`);
+  const handle = await openOrdinary(root, temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, keep);
   try {
-    await handle.truncate(0);
-    await handle.writeFile(content, 'utf8');
-    if (exact) await handle.chmod(mode);
-  } finally {
-    await handle.close();
+    try {
+      await handle.writeFile(content, 'utf8');
+      await handle.chmod(before && !exact ? keep : (exact ? mode : keep & ~process.umask()));
+    } finally {
+      await handle.close();
+    }
+    await assertInside(root, file);
+    await fs.rename(temp, file);
+  } catch (err) {
+    await fs.rm(temp, { force: true }).catch(() => {});
+    throw err;
   }
 }
 

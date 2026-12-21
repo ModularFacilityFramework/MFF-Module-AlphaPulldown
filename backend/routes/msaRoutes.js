@@ -432,6 +432,9 @@ module.exports = function buildRouter(coreApi) {
         await conn.query('DELETE FROM alphapulldown_msa_runs WHERE id = ?', [runId]);
         await workspaceFiles.remove(info.workspace.path, dir, { recursive: true, force: true }).catch(() => {});
       }
+      // a restart that fails leaves the run as it was, so it can be restarted again
+      if (existing && !err.status) console.error(`[alphapulldown] Failed to restart the run: ${err.stack || err.message}`);
+      if (existing && !err.status) throw httpError(500, `The run could not be restarted: ${err.message}. Nothing was started; the run is as it was, so Restart can be tried again.`);
       throw err;
     }
     // From here on jobs may exist: the record and its folder stay. The first jobs go to Slurm now, the rest as room comes.
