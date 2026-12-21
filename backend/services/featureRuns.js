@@ -20,6 +20,7 @@ const msaStore = require('./msaStore');
 const reuse = require('./featureReuse');
 const store = require('./libraryStore');
 const siteConfig = require('./siteConfig');
+const claimWatch = require('./claimWatch');
 const serviceSettings = require('./serviceSettings');
 const { parseFasta } = require('./fastaTools');
 const retryRule = require('./featureRetry');
@@ -118,6 +119,8 @@ module.exports = function createFeatureRuns(coreApi, db) {
   // when they are about to be sent (see materialise), so starting a proteome of
   // thousands of proteins does not write a hundred thousand files in one request.
   const FOLDERS_NOW = 50;
+  // jobs left waiting because another job searches their protein: looked at this many in one go
+  const MAX_DEFERRED = 200;
   const INPUT_CHUNK = 100;
 
   // Writes a job's folder from what it was prepared with.
@@ -217,6 +220,21 @@ module.exports = function createFeatureRuns(coreApi, db) {
     }
   }
 
+  // Is every sequence of this job being searched by another job now? (A job with something of its own to search is sent.)
+  async function claimedElsewhere(job, workDir, seen) {
+    const libraryDir = siteConfig.libraryDir();
+    const claimFiles = await claimWatch.claimFilesOfFolder(libraryDir, workDir).catch(() => []);
+    if (claimFiles.length === 0) return false;
+    const ids = async () => {
+      if (seen.ids === undefined) seen.ids = await queueOf(job.user_id).then(queue => (queue ? new Set(queue.jobs.map(q => q.jobId)) : null)).catch(() => null);
+      return seen.ids;
+    };
+    for (const file of claimFiles) {
+      if (!await claimWatch.isClaimed(libraryDir, file, { queueIds: ids })) return false;
+    }
+    return true;
+  }
+
   // Sends the run's waiting jobs, one after another. The first refusal ends it:
   // the rest would be refused too. onFirst is told what the first answer was
   // ({ refused: '' or why }) while the others are still being sent.
@@ -238,6 +256,8 @@ module.exports = function createFeatureRuns(coreApi, db) {
       // Only as many as the queue has room for; the rest stay WAITING and go as these start.
       let room = runPlan.queueRoom(all, siteConfig.precomputeAtOnce());
       let refused = '';
+      const seen = {};
+      let deferred = 0;
       // only one run goes at a time: this one waits for the runs before it
       if (waiting.length > 0 && await earlierRunBusy(runId)) {
         tell('');
@@ -258,6 +278,12 @@ module.exports = function createFeatureRuns(coreApi, db) {
           refused = 'The job folder in the shared library could not be read.';
           await setState(job.id, 'REFUSED', refused);
           tell(refused);
+          continue;
+        }
+        // another job (of any run) is searching this protein: this one is not sent now, and goes when that is over
+        if (await claimedElsewhere(job, workDir, seen)) {
+          deferred += 1;
+          if (deferred >= MAX_DEFERRED) break;
           continue;
         }
         const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', '/external/jobs', {

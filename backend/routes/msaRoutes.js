@@ -422,10 +422,14 @@ module.exports = function buildRouter(coreApi) {
           index: item.index
         });
         await workspaceFiles.writeFile(info.workspace.path, path.join(work, 'submit.sh'), script, { mode: 0o755 });
-        rows.push({ index: item.index, length: item.length, workDir: work });
+        // where the claim on this sequence is, when it is built into a shared folder
+        const target = (files['msa_targets.txt'] || '').split('\n')[item.index - 1];
+        const stem = (files['msa_stems.txt'] || '').split('\n')[item.index - 1];
+        rows.push({ index: item.index, length: item.length, workDir: work, claimFile: target && stem && target !== info.featuresDir ? path.join(target, '.locks', `${stem}.claim`) : '' });
       }
       await jobs.forget(runId);
       await jobs.add(runId, rows, { jobName: slug, scienceProjectId: science_project_id });
+      await jobs.addClaims(runId, rows);
     } catch (err) {
       if (!existing) {
         await jobs.forget(runId).catch(() => {});

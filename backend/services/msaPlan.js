@@ -365,6 +365,72 @@ const OOM_HELPERS = [
 // moment compute it once. Every protein ends up linked into the project's
 // features folder. It exits non-zero when the search failed, so the job as a
 // whole ends FAILED if any did.
+// One claim for each sequence in the shared store, however many jobs of whatever run reach it at the same time: the
+// job that makes the claim file `.locks/<stem>.claim` (written whole under another name, then linked into place, so
+// it is made by one job only) searches; any other waits for its features, or for the claim to go stale (its job is
+// no longer in Slurm), and then does not search a sequence that has its features. The sender looks at the same files.
+const CLAIM_LINES = [
+  '# One search for each sequence, ever: the claim file says which job has it.',
+  'claim="$out/.locks/$stem.claim"',
+  'claim_id() { local text; text=$(sed -n -e "1p" "$claim" 2> /dev/null) || return 0; set -- $text; case "${1:-}" in *[!0-9]*) ;; *) printf \'%s\' "${1:-}" ;; esac; }',
+  'release_claim() { [ "$claimed" = 1 ] || return 0; [ "$(claim_id)" = "$job" ] && rm -f -- "$claim"; claimed=0; return 0; }',
+  // live: Slurm still has the job; when Slurm cannot say, a claim younger than a job may run
+  'claim_live() {',
+  '  local id state answer age',
+  '  id=$(claim_id)',
+  '  [ -n "$id" ] && [ "$id" != "$job" ] || return 1',
+  '  if command -v squeue > /dev/null 2>&1; then',
+  '    if answer=$(squeue -h -j "$id" -o %T 2>&1); then',
+  '      for state in $answer; do case "$state" in PENDING|RUNNING|COMPLETING|CONFIGURING|SUSPENDED|REQUEUED|RESIZING|STOPPED|SIGNALING) return 0 ;; esac; done',
+  '      return 1',
+  '    fi',
+  '    case "$answer" in *[Ii]nvalid*) return 1 ;; esac',
+  '  fi',
+  '  age=$(( $(date +%s) - $(stat -c %Y -- "$claim" 2> /dev/null || echo 0) ))',
+  '  [ "$age" -lt "$(( limit > 0 ? limit + 600 : 90000 ))" ]',
+  '}',
+  'make_claim() {',
+  '  local part',
+  '  part=$(mktemp "$out/.locks/.claim.$job.XXXXXXXX") || return 1',
+  '  printf \'%s %s %s\\n\' "$job" "$node" "$(date +%s)" > "$part" && chmod 664 "$part" && ln -T -- "$part" "$claim" 2> /dev/null',
+  '  local code=$?',
+  '  rm -f -- "$part"',
+  '  [ "$code" -eq 0 ] && claimed=1',
+  '  return "$code"',
+  '}',
+  // a stale claim is taken over by one job at a time
+  'take_over() {',
+  '  local stale gate="$claim.takeover"',
+  '  stale=$(claim_id)',
+  '  [ -z "$(find "$gate" -maxdepth 0 -mmin +2 2> /dev/null)" ] || rmdir -- "$gate" 2> /dev/null',
+  '  mkdir -- "$gate" 2> /dev/null || return 1',
+  '  if [ "$(claim_id)" = "$stale" ]; then rm -f -- "$claim"; fi',
+  '  make_claim',
+  '  local code=$?',
+  '  rmdir -- "$gate" 2> /dev/null',
+  '  return "$code"',
+  '}',
+  'if [ "$out" != "$link" ] && [ -d "$out/.locks" ] && [ ! -L "$out/.locks" ]; then',
+  '  waited=0',
+  '  until make_claim; do',
+  '    have && skipped',
+  '    if ! claim_live; then take_over && break; fi',
+  '    [ "$waited" -ne 0 ] || echo "Another job (${stem}: $(claim_id)) is searching this sequence: waiting for its features." >> "logs/$i.log"',
+  '    sleep "${AP_CLAIM_WAIT:-20}"',
+  '    waited=$((waited + ${AP_CLAIM_WAIT:-20}))',
+  '    if [ "$limit" -gt 0 ] && [ "$waited" -gt "$((limit * 2))" ]; then',
+  '      echo "The job that was searching this sequence did not finish in time, so nothing was done." >> "logs/$i.log"',
+  '      now=$(date +%s)',
+  '      note 0 1 failed "$now" "$now"',
+  '      exit 1',
+  '    fi',
+  '  done',
+  // it may have been finished while the claim was being made
+  '  have && skipped',
+  'fi',
+  ''
+];
+
 function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
   const lines = [
     '#!/bin/bash',
@@ -422,7 +488,10 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     // A shared file appears whole or not at all, and one that is there is
     // never replaced: written under a hidden name, then linked into place.
     'tmp=',
-    'trap \'[ -z "$tmp" ] || rm -f -- "$tmp"\' EXIT',
+    'claimed=0',
+    'release_claim() { :; }',
+    // the claim on this sequence is let go however the job ends (a job killed outright leaves it, and it is taken over)
+    'trap \'[ -z "$tmp" ] || rm -f -- "$tmp"; release_claim\' EXIT',
     'trap \'exit 143\' TERM INT HUP',
     'publish() {',
     '  tmp=$(mktemp "$(dirname -- "$2")/.new.$job.XXXXXXXX") || return 1',
@@ -470,6 +539,7 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     '  mkdir -p "$dest"',
     'fi',
     '',
+    ...CLAIM_LINES,
     ...OOM_HELPERS,
     'kills=$(oom_kills)',
     'start=$(date +%s)',

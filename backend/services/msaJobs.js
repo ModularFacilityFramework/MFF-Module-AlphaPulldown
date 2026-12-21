@@ -5,12 +5,15 @@
 const plan = require('./msaPlan');
 const siteConfig = require('./siteConfig');
 const slurm = require('./slurmClient');
+const claimWatch = require('./claimWatch');
 
 const { toDate } = slurm;
 // a run's jobs are read from Slurm at most this often, whoever asks
 const LOOK_EVERY_MS = 5000;
 // jobs sent to Slurm, or cancelled, this many at a time
 const SEND_AT_ONCE = 10;
+// of the jobs waiting, no more than this many have their sequence's claim looked at in one step
+const MAX_CLAIM_LOOKS = 400;
 
 const RUNNING = ['RUNNING', 'COMPLETING', 'CONFIGURING'];
 // the words of a job that ended badly, worst first, for the state the run takes
@@ -61,7 +64,22 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
     }
   }
 
-  const forget = runId => db(conn => conn.query('DELETE FROM alphapulldown_msa_jobs WHERE run_id = ?', [runId]));
+  // rows with a claimFile: where the claim on that protein's sequence is (the sender looks there)
+  async function addClaims(runId, rows) {
+    const some = rows.filter(r => r.claimFile);
+    for (let at = 0; at < some.length; at += 200) {
+      const part = some.slice(at, at + 200);
+      await db(conn => conn.query(
+        `INSERT INTO alphapulldown_msa_job_claims (run_id, protein_index, claim_file) VALUES ${part.map(() => '(?, ?, ?)').join(', ')}`,
+        part.flatMap(r => [runId, r.index, r.claimFile])
+      ));
+    }
+  }
+
+  const forget = async runId => {
+    await db(conn => conn.query('DELETE FROM alphapulldown_msa_job_claims WHERE run_id = ?', [runId]));
+    await db(conn => conn.query('DELETE FROM alphapulldown_msa_jobs WHERE run_id = ?', [runId]));
+  };
 
   // Reads the live jobs, sends the waiting ones as far as the limit allows, and puts the run's state right.
   // Returns the run's new state (null when the run has no jobs of this kind).
@@ -137,6 +155,8 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
       let room = Math.max(0, atOnce() - jobs.filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state)).length);
       const cancelling = fresh.state === 'CANCELLING';
       const toSend = [];
+      const claimFiles = new Map((await db(conn => conn.query('SELECT protein_index, claim_file FROM alphapulldown_msa_job_claims WHERE run_id = ?', [runId]))).map(r => [r.protein_index, r.claim_file]));
+      let scanned = 0;
       for (const job of jobs.filter(j => j.state === 'WAITING')) {
         if (cancelling || !queue) break;
         const there = byName.get(`${job.job_name}-${job.protein_index}`);
@@ -149,6 +169,11 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
           continue;
         }
         if (room <= 0) continue;
+        // another job is searching this protein's sequence now: this one is not sent, and goes when that is over
+        if (scanned < MAX_CLAIM_LOOKS) {
+          scanned += 1;
+          if (await claimWatch.isClaimed(siteConfig.libraryDir(), claimFiles.get(job.protein_index), { queueIds: new Set(queue.keys()) })) continue;
+        }
         toSend.push(job);
         room -= 1;
       }
@@ -217,7 +242,7 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
     for (const run of rows) await step(run, { force: true });
   }
 
-  return { jobsOf, summary, add, forget, step, cancel, topUp, lastTrouble };
+  return { jobsOf, summary, add, addClaims, forget, step, cancel, topUp, lastTrouble };
 }
 
 module.exports = createMsaJobs;

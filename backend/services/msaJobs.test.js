@@ -1,4 +1,5 @@
 const test = require('node:test');
+const path = require('path');
 const assert = require('node:assert/strict');
 const createMsaJobs = require('./msaJobs');
 const plan = require('./msaPlan');
@@ -35,8 +36,10 @@ function world(count, { room = 3 } = {}) {
   const slurmState = {};
   const names = {};
   const strangers = [];
+  const claimRows = [];
   const db = async fn => fn({
     query: async (sql, params = []) => {
+      if (/FROM alphapulldown_msa_job_claims/.test(sql)) return claimRows;
       if (/FROM alphapulldown_msa_runs WHERE id/.test(sql)) return [run];
       if (/FROM alphapulldown_msa_jobs WHERE run_id/.test(sql)) return jobs.map(j => ({ ...j }));
       const set = /UPDATE alphapulldown_msa_jobs SET slurm_job_id = \?, state = \? WHERE id = \?/.exec(sql);
@@ -60,7 +63,7 @@ function world(count, { room = 3 } = {}) {
       return { ok: false, status: 404 };
     }
   };
-  const w = { jobs, run, sent, slurmState, strangers, queueDown: false, service: createMsaJobs(coreApi, db, { atOnce: () => room }) };
+  const w = { jobs, run, sent, slurmState, strangers, claimRows, queueDown: false, service: createMsaJobs(coreApi, db, { atOnce: () => room }) };
   return w;
 }
 
@@ -118,4 +121,30 @@ test('a protein that Slurm already has a job for under its name is taken up, nev
   // and later steps read it from the queue
   await w.service.step(w.run, { force: true });
   assert.equal(w.sent.length, 2);
+});
+
+test('a protein whose sequence another job is searching is not sent; it goes when that claim is over', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const siteConfig = require('./siteConfig');
+  const library = fs.mkdtempSync(path.join(os.tmpdir(), 'apclaims-'));
+  try {
+    siteConfig.init({ getModuleConfig: () => ({ LIBRARY_DIR: library, GENETIC_DB_DIR: '/db' }) });
+    const store = path.join(library, 'features', 'msa_v1_aaaa');
+    fs.mkdirSync(path.join(store, '.locks'), { recursive: true });
+    const w = world(3, { room: 5 });
+    [1, 2, 3].forEach(i => w.claimRows.push({ protein_index: i, claim_file: path.join(store, '.locks', `seq_${i}.claim`) }));
+    // protein 2 is being searched by job 900, which Slurm has
+    fs.writeFileSync(path.join(store, '.locks', 'seq_2.claim'), `900 node1 ${Math.floor(Date.now() / 1000) - 3600}\n`);
+    w.strangers.push({ jobId: 900, name: 'someone-else', state: 'RUNNING' });
+    await w.service.step(w.run, { force: true });
+    assert.equal(w.sent.length, 2);
+    assert.equal(w.jobs.find(j => j.protein_index === 2).state, 'WAITING');
+    // that job ends: its claim is let go (or is stale) and protein 2 is sent
+    w.strangers.length = 0;
+    await w.service.step(w.run, { force: true });
+    assert.equal(w.sent.length, 3);
+  } finally {
+    fs.rmSync(library, { recursive: true, force: true });
+  }
 });

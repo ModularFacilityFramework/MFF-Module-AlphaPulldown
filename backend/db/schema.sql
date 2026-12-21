@@ -541,6 +541,16 @@ CREATE TABLE IF NOT EXISTS alphapulldown_msa_jobs (
   UNIQUE KEY uniq_msa_job (run_id, protein_index)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- Where the claim on a protein's sequence is (the file the job that searches it
+-- makes in the shared store), for the jobs of a project's MSA run: the sender
+-- does not send a job for a sequence another job is already searching.
+CREATE TABLE IF NOT EXISTS alphapulldown_msa_job_claims (
+  run_id BIGINT NOT NULL,
+  protein_index INT NOT NULL,
+  claim_file VARCHAR(900) NOT NULL,
+  PRIMARY KEY (run_id, protein_index)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- What a precompute job's folder is written from, kept for the jobs whose folder
 -- is not written yet (a proteome has one Slurm job for each protein, thousands
 -- of them: the folder of a job is made when the job is about to be sent, and
