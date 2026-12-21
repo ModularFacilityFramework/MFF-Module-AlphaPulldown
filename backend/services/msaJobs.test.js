@@ -160,7 +160,7 @@ test('Cancel drops what is not sent and cancels only the jobs Slurm has PENDING;
   const inner = w.coreApi.callModuleAsUser;
   w.coreApi.callModuleAsUser = async (user, moduleId, method, route, opts) => {
     const one = /\/external\/jobs\/(\d+)\/cancel$/.exec(route);
-    if (one) { cancelled.push(one[1]); w.slurmState[one[1]] = 'CANCELLED'; return { ok: true, data: {} }; }
+    if (one) { assert.deepEqual(opts.body, { pendingOnly: true }); cancelled.push(one[1]); w.slurmState[one[1]] = 'CANCELLED'; return { ok: true, data: { cancelled: true, started: false, state: 'CANCELLED' } }; }
     return inner(user, moduleId, method, route, opts);
   };
   const failures = await w.service.cancel(w.run);

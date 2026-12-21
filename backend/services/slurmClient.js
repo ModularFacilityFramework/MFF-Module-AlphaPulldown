@@ -71,11 +71,18 @@ async function getJobStatus(coreApi, token, jobId) {
 
 // A job that already finished answers 409 "Job already finished"; that is the
 // state the caller wanted, so it is reported as success with alreadyFinished.
-async function cancelJob(coreApi, token, jobId) {
-  const r = await callWithToken(coreApi, token, 'slurm', 'POST', `/external/jobs/${jobId}/cancel`);
-  if (r.ok) return { success: true };
+// pendingOnly: only a job that has not started is cancelled (the Slurm module runs scancel --state=PENDING); a job that
+// has started is never touched, and the answer says so ({ started: true, state }). MFF never cancels a running job.
+async function cancelJob(coreApi, token, jobId, { pendingOnly = false } = {}) {
+  const r = await callWithToken(coreApi, token, 'slurm', 'POST', `/external/jobs/${jobId}/cancel`, pendingOnly ? { body: { pendingOnly: true } } : undefined);
+  if (r.ok) {
+    const data = r.data && typeof r.data === 'object' ? r.data : {};
+    if (pendingOnly) return { success: true, cancelled: data.cancelled === true, started: data.started === true, state: String(data.state || ''), alreadyFinished: data.cancelled !== true && data.started === true };
+    return { success: true };
+  }
   if (r.status === 409) return { success: true, alreadyFinished: true };
-  return { success: false, error: r.error, status: r.status };
+  const outdated = r.status === 503 && r.data && r.data.reason === 'launcher_outdated';
+  return { success: false, error: outdated ? "The Slurm module's launcher is out of date, so nothing was cancelled" : r.error, status: r.status };
 }
 
 // No listJobFiles/downloadJobFile here - the Slurm module provides no

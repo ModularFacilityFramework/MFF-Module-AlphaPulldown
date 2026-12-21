@@ -602,7 +602,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
       );
       // a job put back in the queue as the run was stopped is cancelled again
       if (run && run.status === 'stopped' && waiting && requeues > 0 && byModule) {
-        await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`);
+        await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`, { body: { pendingOnly: true } });
       }
       let { message } = job;
       if (state !== job.state && state !== 'COMPLETED' && ended && root) {
@@ -698,8 +698,11 @@ module.exports = function createFeatureRuns(coreApi, db) {
         failures.push(`job ${job.slurm_job_id} was sent by hand, so it has to be stopped in Slurm`);
         continue;
       }
-      const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`);
-      if (!answer.ok && answer.status !== 409) failures.push(`job ${job.slurm_job_id}: ${answer.error}`);
+      // only a job that has not started; one that has is never touched
+      const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`, { body: { pendingOnly: true } });
+      if (!answer.ok && answer.status !== 409) {
+        failures.push(`job ${job.slurm_job_id}: ${answer.status === 503 && answer.data && answer.data.reason === 'launcher_outdated' ? "the Slurm module's launcher is out of date, so nothing was cancelled" : answer.error}`);
+      }
     }
     await dropInputs(runId);
     return failures;

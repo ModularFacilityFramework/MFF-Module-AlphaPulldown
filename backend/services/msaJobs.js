@@ -227,14 +227,11 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
     await db(conn => conn.query("UPDATE alphapulldown_msa_jobs SET state = 'CANCELLED' WHERE run_id = ? AND slurm_job_id IS NULL AND state = 'WAITING'", [runId]));
     // what Slurm says now decides which are pending: a stored state may be old, and a running job is not touched
     const queue = await queueOf(owner).catch(() => null);
-    if (!queue) {
-      trouble.set(runId, "Slurm's queue could not be read, so no job was cancelled: the jobs sent go on and finish.");
-      return failures;
-    }
-    const pending = (await jobsOf(runId)).filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state) && ['PENDING', 'REQUEUED'].includes((queue.get(String(j.slurm_job_id)) || {}).state));
+    // (each cancel asks for pending jobs only, so a job that started since is never touched)
+    const pending = (await jobsOf(runId)).filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state) && (!queue || ['PENDING', 'REQUEUED'].includes((queue.get(String(j.slurm_job_id)) || {}).state)));
     for (let at = 0; at < pending.length; at += SEND_AT_ONCE) {
       await Promise.all(pending.slice(at, at + SEND_AT_ONCE).map(async job => {
-        const result = await slurm.cancelJob(coreApi, { asUser: owner }, job.slurm_job_id);
+        const result = await slurm.cancelJob(coreApi, { asUser: owner }, job.slurm_job_id, { pendingOnly: true });
         if (!result.success) failures.push(`job ${job.slurm_job_id}: ${result.error}`);
       }));
     }

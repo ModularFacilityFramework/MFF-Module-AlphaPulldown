@@ -474,8 +474,9 @@ module.exports = function buildRouter(coreApi) {
       if (going.success && ['RUNNING', 'COMPLETING', 'CONFIGURING'].includes(String(going.state || '').split(/[\s+]/)[0])) {
         throw httpError(409, 'This run is one job that is running now. A running job is not cancelled: it finishes and keeps its features. Restart is possible when it has ended.');
       }
-      const ended = await slurm.cancelJob(coreApi, token, run.slurm_job_id);
+      const ended = await slurm.cancelJob(coreApi, token, run.slurm_job_id, { pendingOnly: true });
       if (!ended.success) throw httpError(502, `The Slurm module could not end the run's job: ${ended.error}`);
+      if (ended.started) throw httpError(409, 'This run is one job that is running now. A running job is not cancelled: it finishes and keeps its features. Restart is possible when it has ended.');
       // the files are written only when Slurm says the job has really ended
       let over = !!ended.alreadyFinished;
       for (let at = 0; !over && at < 20; at += 1) {
@@ -745,8 +746,9 @@ module.exports = function buildRouter(coreApi) {
     if (status.success && ['RUNNING', 'COMPLETING', 'CONFIGURING'].includes(String(status.state || '').split(/[\s+]/)[0])) {
       throw httpError(409, 'This run is one job that is running now. A running job is not cancelled: it finishes and keeps its features.');
     }
-    const result = await slurm.cancelJob(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id);
+    const result = await slurm.cancelJob(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id, { pendingOnly: true });
     if (!result.success) throw httpError(502, `The Slurm module could not cancel the job: ${result.error}`);
+    if (result.started) throw httpError(409, 'This run is one job that is running now. A running job is not cancelled: it finishes and keeps its features.');
     if (!result.alreadyFinished) await conn.query("UPDATE alphapulldown_msa_runs SET state = 'CANCELLING' WHERE id = ?", [run.id]);
     res.json({ success: true, alreadyFinished: !!result.alreadyFinished });
   }));
