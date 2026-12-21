@@ -8,9 +8,9 @@ const MAX_JOBS = 200;
 const SMALL_RUN = 40;
 const MIN_BATCH = 10;
 const MAX_JOB_SECONDS = 7 * 86400;
-// A run keeps at most this many jobs waiting in the queue; the rest are sent as
-// those start. Without it a run of hundreds of jobs fills the queue and every
-// other run's jobs wait behind all of them.
+// A run has at most this many jobs in Slurm at once (waiting or running); the
+// rest are sent as those end. Each protein is a job of its own, so without it a
+// proteome would put thousands of jobs in the queue.
 const QUEUE_WINDOW = 25;
 // Until this site has measured its own: labelled as a rough guess on screen.
 const GUESS_SECONDS = 15 * 60;
@@ -46,9 +46,10 @@ function chooseProteins(entries, { scope, sample }) {
 // more at most). The shortest proteins are in the first jobs, the longest in
 // the last, and each job's proteins are in the same order: the jobs are made
 // and sent in that order, so the short ones are searched first.
-function batches(proteins) {
+function batches(proteins, { each = false } = {}) {
   if (proteins.length === 0) return [];
-  const size = proteins.length <= SMALL_RUN ? 1 : Math.max(MIN_BATCH, Math.ceil(proteins.length / MAX_JOBS));
+  // each: a job for every protein (what the precompute does: nothing is lost but the one protein a stop cuts off)
+  const size = each || proteins.length <= SMALL_RUN ? 1 : Math.max(MIN_BATCH, Math.ceil(proteins.length / MAX_JOBS));
   const sorted = proteins.slice().sort((a, b) => a.length - b.length || String(a.name).localeCompare(String(b.name)));
   const out = [];
   let from = 0;
@@ -105,9 +106,9 @@ function jobCounts(jobs, { attempts = [], unassigned = [] } = {}) {
 }
 
 // How many more of a run's waiting jobs may be sent now: the window less the
-// jobs it already has in the queue (not started yet).
+// jobs it already has in Slurm, waiting there or running.
 function queueRoom(jobs, window = QUEUE_WINDOW) {
-  return Math.max(0, window - jobs.filter(j => WAITING_AGAIN.includes(j.state)).length);
+  return Math.max(0, window - jobs.filter(j => WAITING_AGAIN.includes(j.state) || RUNNING_STATES.includes(j.state)).length);
 }
 
 // What the run is doing: 'running', 'stopping', 'stopped', 'finished' or

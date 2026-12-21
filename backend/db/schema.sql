@@ -523,6 +523,15 @@ CREATE TABLE IF NOT EXISTS alphapulldown_feature_jobs (
   KEY idx_feature_job_run (run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- What a precompute job's folder is written from, kept for the jobs whose folder
+-- is not written yet (a proteome has one Slurm job for each protein, thousands
+-- of them: the folder of a job is made when the job is about to be sent, and
+-- this row is deleted then).
+CREATE TABLE IF NOT EXISTS alphapulldown_feature_job_inputs (
+  job_id BIGINT NOT NULL PRIMARY KEY,
+  input_json LONGTEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- Every Slurm job that worked on a batch, whoever sent it (the module, or a
 -- person who sent the batch's submit.sh again by hand), with how it ended.
 CREATE TABLE IF NOT EXISTS alphapulldown_feature_attempts (

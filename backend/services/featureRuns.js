@@ -113,11 +113,40 @@ module.exports = function createFeatureRuns(coreApi, db) {
 
   // Writes one folder per batch into precompute-runs/ and a WAITING row for
   // each. Nothing is sent yet. Returns the new job rows' ids.
+  // Each protein is a job of its own (nothing is lost but the one protein a stop
+  // cuts off). The first jobs get their folder now; the others have theirs made
+  // when they are about to be sent (see materialise), so starting a proteome of
+  // thousands of proteins does not write a hundred thousand files in one request.
+  const FOLDERS_NOW = 50;
+  const INPUT_CHUNK = 100;
+
+  // Writes a job's folder from what it was prepared with.
+  async function writeJobFiles(libraryDir, dir, spec) {
+    const written = plan.buildRunFiles({
+      slug: spec.slug,
+      settings: spec.settings,
+      email: '', // thousands of jobs: no mail
+      resources: spec.resources,
+      proteins: spec.proteins.map(p => ({ ...p, outDir: spec.setDir })),
+      featuresDir: '',
+      redo: false,
+      service: true,
+      templatesSince: spec.templatesSince
+    });
+    written['provenance.json'] = `${JSON.stringify({ schema: 1, kind: 'proteome-features', module: { id: manifest.id, version: manifest.version }, featureSet: path.basename(spec.setDir), createdAt: spec.createdAt }, null, 2)}\n`;
+    for (const made of [dir, path.join(dir, 'logs'), path.join(dir, 'index')]) await store.keepToBackend(libraryDir, made);
+    for (const [name, content] of Object.entries(written)) {
+      await files.writeFile(libraryDir, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644, exact: true });
+    }
+  }
+
   async function prepareJobs({ run, proteins, libraryDir, setDir, settings, user, method, hardware, templatesSince = null }) {
     const ids = [];
     const runsDir = path.join(libraryDir, store.RUNS_DIRNAME);
     for (const made of [libraryDir, runsDir]) await store.keepToBackend(libraryDir, made);
-    for (const batch of runPlan.batches(proteins)) {
+    const createdAt = new Date().toISOString();
+    const later = [];
+    for (const batch of runPlan.batches(proteins, { each: !templatesSince })) {
       const resources = runPlan.batchResources(settings, batch.length, templatesSince ? 0 : Math.max(...batch.map(p => Number(p.length) || 0)));
       const insert = await db(conn => conn.query(
         'INSERT INTO alphapulldown_feature_jobs (run_id, user_id, names_json, cpus, method, hardware, mode) VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -126,25 +155,53 @@ module.exports = function createFeatureRuns(coreApi, db) {
       const jobId = Number(insert.insertId);
       ids.push(jobId);
       const dir = path.join(runsDir, `run-${run.id}-batch-${jobId}`);
-      const written = plan.buildRunFiles({
+      const spec = {
         slug: `ap-features-${run.id}`,
         settings: { ...settings, ...siteConfig.mambaSettings() },
-        email: '', // hundreds of jobs: no mail
         resources,
-        proteins: batch.map(p => ({ ...p, outDir: setDir })),
-        featuresDir: '',
-        redo: false,
-        service: true,
-        templatesSince
-      });
-      written['provenance.json'] = `${JSON.stringify({ schema: 1, kind: 'proteome-features', module: { id: manifest.id, version: manifest.version }, featureSet: path.basename(setDir), createdAt: new Date().toISOString() }, null, 2)}\n`;
-      for (const made of [dir, path.join(dir, 'logs'), path.join(dir, 'index')]) await store.keepToBackend(libraryDir, made);
-      for (const [name, content] of Object.entries(written)) {
-        await files.writeFile(libraryDir, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644, exact: true });
-      }
+        proteins: batch.map(p => ({ name: p.name, length: p.length, sequence: p.sequence })),
+        setDir,
+        templatesSince,
+        createdAt
+      };
       await db(conn => conn.query('UPDATE alphapulldown_feature_jobs SET run_dir = ? WHERE id = ?', [path.relative(libraryDir, dir), jobId]));
+      if (ids.length <= FOLDERS_NOW) await writeJobFiles(libraryDir, dir, spec);
+      else later.push([jobId, JSON.stringify(spec)]);
+    }
+    for (let at = 0; at < later.length; at += INPUT_CHUNK) {
+      const chunk = later.slice(at, at + INPUT_CHUNK);
+      await db(conn => conn.query(`INSERT INTO alphapulldown_feature_job_inputs (job_id, input_json) VALUES ${chunk.map(() => '(?, ?)').join(', ')}`, chunk.flat()));
     }
     return ids;
+  }
+
+  // Makes the folder of a job that was prepared without one. False when it cannot be made.
+  async function materialise(job) {
+    const [input] = await db(conn => conn.query('SELECT input_json FROM alphapulldown_feature_job_inputs WHERE job_id = ?', [job.id]));
+    if (!input) return true;
+    const libraryDir = siteConfig.libraryDir();
+    await writeJobFiles(libraryDir, path.join(libraryDir, job.run_dir), JSON.parse(input.input_json));
+    await db(conn => conn.query('DELETE FROM alphapulldown_feature_job_inputs WHERE job_id = ?', [job.id]));
+    return true;
+  }
+
+  // Forgets what jobs that will not be sent were to be made from.
+  const dropInputs = runId => db(conn => conn.query(
+    "DELETE FROM alphapulldown_feature_job_inputs WHERE job_id IN (SELECT id FROM alphapulldown_feature_jobs WHERE run_id = ? AND state IN ('NOT_SENT', 'REFUSED'))", [runId]
+  ));
+
+  // One run at a time: a run sends its jobs only when no earlier run (the one
+  // whose first job still to end or to send was made first) has any left.
+  async function earlierRunBusy(runId) {
+    const rows = await db(conn => conn.query(
+      "SELECT j.run_id, j.id, j.state, j.slurm_job_id FROM alphapulldown_feature_jobs j JOIN alphapulldown_feature_runs r ON r.id = j.run_id WHERE r.status <> 'stopped' AND j.state NOT IN ('COMPLETED', 'NOT_SENT', 'REFUSED')"
+    ));
+    const first = new Map();
+    for (const j of rows.filter(runPlan.isLive)) {
+      if (!first.has(Number(j.run_id)) || Number(j.id) < first.get(Number(j.run_id))) first.set(Number(j.run_id), Number(j.id));
+    }
+    const mine = first.get(Number(runId));
+    return [...first].some(([id, at]) => id !== Number(runId) && (mine === undefined || at < mine));
   }
 
   // Takes back jobs that were prepared and never accepted: their rows and folders.
@@ -179,8 +236,13 @@ module.exports = function createFeatureRuns(coreApi, db) {
       const all = await jobsOf(runId);
       const waiting = all.filter(j => j.state === 'WAITING');
       // Only as many as the queue has room for; the rest stay WAITING and go as these start.
-      let room = runPlan.queueRoom(all);
+      let room = runPlan.queueRoom(all, siteConfig.precomputeAtOnce());
       let refused = '';
+      // only one run goes at a time: this one waits for the runs before it
+      if (waiting.length > 0 && await earlierRunBusy(runId)) {
+        tell('');
+        return;
+      }
       for (const job of waiting) {
         const [run] = await db(conn => conn.query('SELECT status FROM alphapulldown_feature_runs WHERE id = ?', [runId]));
         if (!run || run.status === 'stopped' || refused) {
@@ -190,6 +252,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
         if (room <= 0) break;
         let workDir;
         try {
+          await materialise(job);
           workDir = await fs.realpath(path.join(siteConfig.libraryDir(), job.run_dir));
         } catch (err) {
           refused = 'The job folder in the shared library could not be read.';
@@ -587,7 +650,10 @@ module.exports = function createFeatureRuns(coreApi, db) {
   }
 
   // Jobs prepared earlier and never sent are not sent by a later start.
-  const dropWaiting = runId => db(conn => conn.query("UPDATE alphapulldown_feature_jobs SET state = 'NOT_SENT' WHERE run_id = ? AND state = 'WAITING'", [runId]));
+  const dropWaiting = async runId => {
+    await db(conn => conn.query("UPDATE alphapulldown_feature_jobs SET state = 'NOT_SENT' WHERE run_id = ? AND state = 'WAITING'", [runId]));
+    await dropInputs(runId);
+  };
 
   async function cancel(runId) {
     const failures = [];
@@ -604,6 +670,7 @@ module.exports = function createFeatureRuns(coreApi, db) {
       const answer = await coreApi.callModuleAsUser(job.user_id, 'slurm', 'POST', `/external/jobs/${job.slurm_job_id}/cancel`);
       if (!answer.ok && answer.status !== 409) failures.push(`job ${job.slurm_job_id}: ${answer.error}`);
     }
+    await dropInputs(runId);
     return failures;
   }
 

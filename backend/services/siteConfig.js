@@ -106,4 +106,26 @@ function screenSettings(cfg = getConfig()) {
   };
 }
 
-module.exports = { setStored, KEYS, MAMBA_KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath, mambaSettings, screenSettings, SCREEN_DEFAULTS };
+// How the precompute's Slurm jobs are placed. The partition is one whose jobs
+// no other job takes the place of (a job that has started is left to finish);
+// at most `atOnce` of the jobs are in Slurm together, one for each protein.
+// (msa: the CPU-only nodes; msa-gpu2/5/6: the CPUs of one GPU node each that its GPUs leave free; one list, so the first that can start the job takes it)
+// (the msa partitions are open to the service by QOS msa: a job without it is refused)
+const PRECOMPUTE_DEFAULTS = { partition: 'msa,msa-gpu2,msa-gpu5,msa-gpu6', qos: 'msa', atOnce: 25 };
+
+function precomputePartition(cfg = getConfig()) {
+  const raw = cfg.PRECOMPUTE_PARTITION;
+  return raw !== undefined && WORD.test(String(raw).trim()) ? String(raw).trim() : PRECOMPUTE_DEFAULTS.partition;
+}
+
+function precomputeQos(cfg = getConfig()) {
+  const raw = cfg.PRECOMPUTE_QOS;
+  return raw !== undefined && WORD.test(String(raw).trim()) ? String(raw).trim() : PRECOMPUTE_DEFAULTS.qos;
+}
+
+function precomputeAtOnce(cfg = getConfig()) {
+  const n = Number(cfg.PRECOMPUTE_MAX_JOBS);
+  return Number.isInteger(n) && n >= 1 && n <= 1000 ? n : PRECOMPUTE_DEFAULTS.atOnce;
+}
+
+module.exports = { precomputePartition, precomputeQos, precomputeAtOnce, PRECOMPUTE_DEFAULTS, setStored, KEYS, MAMBA_KEYS, ENV_PREFIX, init, read, resolveDir, libraryDir, geneticDbDir, pdbSeqresPath, mambaSettings, screenSettings, SCREEN_DEFAULTS };

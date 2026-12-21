@@ -644,6 +644,7 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
     '#SBATCH --ntasks=1'
   ];
   if (settings.msa_partition) lines.push(`#SBATCH --partition=${settings.msa_partition}`);
+  if (settings.msa_qos && /^[\w.,:=-]{1,60}$/.test(settings.msa_qos)) lines.push(`#SBATCH --qos=${settings.msa_qos}`);
   // never put back in the queue by Slurm (a lost node, a preemption): the job ends and its owner sends it again
   lines.push('#SBATCH --no-requeue');
   lines.push(

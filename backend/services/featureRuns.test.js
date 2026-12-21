@@ -37,6 +37,7 @@ test('a job folder is in precompute-runs/, only features/ is writable by others,
       if (sql.startsWith('UPDATE alphapulldown_feature_jobs SET run_dir')) [rows[0].run_dir] = values;
       if (sql.startsWith('UPDATE alphapulldown_feature_jobs SET state')) [rows[0].state] = values;
       if (sql.startsWith('SELECT status')) return [{ status: 'running' }];
+      if (sql.includes('feature_job_inputs') || sql.includes('JOIN alphapulldown_feature_runs')) return [];
       if (sql.startsWith('SELECT * FROM alphapulldown_feature_jobs')) return rows;
       return { insertId: 7 };
     }
@@ -48,7 +49,7 @@ test('a job folder is in precompute-runs/, only features/ is writable by others,
     fs.chmodSync(path.join(library, 'features'), 0o2775); // as a site may have left it
     const setDir = await store.ensureFeatureSet(library, KEY, { proteome: {}, config: {} }, { service: true });
     const settings = await load({ query: async () => [] }, '2026-12-04');
-    assert.strictEqual(settings.msa_partition, 'bulk');
+    assert.strictEqual(settings.msa_partition, 'msa,msa-gpu2,msa-gpu5,msa-gpu6');
     const ids = await runs.prepareJobs({
       run: { id: 3, set_key: KEY }, proteins: [{ name: 'P1', sequence: 'mkt', length: 3 }], libraryDir: library, setDir, settings, user: { id: 1 }, method: 'af3', hardware: 'cpu/8cpu'
     });
@@ -56,7 +57,7 @@ test('a job folder is in precompute-runs/, only features/ is writable by others,
     assert.strictEqual(rows[0].run_dir, path.join('precompute-runs', 'run-3-batch-7'));
     const dir = path.join(library, rows[0].run_dir);
     const script = fs.readFileSync(path.join(dir, 'submit.sh'), 'utf8');
-    assert.match(script, /#SBATCH --partition=bulk\n#SBATCH --no-requeue\n/);
+    assert.match(script, /#SBATCH --partition=msa,msa-gpu2,msa-gpu5,msa-gpu6\n#SBATCH --qos=msa\n#SBATCH --no-requeue\n/);
     assert.match(script, /umask 022/);
     assert.match(script, /! -O "\$dir"/);
     assert.ok(!script.includes('--mail-user'));

@@ -382,8 +382,8 @@ function ServiceSettings({ api, locked }) {
       <div className="mff-box-head"><h4 className="mff-box-title">Precompute service (administrators) <HelpIcon page="setup" anchor="for-staff" label="Help on the precompute service" /></h4></div>
       <p className="mff-hint">
         What the cluster jobs of &quot;Precompute features&quot; ask for. They run as the facility&apos;s service account,
-        whoever presses the button, so the environment named here must work for that account. They always go to the
-        partition bulk, where any other job goes first.
+        whoever presses the button, so the environment named here must work for that account. Each protein is a job of
+        its own, and the jobs go to partitions where no other job takes a running job&apos;s place.
       </p>
       <div className={styles.grid}>
         <label className={styles.field}>

@@ -1,7 +1,7 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.159",
+  "version": "0.1.160",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
@@ -110,6 +110,21 @@
       "key": "AF3_WEIGHTS_DIR",
       "required": false,
       "description": "Optional until screens are run. Absolute path of the AlphaFold 3 model parameters folder the screen jobs read (MODULE_ALPHAPULLDOWN_AF3_WEIGHTS_DIR); the accounts jobs run as must be able to read it."
+    },
+    {
+      "key": "PRECOMPUTE_PARTITION",
+      "required": false,
+      "description": "Optional. Slurm partition (or comma-separated list of partitions) of the proteome precompute jobs, whose jobs no other job takes the place of (MODULE_ALPHAPULLDOWN_PRECOMPUTE_PARTITION, default msa,msa-gpu2,msa-gpu5,msa-gpu6)."
+    },
+    {
+      "key": "PRECOMPUTE_QOS",
+      "required": false,
+      "description": "Optional. Slurm QOS of the proteome precompute jobs, which the precompute partitions require (MODULE_ALPHAPULLDOWN_PRECOMPUTE_QOS, default msa)."
+    },
+    {
+      "key": "PRECOMPUTE_MAX_JOBS",
+      "required": false,
+      "description": "Optional. How many precompute jobs (one for each protein) are in Slurm at once, waiting or running (MODULE_ALPHAPULLDOWN_PRECOMPUTE_MAX_JOBS, default 25)."
     },
     {
       "key": "SCREEN_PARTITION",
