@@ -756,7 +756,7 @@ import subprocess
 import sys
 
 cpus = os.environ.get("SLURM_CPUS_PER_TASK", "")
-cpus = cpus if cpus.isdigit() and int(cpus) > 0 else "4"
+cpus = cpus if cpus.isdigit() and int(cpus) > 0 else "2"
 
 
 def fixed(args):

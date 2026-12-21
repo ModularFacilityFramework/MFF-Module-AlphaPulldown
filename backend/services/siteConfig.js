@@ -111,7 +111,7 @@ function screenSettings(cfg = getConfig()) {
 // at most `atOnce` of the jobs are in Slurm together, one for each protein.
 // (msa: the CPU-only nodes; msa-gpu2/5/6: the CPUs of one GPU node each that its GPUs leave free; one list, so the first that can start the job takes it)
 // (the msa partitions are open to the service by QOS msa: a job without it is refused)
-const PRECOMPUTE_DEFAULTS = { partition: 'msa,msa-gpu2,msa-gpu5,msa-gpu6', qos: 'msa', atOnce: 25 };
+const PRECOMPUTE_DEFAULTS = { partition: 'msa,msa-gpu2,msa-gpu5,msa-gpu6', qos: 'msa', atOnce: 50 };
 
 function precomputePartition(cfg = getConfig()) {
   const raw = cfg.PRECOMPUTE_PARTITION;

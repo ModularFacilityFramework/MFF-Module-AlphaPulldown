@@ -1,7 +1,7 @@
 {
   "id": "alphapulldown",
   "label": "AlphaPulldown",
-  "version": "0.1.169",
+  "version": "0.1.170",
   "tablePrefix": "alphapulldown_",
   "mountPath": "/alphapulldown",
   "backendEntry": "backend/index.js",
@@ -124,7 +124,7 @@
     {
       "key": "PRECOMPUTE_MAX_JOBS",
       "required": false,
-      "description": "Optional. How many precompute jobs (one for each protein) are in Slurm at once, waiting or running (MODULE_ALPHAPULLDOWN_PRECOMPUTE_MAX_JOBS, default 25)."
+      "description": "Optional. How many precompute jobs (one for each protein) are in Slurm at once, waiting or running (MODULE_ALPHAPULLDOWN_PRECOMPUTE_MAX_JOBS, default 50)."
     },
     {
       "key": "SCREEN_PARTITION",
