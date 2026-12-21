@@ -62,6 +62,26 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
 
   // Reads the live jobs, sends the waiting ones as far as the limit allows, and puts the run's state right.
   // Returns the run's new state (null when the run has no jobs of this kind).
+  // Every job Slurm has now for the owner (the truth for any job in it), by id; null when Slurm cannot be asked.
+  async function queueOf(owner) {
+    let answer = await withTimeout(coreApi.callModuleAsUser(owner, 'slurm', 'GET', '/external/queue', { params: { scope: 'all' } }));
+    if (answer && !answer.ok && answer.status === 403) answer = await withTimeout(coreApi.callModuleAsUser(owner, 'slurm', 'GET', '/external/queue', { params: { scope: 'own' } }));
+    const list = answer && answer.ok && answer.data && Array.isArray(answer.data.jobs) ? answer.data.jobs : null;
+    if (!list) return null;
+    const queue = new Map();
+    for (const q of list) {
+      if (q && q.jobId !== undefined && q.jobId !== null) queue.set(String(q.jobId), { id: String(q.jobId), name: String(q.name || ''), state: word(q.state), startedAt: toDate(q.startedAt) });
+    }
+    return queue;
+  }
+
+  // A Slurm module that does not answer must not hold the run's step for ever.
+  const withTimeout = (promise, ms = 30000) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('Slurm did not answer in time')), ms).unref())]);
+
+  // What went wrong the last time the run's jobs were read or sent, for the card ('' when nothing).
+  const trouble = new Map();
+  const lastTrouble = runId => trouble.get(Number(runId)) || '';
+
   async function step(run, { force = false } = {}) {
     const runId = Number(run.id);
     if (stepping.has(runId)) return null;
@@ -69,31 +89,64 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
     stepping.add(runId);
     looked.set(runId, Date.now());
     try {
-      const token = { asUser: Number(run.owner_id) };
+      const owner = Number(run.owner_id);
+      const token = { asUser: owner };
       const [fresh] = await db(conn => conn.query('SELECT * FROM alphapulldown_msa_runs WHERE id = ?', [runId]));
       if (!fresh || plan.isTerminalState(fresh.state)) return null;
       const jobs = await jobsOf(runId);
       if (jobs.length === 0) return null;
       let started = fresh.started_at;
       let ended = null;
-      for (const job of jobs.filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state))) {
-        const status = await slurm.getJobStatus(coreApi, token, job.slurm_job_id);
-        // Slurm does not know the job any more: it has ended without a word
-        const state = status.success && status.state ? String(status.state).slice(0, 30) : (status.status === 404 ? 'CANCELLED' : job.state);
+      let problem = '';
+      const queue = await queueOf(owner).catch(err => { problem = `Slurm's queue could not be read: ${err.message}`; return null; });
+      if (!queue && !problem) problem = "Slurm's queue could not be read, so no job is sent now.";
+      const setState = async (job, state) => {
         if (state !== job.state) await db(conn => conn.query('UPDATE alphapulldown_msa_jobs SET state = ? WHERE id = ?', [state, job.id]));
         job.state = state;
-        if (status.success) {
+      };
+      for (const job of jobs.filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state))) {
+        const seen = queue ? queue.get(String(job.slurm_job_id)) : null;
+        if (seen) {
+          await setState(job, seen.state.slice(0, 30));
+          if (seen.startedAt && (!started || seen.startedAt < new Date(started))) started = seen.startedAt;
+          continue;
+        }
+        const status = await withTimeout(slurm.getJobStatus(coreApi, token, job.slurm_job_id)).catch(err => ({ success: false, status: 0, error: err.message }));
+        if (status.success && status.state) {
+          await setState(job, String(status.state).slice(0, 30));
           const began = toDate(status.startedAt);
           const over = toDate(status.endedAt);
           if (began && (!started || began < new Date(started))) started = began;
           if (over && (!ended || over > ended)) ended = over;
+        } else if (status.status === 404 && queue) {
+          // not in Slurm's queue and Slurm's records do not know it: it has ended without a word
+          await setState(job, 'CANCELLED');
+        } else {
+          problem = `Slurm could not say how job ${job.slurm_job_id} is doing: ${status.error || status.status}`;
         }
+      }
+      // What is in Slurm under a protein's name is that protein's job, sent by anybody: it is taken up, never sent again.
+      const byName = new Map();
+      if (queue) {
+        const recorded = new Set(jobs.map(j => String(j.slurm_job_id || '')));
+        for (const q of queue.values()) if (!plan.isTerminalState(q.state) && !recorded.has(q.id)) byName.set(q.name, q);
       }
       let room = Math.max(0, atOnce() - jobs.filter(j => !!j.slurm_job_id && !plan.isTerminalState(j.state)).length);
       const cancelling = fresh.state === 'CANCELLING';
       for (const job of jobs.filter(j => j.state === 'WAITING')) {
-        if (cancelling || room <= 0) break;
-        const sent = await slurm.submitJob(coreApi, token, { workDir: job.work_dir, jobName: job.job_name, projectId: job.science_project_id });
+        if (cancelling || !queue) break;
+        const there = byName.get(`${job.job_name}-${job.protein_index}`);
+        if (there) {
+          byName.delete(there.name);
+          job.slurm_job_id = there.id;
+          job.state = there.state.slice(0, 30);
+          await db(conn => conn.query('UPDATE alphapulldown_msa_jobs SET slurm_job_id = ?, state = ? WHERE id = ?', [job.slurm_job_id, job.state, job.id]));
+          room -= 1;
+          continue;
+        }
+        if (room <= 0) continue;
+        const sent = await withTimeout(slurm.submitJob(coreApi, token, { workDir: job.work_dir, jobName: job.job_name, projectId: job.science_project_id }), 70000)
+          .catch(err => ({ success: false, mayBeQueued: true, status: 0, error: err.message }));
         if (sent.success) {
           job.slurm_job_id = String(sent.jobId);
           job.state = 'PENDING';
@@ -107,12 +160,17 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
           if (sent.mayBeQueued) break;
         }
       }
+      trouble.set(runId, problem);
       let next = runStateOf(jobs, { startedAt: started, endedAt: ended || new Date() });
       if (next && cancelling) next = next.endedAt && !jobs.some(live) ? { ...next, state: 'CANCELLED' } : { ...next, state: 'CANCELLING' };
       if (next) {
         await db(conn => conn.query('UPDATE alphapulldown_msa_runs SET state = ?, started_at = ?, ended_at = ? WHERE id = ? AND state NOT IN (\'CANCELLED\')', [next.state, next.startedAt, next.endedAt, runId]));
       }
       return next ? next.state : null;
+    } catch (err) {
+      trouble.set(runId, `The run's jobs could not be read: ${err.message}`);
+      console.error(`[alphapulldown] reading the jobs of MSA run ${runId} failed: ${err.stack || err.message}`);
+      return null;
     } finally {
       stepping.delete(runId);
     }
@@ -145,7 +203,7 @@ function createMsaJobs(coreApi, db, { atOnce = () => siteConfig.precomputeAtOnce
     for (const run of rows) await step(run, { force: true });
   }
 
-  return { jobsOf, summary, add, forget, step, cancel, topUp };
+  return { jobsOf, summary, add, forget, step, cancel, topUp, lastTrouble };
 }
 
 module.exports = createMsaJobs;

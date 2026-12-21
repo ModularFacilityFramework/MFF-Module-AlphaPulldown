@@ -33,6 +33,8 @@ function world(count, { room = 3 } = {}) {
   const run = { id: 5, owner_id: 9, state: 'PENDING', started_at: null };
   const sent = [];
   const slurmState = {};
+  const names = {};
+  const strangers = [];
   const db = async fn => fn({
     query: async (sql, params = []) => {
       if (/FROM alphapulldown_msa_runs WHERE id/.test(sql)) return [run];
@@ -45,15 +47,21 @@ function world(count, { room = 3 } = {}) {
     }
   });
   const coreApi = {
-    callModuleAsUser: async (user, moduleId, method, path) => {
+    callModuleAsUser: async (user, moduleId, method, path, opts = {}) => {
       assert.equal(user, 9);
-      if (method === 'POST' && path === '/external/jobs') { sent.push(path); const id = 100 + sent.length; slurmState[id] = 'PENDING'; return { ok: true, data: { jobId: id } }; }
+      if (method === 'GET' && path === '/external/queue') {
+        if (w.queueDown) return { ok: false, status: 500 };
+        const live = Object.entries(slurmState).filter(([, state]) => !['COMPLETED', 'CANCELLED'].includes(state));
+        return { ok: true, data: { jobs: [...live.map(([id, state]) => ({ jobId: Number(id), name: names[id] || '', state })), ...strangers] } };
+      }
+      if (method === 'POST' && path === '/external/jobs') { sent.push(path); const id = 100 + sent.length; slurmState[id] = 'PENDING'; names[id] = `ap-${/\/(\d+)$/.exec(opts.body.workDir)[1]}`; return { ok: true, data: { jobId: id } }; }
       const one = /\/external\/jobs\/(\d+)$/.exec(path);
       if (one) return { ok: true, data: { state: slurmState[one[1]] } };
       return { ok: false, status: 404 };
     }
   };
-  return { jobs, run, sent, slurmState, service: createMsaJobs(coreApi, db, { atOnce: () => room }) };
+  const w = { jobs, run, sent, slurmState, strangers, queueDown: false, service: createMsaJobs(coreApi, db, { atOnce: () => room }) };
+  return w;
 }
 
 test('only as many jobs go to Slurm as the limit allows, the rest wait and go as room comes', async () => {
@@ -91,4 +99,23 @@ test('a cancelled run reads Cancelling until every job has really ended in Slurm
   assert.equal(await w.service.step(w.run, { force: true }), 'CANCELLING');
   w.slurmState[102] = 'CANCELLED';
   assert.equal(await w.service.step(w.run, { force: true }), 'CANCELLED');
+});
+
+test('a protein that Slurm already has a job for under its name is taken up, never sent again; with the queue unreadable nothing is sent', async () => {
+  const w = world(3, { room: 5 });
+  w.strangers.push({ jobId: 777, name: 'ap-2', state: 'RUNNING' });
+  w.queueDown = true;
+  await w.service.step(w.run, { force: true });
+  assert.equal(w.sent.length, 0);
+  assert.match(w.service.lastTrouble(5), /queue could not be read/);
+  w.queueDown = false;
+  await w.service.step(w.run, { force: true });
+  // proteins 1 and 3 are sent; protein 2 is the job Slurm already has
+  assert.equal(w.sent.length, 2);
+  const two = w.jobs.find(j => j.protein_index === 2);
+  assert.equal(two.slurm_job_id, '777');
+  assert.equal(two.state, 'RUNNING');
+  // and later steps read it from the queue
+  await w.service.step(w.run, { force: true });
+  assert.equal(w.sent.length, 2);
 });

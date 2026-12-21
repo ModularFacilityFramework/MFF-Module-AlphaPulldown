@@ -491,7 +491,7 @@ module.exports = function buildRouter(coreApi) {
       if (state) {
         const [fresh] = await conn.query('SELECT * FROM alphapulldown_msa_runs WHERE id = ?', [run.id]);
         if (fresh && fresh.state !== run.state && project.science.canWrite) await listRun(req, project, run.id, fresh.state);
-        return { run: fresh || run };
+        return { run: fresh || run, statusError: jobs.lastTrouble(run.id) || undefined };
       }
     }
     if (plan.isTerminalState(run.state) || !run.slurm_job_id) return { run };
