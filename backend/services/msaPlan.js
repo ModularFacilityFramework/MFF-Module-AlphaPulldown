@@ -475,7 +475,14 @@ function buildRunOneScript(settings, { featuresDir, redo, service = false }) {
     'start=$(date +%s)',
     'note 0 0 running "$start" 0',
     `if [ "$limit" -gt 0 ]; then run=(timeout "$limit"); else run=(); fi`,
-    `"\${run[@]}" create_individual_features.py ${featuresArgs(settings, { redo }).join(' ')} > "logs/$i.log" 2>&1`,
+    // The search programs (jackhmmer, nhmmer, hmmsearch) take as many threads as the job has CPUs, not their own default of 8: most
+    // of their threads wait for the databases. Passed only when the script has the flags.
+    'script=$(command -v create_individual_features.py 2> /dev/null || true)',
+    'module=$(python -c \'import importlib.util as u; s = u.find_spec("alphapulldown.scripts.create_individual_features"); print(s.origin if s else "")\' 2> /dev/null || true)',
+    'threads=("--jackhmmer_n_cpu=${SLURM_CPUS_PER_TASK:-4}" "--nhmmer_n_cpu=${SLURM_CPUS_PER_TASK:-4}")',
+    'extra=()',
+    'for flag in "${threads[@]}"; do [ -n "$script$module" ] && grep -qs -e "${flag%%=*}" ${script:+"$script"} ${module:+"$module"} && extra+=("$flag"); done',
+    `"\${run[@]}" create_individual_features.py ${featuresArgs(settings, { redo }).join(' ')} \${extra[@]+"\${extra[@]}"} > "logs/$i.log" 2>&1`,
     'code=$?',
     // stopped from outside (put back in the queue, or cancelled): neither done
     // nor failed
