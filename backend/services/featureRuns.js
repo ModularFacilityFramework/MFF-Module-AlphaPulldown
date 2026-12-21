@@ -681,12 +681,17 @@ module.exports = function createFeatureRuns(coreApi, db) {
     await dropInputs(runId);
   };
 
+  // Stops the run from sending more: jobs not yet sent are dropped, jobs Slurm still has PENDING are cancelled.
+  // A job that is RUNNING is never cancelled: it finishes and its protein's features are kept.
   async function cancel(runId) {
     const failures = [];
+    // what Slurm says now, so that a job that started a moment ago is not taken for a waiting one
+    await refresh(runId, { now: true }).catch(() => null);
     const sent = new Map((await attemptsOf(runId)).map(a => [`${a.job_id}/${a.slurm_job_id}`, a]));
     for (const job of await jobsOf(runId)) {
       if (job.state === 'WAITING' && !sending.has(runId)) await setState(job.id, 'NOT_SENT');
       if (!job.slurm_job_id || plan.isTerminalState(job.state)) continue;
+      if (!runPlan.WAITING_AGAIN.includes(runPlan.stateWord(job.state))) continue;
       const attempt = sent.get(`${job.id}/${job.slurm_job_id}`);
       if (attempt && !Number(attempt.by_module)) {
         // not sent by this module: Slurm would not take its word for it

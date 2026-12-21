@@ -45,6 +45,8 @@ function world(count, { room = 3 } = {}) {
       const set = /UPDATE alphapulldown_msa_jobs SET slurm_job_id = \?, state = \? WHERE id = \?/.exec(sql);
       if (set) { Object.assign(jobs.find(j => j.id === params[2]), { slurm_job_id: params[0], state: params[1] }); return {}; }
       if (/UPDATE alphapulldown_msa_jobs SET state = \? WHERE id/.test(sql)) { jobs.find(j => j.id === params[1]).state = params[0]; return {}; }
+      if (/SET state = 'CANCELLED' WHERE run_id/.test(sql)) { jobs.filter(j => !j.slurm_job_id && j.state === 'WAITING').forEach(j => { j.state = 'CANCELLED'; }); return {}; }
+      if (/SET state = 'CANCELLING'/.test(sql)) { run.state = 'CANCELLING'; return {}; }
       if (/UPDATE alphapulldown_msa_runs SET state/.test(sql)) { run.state = params[0]; return {}; }
       return [];
     }
@@ -63,7 +65,7 @@ function world(count, { room = 3 } = {}) {
       return { ok: false, status: 404 };
     }
   };
-  const w = { jobs, run, sent, slurmState, strangers, claimRows, queueDown: false, service: createMsaJobs(coreApi, db, { atOnce: () => room }) };
+  const w = { coreApi, jobs, run, sent, slurmState, strangers, claimRows, queueDown: false, service: createMsaJobs(coreApi, db, { atOnce: () => room }) };
   return w;
 }
 
@@ -147,4 +149,26 @@ test('a protein whose sequence another job is searching is not sent; it goes whe
   } finally {
     fs.rmSync(library, { recursive: true, force: true });
   }
+});
+
+test('Cancel drops what is not sent and cancels only the jobs Slurm has PENDING; a running job is never cancelled', async () => {
+  const w = world(4, { room: 3 });
+  await w.service.step(w.run, { force: true });
+  assert.equal(w.sent.length, 3);
+  w.slurmState[101] = 'RUNNING';
+  const cancelled = [];
+  const inner = w.coreApi.callModuleAsUser;
+  w.coreApi.callModuleAsUser = async (user, moduleId, method, route, opts) => {
+    const one = /\/external\/jobs\/(\d+)\/cancel$/.exec(route);
+    if (one) { cancelled.push(one[1]); w.slurmState[one[1]] = 'CANCELLED'; return { ok: true, data: {} }; }
+    return inner(user, moduleId, method, route, opts);
+  };
+  const failures = await w.service.cancel(w.run);
+  assert.deepEqual(failures, []);
+  assert.deepEqual(cancelled.sort(), ['102', '103']);
+  assert.equal(w.jobs.find(j => j.protein_index === 4).state, 'CANCELLED');
+  // the running job goes on: the run reads CANCELLING until it ends, and sends nothing
+  assert.equal(await w.service.step(w.run, { force: true }), 'CANCELLING');
+  w.slurmState[101] = 'COMPLETED';
+  assert.equal(await w.service.step(w.run, { force: true }), 'CANCELLED');
 });

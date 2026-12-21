@@ -470,6 +470,10 @@ module.exports = function buildRouter(coreApi) {
       // is ended and the run goes on from what it had done. A run that already has its jobs is never restarted while it goes.
       const oneJob = run.slurm_job_id && (await jobs.summary(run.id)).total === 0;
       if (!oneJob) throw httpError(409, run.state === 'CANCELLING' ? 'This run is still being cancelled. Restart is possible when every job has ended.' : 'This run is still going. Cancel it first.');
+      const going = await slurm.getJobStatus(coreApi, token, run.slurm_job_id);
+      if (going.success && ['RUNNING', 'COMPLETING', 'CONFIGURING'].includes(String(going.state || '').split(/[\s+]/)[0])) {
+        throw httpError(409, 'This run is one job that is running now. A running job is not cancelled: it finishes and keeps its features. Restart is possible when it has ended.');
+      }
       const ended = await slurm.cancelJob(coreApi, token, run.slurm_job_id);
       if (!ended.success) throw httpError(502, `The Slurm module could not end the run's job: ${ended.error}`);
       // the files are written only when Slurm says the job has really ended
@@ -735,6 +739,11 @@ module.exports = function buildRouter(coreApi) {
         return res.json({ success: true });
       }
       throw httpError(409, run.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'This run was never submitted.');
+    }
+    // a job that is running is never cancelled: it finishes and keeps its features
+    const status = await slurm.getJobStatus(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id);
+    if (status.success && ['RUNNING', 'COMPLETING', 'CONFIGURING'].includes(String(status.state || '').split(/[\s+]/)[0])) {
+      throw httpError(409, 'This run is one job that is running now. A running job is not cancelled: it finishes and keeps its features.');
     }
     const result = await slurm.cancelJob(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id);
     if (!result.success) throw httpError(502, `The Slurm module could not cancel the job: ${result.error}`);

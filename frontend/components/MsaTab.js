@@ -267,7 +267,7 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
           <span className="mff-spacer" />
           {run && <button type="button" className="mff-btn" onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Details'}</button>}
           {canAct && !run && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(() => api.post(base, { redo }))} disabled={busy || blocked}>{busy ? 'Submitting...' : 'Run'}</button>}
-          {run && run.state === 'CANCELLING' && <span className="mff-muted">Cancelling…</span>}
+          {run && run.state === 'CANCELLING' && <span className="mff-muted">{run.jobs ? `Stopping: ${run.jobs.running.toLocaleString()} still running, they will finish` : 'Stopping: the job that is running will finish'}</span>}
           {canAct && run && run.active && run.state !== 'CANCELLING' && <button type="button" className="mff-btn mff-btn-danger" onClick={() => act(() => api.post(`${base}/${run.id}/cancel`))} disabled={busy}>Cancel</button>}
           {canAct && run && run.state !== 'CANCELLING' && (!run.active || run.oneJob) && <button type="button" className="mff-btn mff-btn-primary" title={run.active ? 'Ends the one job this run is and goes on with a job for each protein, keeping every protein done' : undefined} onClick={() => act(() => api.post(`${base}/${run.id}/restart`))} disabled={busy || (!!plan && (plan.problems.length > 0 || plan.toDo === 0))}>{busy ? 'Submitting...' : 'Restart'}</button>}
         </div>

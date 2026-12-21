@@ -100,13 +100,13 @@ test('a batch a person sent again by hand is running, a preemption is counted wi
 
 test('stopping a run does not try to cancel a job somebody sent by hand', async () => {
   const { library, row, attempts, conn } = setup();
-  Object.assign(row, { slurm_job_id: '14920', state: 'RUNNING', ingested: 0 });
-  attempts.push({ run_id: 1, job_id: 5, slurm_job_id: '14920', by_module: 0, state: 'RUNNING' });
+  Object.assign(row, { slurm_job_id: '14920', state: 'PENDING', ingested: 0 });
+  attempts.push({ run_id: 1, job_id: 5, slurm_job_id: '14920', by_module: 0, state: 'PENDING' });
   const called = [];
-  const runs = createFeatureRuns({ featureRefreshMs: 0, callModuleAsUser: async (...args) => { called.push(args[3]); return { ok: true, data: {} }; } }, fn => fn(conn));
+  const runs = createFeatureRuns({ featureRefreshMs: 0, callModuleAsUser: async (...args) => { called.push(args[3]); return args[3] === '/external/queue' ? { ok: true, data: { jobs: [{ jobId: 14920, name: 'x', state: 'PENDING' }] } } : { ok: true, data: {} }; } }, fn => fn(conn));
   try {
     const failures = await runs.cancel(1);
-    assert.deepStrictEqual(called, []);
+    assert.deepStrictEqual(called.filter(route => /cancel/.test(route)), []);
     assert.match(failures[0], /job 14920 was sent by hand/);
   } finally {
     siteConfig.init({ getModuleConfig: () => ({}) });
@@ -170,6 +170,26 @@ test('a preempted batch read to its end and never sent again is sent when no lat
     try {
       await createFeatureRuns(coreApi, fn => fn(conn)).refresh(1, { now: true });
       assert.deepStrictEqual([later, row.state], [later, later ? 'PREEMPTED' : 'WAITING']);
+    } finally {
+      siteConfig.init({ getModuleConfig: () => ({}) });
+      fs.rmSync(library, { recursive: true, force: true });
+    }
+  }
+});
+
+test('stopping a run cancels a job that is still pending in Slurm, and never one that is running', async () => {
+  for (const [state, cancelled] of [['PENDING', true], ['RUNNING', false]]) {
+    const { library, row, attempts, conn } = setup();
+    Object.assign(row, { slurm_job_id: '14930', state, ingested: 0 });
+    attempts.push({ run_id: 1, job_id: 5, slurm_job_id: '14930', by_module: 1, state });
+    const called = [];
+    const runs = createFeatureRuns({ featureRefreshMs: 0, callModuleAsUser: async (user, moduleId, method, route) => {
+      called.push(route);
+      return route === '/external/queue' ? { ok: true, data: { jobs: [{ jobId: 14930, name: 'x', state }] } } : { ok: true, data: {} };
+    } }, fn => fn(conn));
+    try {
+      await runs.cancel(1);
+      assert.strictEqual(called.some(route => /14930\/cancel/.test(route)), cancelled, state);
     } finally {
       siteConfig.init({ getModuleConfig: () => ({}) });
       fs.rmSync(library, { recursive: true, force: true });

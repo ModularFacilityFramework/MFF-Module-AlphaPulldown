@@ -2,7 +2,7 @@
 import { count } from './libraryFormat';
 
 export const STATE_WORDS = {
-  running: 'running', stopping: 'cancelling', stopped: 'cancelled', finished: 'finished', interrupted: 'interrupted'
+  running: 'running', stopping: 'stopping', stopped: 'cancelled', finished: 'finished', interrupted: 'interrupted'
 };
 export const isGoing = run => !!run && (run.state === 'running' || run.state === 'stopping');
 
@@ -44,6 +44,7 @@ export function jobsLine(run) {
 }
 
 export function progressText(run) {
+  if (run.state === 'stopping') return `Stopping: ${count(run.jobs.running)} still running, they will finish. ${proteinsLine(run)}`;
   const jobs = jobsLine(run);
   return `Features ${STATE_WORDS[run.state] || run.state}. ${proteinsLine(run)}${jobs ? ` · ${jobs}` : ''}`;
 }
