@@ -129,7 +129,8 @@ module.exports = function buildRouter(coreApi) {
   // Nothing is created here: the feature set of a library proteome is only a
   // planned name and folder until the run really starts.
   async function evaluate(req, conn, project, { redo }) {
-    let settings = await loadSettings(conn, req.user.id);
+    // the searches run where no other job takes a running one's place (the site's precompute partitions), whatever the person's own Setup says
+    let settings = { ...await loadSettings(conn, req.user.id), msa_partition: siteConfig.precomputePartition(), msa_qos: siteConfig.precomputeQos() };
     // in a project, the files go in the project owner's storage
     const workspace = await storage.workspaceForWork(coreApi, req.user, project.science, project.id ? project : null, { write: !!project.science.canWrite });
     const config = await library.loadConfig(conn);
@@ -343,6 +344,12 @@ module.exports = function buildRouter(coreApi) {
     if (run.state === UNKNOWN_STATE && !run.slurm_job_id) return { run, statusError: UNKNOWN_TEXT };
     if (plan.isTerminalState(run.state) || !run.slurm_job_id) return { run };
     const status = await slurm.getJobStatus(coreApi, req.headers.authorization, run.slurm_job_id);
+    // Slurm has no such job any more (gone from its queue and its history): the run has ended, so it is no longer shown as going and can be started again
+    if (!status.success && status.status === 404) {
+      const gone = { ...run, state: 'CANCELLED', ended_at: run.ended_at || new Date() };
+      await conn.query('UPDATE alphapulldown_msa_runs SET state = ?, ended_at = ? WHERE id = ?', [gone.state, gone.ended_at, run.id]);
+      return { run: gone };
+    }
     if (!status.success) return { run, statusError: status.error || 'Slurm status unavailable' };
     const next = {
       ...run,
@@ -459,7 +466,7 @@ module.exports = function buildRouter(coreApi) {
     for (const row of rows) {
       // somebody else's run is shown as stored, with its files read from its owner's folder
       const place = await placeOf(coreApi, conn, req, project, row);
-      const refreshed = place.mine ? await refreshRun(conn, place.req, row, place.project) : { run: row };
+      const refreshed = await refreshRun(conn, place.req, row, place.project);
       const { statusError } = refreshed;
       let run = refreshed.run;
       let timings = [];
@@ -482,7 +489,7 @@ module.exports = function buildRouter(coreApi) {
     const place = await placeOf(coreApi, conn, req, project, found);
     if (!place.workspace.active) throw httpError(503, 'Workspace storage is not available for this user.');
     const workspace = place.workspace;
-    const refreshed = place.mine ? await refreshRun(conn, place.req, found, place.project) : { run: found };
+    const refreshed = await refreshRun(conn, place.req, found, place.project);
     const { statusError } = refreshed;
     const dir = runPath(workspace, place.project, refreshed.run);
     if (place.mine) await ingestIfDone(conn, refreshed.run, workspace.path, dir);
