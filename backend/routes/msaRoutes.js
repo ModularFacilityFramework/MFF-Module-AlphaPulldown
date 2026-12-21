@@ -17,7 +17,9 @@ const { loadSettings } = require('../services/settingsStore');
 const { msaProfile } = require('../services/speedProfiles');
 const { recordSamples } = require('../services/speedRecorder');
 const slurm = require('../services/slurmClient');
-const { linkIdsFor, placeOf, ownerClause, mustBeOwner } = require('../services/staffView');
+const { linkIdsFor, placeOf, ownerClause, mustBeOwner, tokenFor } = require('../services/staffView');
+const science = require('../services/scienceProjects');
+const { openOwnLink, projectAccess } = science;
 const { nameLookup } = require('../services/people');
 const { httpError, makeHelpers } = require('../services/routeHelpers');
 const projectItems = require('../services/projectItems');
@@ -128,9 +130,9 @@ module.exports = function buildRouter(coreApi) {
   // preview and, unchanged, by the start route so they can never disagree.
   // Nothing is created here: the feature set of a library proteome is only a
   // planned name and folder until the run really starts.
-  async function evaluate(req, conn, project, { redo }) {
+  async function evaluate(req, conn, project, { redo, ownerId = req.user.id }) {
     // the searches run where no other job takes a running one's place (the site's precompute partitions), whatever the person's own Setup says
-    let settings = { ...await loadSettings(conn, req.user.id), msa_partition: siteConfig.precomputePartition(), msa_qos: siteConfig.precomputeQos() };
+    let settings = { ...await loadSettings(conn, ownerId), msa_partition: siteConfig.precomputePartition(), msa_qos: siteConfig.precomputeQos() };
     // in a project, the files go in the project owner's storage
     const workspace = await storage.workspaceForWork(coreApi, req.user, project.science, project.id ? project : null, { write: !!project.science.canWrite });
     const config = await library.loadConfig(conn);
@@ -271,20 +273,37 @@ module.exports = function buildRouter(coreApi) {
   // POST /api/alphapulldown/projects/:id/msa/runs - { redo? }
   router.post('/projects/:id/msa/runs', auth, page('alphapulldown'), withConn('Failed to start the MSA run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
-    const redo = !!(req.body && req.body.redo);
-    const info = await evaluate(req, conn, project, { redo });
+    await startRun(req, res, conn, project, { ownerId: req.user.id, token: req.headers.authorization, redo: !!(req.body && req.body.redo) });
+  }));
+
+  // POST /projects/:id/msa/runs/:runId/again - starts the run again in its owner's place, for the proteins that
+  // have no features yet. The owner, an administrator or a developer may ask; the run is the owner's whoever asked
+  // (their link, settings, storage and Slurm account).
+  router.post('/projects/:id/msa/runs/:runId/again', auth, page('alphapulldown'), withConn('Failed to start the run again', async (req, res, conn) => {
+    const seen = await openOwnLink(coreApi, conn, req, { write: false });
+    const run = await requireRun(conn, req, seen, { write: true });
+    if (!plan.isTerminalState(run.state)) throw httpError(409, 'This run is still going.');
+    const link = await science.linkById(conn, run.project_id);
+    if (!link) throw httpError(404, 'The project this run belongs to is not there any more.');
+    const access = await projectAccess(coreApi, { id: Number(run.owner_id) }, req.params.id);
+    if (!access.canWrite) throw httpError(403, access.reason || 'Nothing can be started in this project.');
+    await startRun(req, res, conn, { ...link, name: access.title, science: access }, { ownerId: Number(run.owner_id), token: tokenFor(req, run.owner_id), redo: false });
+  }));
+
+  async function startRun(req, res, conn, project, { ownerId, token, redo }) {
+    const info = await evaluate(req, conn, project, { redo, ownerId });
     if (info.problems.length > 0) throw httpError(400, info.problems[0]);
     if (info.toDo === 0) throw httpError(400, 'Every protein already has its features.');
     const active = await activeRunOf(conn, project.id);
     if (active) throw httpError(409, active.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'A run for this project is still going. Wait for it or cancel it first.');
 
-    const { email } = await getRequestContext(coreApi, req);
+    const email = ownerId === req.user.id ? (await getRequestContext(coreApi, req)).email : ((await coreApi.listUsers()).find(u => Number(u.id) === Number(ownerId)) || {}).email;
     const resources = plan.msaResources(info.settings, info.toDo);
     const profile = msaProfile(info.settings);
     const insert = await conn.query(
       `INSERT INTO alphapulldown_msa_runs (project_id, owner_id, run_dir, total, to_do, parallel, redo, method, hardware)
        VALUES (?, ?, '', ?, ?, ?, ?, ?, ?)`,
-      [project.id, req.user.id, info.proteins.length, info.toDo, resources.parallel, redo ? 1 : 0, profile.method, profile.hardware]
+      [project.id, ownerId, info.proteins.length, info.toDo, resources.parallel, redo ? 1 : 0, profile.method, profile.hardware]
     );
     const runId = Number(insert.insertId);
     let jobId = null;
@@ -299,7 +318,7 @@ module.exports = function buildRouter(coreApi) {
         await takeOver(conn, info);
       } else {
         for (const group of info.groups) {
-          const made = await library.ensureSet(conn, info.config, group.proteome, info.settings, req.user.id);
+          const made = await library.ensureSet(conn, info.config, group.proteome, info.settings, ownerId);
           group.set = made.row;
           group.dir = made.dir;
         }
@@ -321,7 +340,7 @@ module.exports = function buildRouter(coreApi) {
       for (const [name, content] of Object.entries(files)) {
         await workspaceFiles.writeFile(info.workspace.path, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644 });
       }
-      const submitted = await slurm.submitJob(coreApi, req.headers.authorization, { workDir: dir, jobName: `ap-msa-P${project.project_number}`, projectId: storage.keepLinkInside(project) ? project.science.id : null });
+      const submitted = await slurm.submitJob(coreApi, token, { workDir: dir, jobName: `ap-msa-P${project.project_number}`, projectId: storage.keepLinkInside(project) ? project.science.id : null });
       if (submitted.success) jobId = String(submitted.jobId);
       else if (submitted.mayBeQueued) unknown = slurm.refusalText(submitted);
       else throw httpError(502, slurm.refusalText(submitted));
@@ -336,7 +355,7 @@ module.exports = function buildRouter(coreApi) {
     const itemWarning = await listRun(req, project, runId, state);
     if (!jobId) return res.status(502).json({ error: `${unknown}\n${UNKNOWN_TEXT}`, id: runId });
     res.status(201).json(itemWarning ? { id: runId, itemWarning } : { id: runId });
-  }));
+  }
 
   // Asks Slurm where an unfinished run is and stores the answer. A Slurm
   // module that cannot be reached leaves the stored state alone and says so.
