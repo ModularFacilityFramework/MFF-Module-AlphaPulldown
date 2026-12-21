@@ -9,6 +9,7 @@ import { formatDateTime } from '../../utils/dates';
 import { duration, estimateNote, hoursMinutes, jobsLine, proteinsLine, slurmWord, timesPreempted, timesRequeued } from '../../utils/featureRuns';
 import { usePageState } from '../../utils/pageState';
 import { HelpIcon } from '../../utils/help';
+import { setsText } from '../MsaMethodSelect';
 
 function Section({ id, title, children }) {
   const [open, setOpen] = usePageState(`features:open-${id}`, id !== 'proteins', v => typeof v === 'boolean');
@@ -58,9 +59,10 @@ function Proteins({ proteins, attempts }) {
     start: { value: p => p.startedAt, type: 'date' },
     end: { value: p => p.endedAt, type: 'date' },
     seconds: { value: p => p.seconds, type: 'number' },
-    result: p => p.status
+    result: p => p.status,
+    sets: p => setsText(p.msaSets)
   }, { rememberAs: 'alphapulldown.features.proteins' });
-  const columns = [['name', 'Protein'], ['length', 'Length'], ['job', 'Job id'], ['node', 'Node'], ['start', 'Start'], ['end', 'End'], ['seconds', 'Duration'], ['result', 'Result']];
+  const columns = [['name', 'Protein'], ['length', 'Length'], ['job', 'Job id'], ['node', 'Node'], ['start', 'Start'], ['end', 'End'], ['seconds', 'Duration'], ['result', 'Result'], ['sets', 'MSA sets']];
   return (
     <>
       {attempts > proteins.length && <p className="mff-muted">{`The latest ${count(proteins.length)} of ${count(attempts)}; the download has all.`}</p>}
@@ -75,6 +77,7 @@ function Proteins({ proteins, attempts }) {
                 <td>{formatDateTime(p.startedAt)}</td><td>{formatDateTime(p.endedAt)}</td>
                 <td>{['running', 'requeued'].includes(p.status) ? '' : duration(p.seconds)}</td>
                 <td>{p.status}{p.error ? <div className="mff-muted">{p.error.slice(-200)}</div> : null}</td>
+                <td>{setsText(p.msaSets)}</td>
               </tr>
             ))}
           </tbody>

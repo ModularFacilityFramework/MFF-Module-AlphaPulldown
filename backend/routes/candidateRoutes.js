@@ -9,6 +9,7 @@ const annotationStore = require('../services/annotationStore');
 const service = require('../services/targetService');
 const makeAccessTarget = require('../services/targetAccess');
 const filters = require('../services/candidateFilters');
+const msaMethods = require('../services/msaMethods');
 const exporter = require('../services/candidateExport');
 const { loadModel, baitAnchors } = require('../services/candidateModel');
 const { LOCATION_CHOICES } = require('../services/uniprotAnnotation');
@@ -228,13 +229,19 @@ module.exports = function buildRouter(coreApi) {
     return res.json({ proteins: filters.searchProteins(model, q) });
   }));
 
+  // The alignment sets (jackhmmer, MMseqs2) each protein of a list already has in the shared store, with the date each was made.
+  async function withSets(libraryDir, rows, sequences) {
+    const sets = libraryDir ? await msaMethods.setsOfProteins(libraryDir, rows.map(r => ({ key: r.accession, sequence: sequences.get(r.accession) || '' }))).catch(() => new Map()) : new Map();
+    return rows.map(r => ({ ...r, msaSets: sets.get(r.accession) || { jackhmmer: null, mmseqs2: null } }));
+  }
+
   // POST /targets/:tid/candidates/evaluate { proteomeId, definition }
   router.post('/targets/:tid/candidates/evaluate', ...guard, handle('Failed to apply the filters', async (req, res) => {
-    const { result, bait } = await evaluateFor(req);
+    const { result, bait, model, config } = await evaluateFor(req);
     res.json({
       ...result,
       total: result.rows.length,
-      rows: result.rows.slice(0, filters.MAX_ROWS),
+      rows: await withSets(config.libraryDir, result.rows.slice(0, filters.MAX_ROWS), sequencesOf(model)),
       methods: exporter.methodsText(result, bait.target.name)
     });
   }));
@@ -342,10 +349,21 @@ module.exports = function buildRouter(coreApi) {
     const bait = await confirmedBait(req);
     const row = await db(conn => findList(conn, bait, req.params.lid));
     const result = exporter.storedResult(row);
+    // the sets are looked up in the proteome copy the list was made from, when it is still there
+    let rows = result.rows;
+    try {
+      const { config, proteome } = await db(async conn => ({ config: await configured(conn), proteome: await library.findProteome(conn, row.proteome_id) }));
+      if (proteome && result.proteome && proteome.sha256 === result.proteome.sha256) {
+        const entries = await libraryStore.loadIndex(config.libraryDir, library.versionOf(proteome));
+        rows = await withSets(config.libraryDir, rows, new Map(entries.map(e => [e.accession, e.sequence])));
+      }
+    } catch (err) {
+      rows = result.rows;
+    }
     res.json({
       ...listSummary(row),
       baitChanged: Number(row.target_id) === Number(bait.row.id) && row.bait_signature !== bait.signature,
-      result: { ...result, total: result.rows.length, methods: exporter.methodsText(result, bait.target.name) }
+      result: { ...result, rows, total: result.rows.length, methods: exporter.methodsText(result, bait.target.name) }
     });
   }));
 

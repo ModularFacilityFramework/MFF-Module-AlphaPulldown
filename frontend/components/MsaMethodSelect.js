@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { usePageState } from '../utils/pageState';
 import { HelpIcon } from '../utils/help';
+import { formatDate } from '../utils/dates';
 
 const KNOWN = ['jackhmmer', 'mmseqs2'];
 const FALLBACK = [{ id: 'jackhmmer', label: 'jackhmmer', available: true, reason: '' }, { id: 'mmseqs2', label: 'MMseqs2', available: false, reason: 'not installed yet' }];
@@ -39,6 +40,14 @@ function MsaMethodSelect({ state, disabled = false }) {
 export function MsaMethodLine({ msa }) {
   if (!msa) return null;
   return <span className="mff-muted">{`MSA method: ${msa.label || msa.method}${msa.store ? ` (set ${msa.store})` : ''}`}</span>;
+}
+
+// What a protein list shows in its "MSA sets" column: the sets the shared store holds for the protein, with the
+// date each was made, e.g. "jackhmmer 21/12/2026, MMseqs2 -". sets: { jackhmmer: 'when'|null, mmseqs2: 'when'|null }.
+export function setsText(sets) {
+  const one = (label, when) => `${label} ${when === null || when === undefined ? '-' : (when ? formatDate(when) : 'yes')}`;
+  const s = sets || {};
+  return `${one('jackhmmer', s.jackhmmer)}, ${one('MMseqs2', s.mmseqs2)}`;
 }
 
 export default MsaMethodSelect;

@@ -699,6 +699,13 @@ module.exports = function buildRouter(coreApi) {
     res.json({ success: failures.length === 0, problem: failures.length ? `Some jobs could not be cancelled: ${failures.slice(0, 3).join('; ')}` : '' });
   }));
 
+  // Adds to each protein result the alignment sets (jackhmmer, MMseqs2) the shared store holds for it, with their dates.
+  async function withSets(config, results, proteins) {
+    const sequences = new Map(proteins.map(p => [p.name, p.sequence]));
+    const sets = config.libraryDir ? await msaMethods.setsOfProteins(config.libraryDir, [...new Set(results.map(r => r.name))].map(name => ({ key: name, sequence: sequences.get(name) || '' }))).catch(() => new Map()) : new Map();
+    return results.map(r => ({ ...r, msaSets: sets.get(r.name) || { jackhmmer: null, mmseqs2: null } }));
+  }
+
   router.get('/feature-runs/:id', ...gate, handle('Failed to read the run', async (req, res) => {
     const config = await libraryConfig();
     const found = await standing(config, await findRun(req.params.id), { detail: true });
@@ -731,8 +738,8 @@ module.exports = function buildRouter(coreApi) {
       events: (await db(conn => conn.query('SELECT * FROM alphapulldown_feature_events WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 200', [found.run.id])))
         .map(e => ({ id: Number(e.id), at: e.created_at, by: who(e.user_id), action: e.action, detail: e.detail })),
       // newest first; the whole of it is in the download
-      proteins: found.results.slice(-500).reverse().map(r => ({
-        id: Number(r.id), name: r.name, length: r.length, status: r.status, seconds: r.seconds,
+      proteins: (await withSets(config, found.results.slice(-500).reverse(), found.proteins)).map(r => ({
+        id: Number(r.id), name: r.name, length: r.length, status: r.status, seconds: r.seconds, msaSets: r.msaSets,
         jobId: slurmIds.get(Number(r.job_id)) || '',
         node: staff || owners.get(Number(r.job_id)) === Number(req.user.id) ? r.node : '',
         startedAt: r.started_at, endedAt: r.ended_at, error: r.error

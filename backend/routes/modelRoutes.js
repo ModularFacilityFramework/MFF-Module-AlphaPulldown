@@ -192,10 +192,16 @@ module.exports = function buildRouter(coreApi) {
 
   // One modelling run for the folds `info` holds, sent to ABCFold at once as far as it will take them.
   // source: 'shortlist', 'hand', 'best' or 'auto-best' (told on the page); extra is kept with the run.
+  // { method, label, store } of the set the run's features come from, for the run's stored record
+  async function msaRecordOf(method) {
+    const stores = siteConfig.libraryDir() ? await msaMethods.storesOf(siteConfig.libraryDir()).catch(() => ({})) : {};
+    return msaMethods.runRecord(method, stores[method] || '');
+  }
+
   async function createRun(conn, req, info, { name, source, extra = {}, msaMethod = msaMethods.DEFAULT_METHOD }) {
     const created = await conn.query(
       'INSERT INTO alphapulldown_model_runs (screen_id, owner_id, name, engines_json, options_json) VALUES (?, ?, ?, ?, ?)',
-      [info.screen.id, req.user.id, name, JSON.stringify(info.options.engines), JSON.stringify({ seeds: info.options.seeds, templates: info.options.templates, source, ...extra })]
+      [info.screen.id, req.user.id, name, JSON.stringify(info.options.engines), JSON.stringify({ seeds: info.options.seeds, templates: info.options.templates, source, msa: await msaRecordOf(msaMethod), ...extra })]
     );
     const runId = Number(created.insertId);
     await runMsa.recordWithStore(conn, 'model', runId, msaMethod, siteConfig.libraryDir());
@@ -303,6 +309,7 @@ module.exports = function buildRouter(coreApi) {
     const dir = screenPath(workspace, link, screen);
     const dirsText = await workspaceFiles.readFile(workspace.path, path.join(dir, 'batch-1', 'feature_dirs.txt'), 'utf8', { maxBytes: 64 * 1024 }).catch(() => '');
     const find = await featuresFinder(dirsText.split('\n').filter(Boolean), [siteConfig.libraryDir(), workspace.path]);
+    const usedMsa = await runMsa.of(conn, 'model', run.id);
     let submitted = 0;
     for (const item of queued) {
       if (Date.now() > deadline) break;
@@ -316,7 +323,12 @@ module.exports = function buildRouter(coreApi) {
       const chains = fold.chains.map(c => ({ ...c, sequence: c.sequence || sequences.get(c.name) || '' }));
       const featurePaths = new Map();
       for (const c of chains) featurePaths.set(c.name, await find(c.name));
-      const body = model.buildJobBody({ screenId: screen.id, fold: { ...fold, chains }, options, projectId: Number(access.id), featuresFor: n => featurePaths.get(n) || null });
+      const body = {
+        ...model.buildJobBody({ screenId: screen.id, fold: { ...fold, chains }, options, projectId: Number(access.id), featuresFor: n => featurePaths.get(n) || null }),
+        // the method the run was started with and the set the features come from, for ABCFold's report
+        msaMethod: usedMsa.method,
+        ...(usedMsa.store ? { msaStore: usedMsa.store } : {})
+      };
       const made = await abcfold.createJob(coreApi, req.headers.authorization, body);
       if (!made.success) {
         let message = String(made.error).slice(0, 1000);
@@ -474,6 +486,7 @@ module.exports = function buildRouter(coreApi) {
     const places = new Map(best.rankByInterface(folds).map(r => [r.ord, r.rank]));
     res.json({
       ...describeRun(run, jobs, synced),
+      msa: await (async () => { const used = await runMsa.of(conn, 'model', run.id); return msaMethods.runRecord(used.method, used.store); })(),
       rankedFolds: places.size,
       ...(await ownerOf(req, run)),
       jobs: jobs.map(j => {

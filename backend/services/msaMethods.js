@@ -103,20 +103,46 @@ async function setOf(libraryDir, key, sha) {
   return null;
 }
 
+// The sequences a store holds (its index records), kept for a few seconds: lists ask often.
+const HELD_FOR_MS = 15000;
+const heldCache = new Map();
+
+async function heldIn(libraryDir, key) {
+  const id = `${libraryDir}\n${key}`;
+  const known = heldCache.get(id);
+  if (known && Date.now() - known.at < HELD_FOR_MS) return known.has;
+  const names = await files.readdir(libraryDir, path.join(paths.featureSetDir(libraryDir, key), 'index')).catch(() => []);
+  const has = new Set(names.map(n => (/^([0-9a-f]{64})\.json$/.exec(n) || [])[1]).filter(Boolean));
+  heldCache.set(id, { at: Date.now(), has });
+  return has;
+}
+
 // For each sequence (sha256) which sets exist: { jackhmmer: {madeAt,...}|null, mmseqs2: ... }.
-// `held` is how a store says it holds a sequence: its index record.
+// A store says it holds a sequence by its index record.
 async function setsFor(libraryDir, shas) {
   const stores = await storesOf(libraryDir);
   const result = new Map(shas.map(sha => [sha, { [JACKHMMER]: null, [MMSEQS2]: null }]));
   for (const [method, key] of Object.entries(stores)) {
-    const dir = paths.featureSetDir(libraryDir, key);
-    const names = await files.readdir(libraryDir, path.join(dir, 'index')).catch(() => []);
-    const has = new Set(names.map(n => (/^([0-9a-f]{64})\.json$/.exec(n) || [])[1]).filter(Boolean));
+    const has = await heldIn(libraryDir, key);
     for (const sha of shas) {
       if (has.has(sha)) result.get(sha)[method] = await setOf(libraryDir, key, sha);
     }
   }
   return result;
+}
+
+// The same for named proteins: items [{ key, sequence }] -> Map(key -> { jackhmmer: 'when'|null, mmseqs2: 'when'|null }),
+// the form the protein lists show ('when' is the ISO time the set was made).
+async function setsOfProteins(libraryDir, items) {
+  const { shaOf } = require('./featureReuse');
+  const shas = items.map(item => (item.sequence ? shaOf(item.sequence) : ''));
+  const found = await setsFor(libraryDir, [...new Set(shas.filter(Boolean))]);
+  const out = new Map();
+  items.forEach((item, at) => {
+    const sets = shas[at] ? found.get(shas[at]) : null;
+    out.set(item.key, { [JACKHMMER]: sets && sets[JACKHMMER] ? sets[JACKHMMER].madeAt || '' : null, [MMSEQS2]: sets && sets[MMSEQS2] ? sets[MMSEQS2].madeAt || '' : null });
+  });
+  return out;
 }
 
 // What a store holds, by method: { jackhmmer: { key, proteins }, mmseqs2: ... }.
@@ -135,5 +161,5 @@ const runRecord = (method, store) => ({ method, label: label(method), store: sto
 
 module.exports = {
   JACKHMMER, MMSEQS2, METHODS, DEFAULT_METHOD, MARKERS, NOT_READY_TEXT,
-  label, choices, clean, usable, methodOfKey, storesOf, setOf, setsFor, countsOf, runRecord
+  label, choices, clean, usable, methodOfKey, storesOf, setOf, setsFor, setsOfProteins, countsOf, runRecord
 };

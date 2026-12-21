@@ -8,6 +8,7 @@ import { count, statusText } from '../../utils/libraryFormat';
 import { positionText, relationText } from '../../utils/candidates';
 import { usePageState } from '../../utils/pageState';
 import { HelpTip } from '../../utils/help';
+import { setsText } from '../MsaMethodSelect';
 
 const SHOWN = 200;
 
@@ -22,7 +23,8 @@ function CandidateTable({ rows, readOnly, onRemove }) {
     length: { value: r => r.length, type: 'number' },
     location: r => r.location,
     function: r => r.function,
-    why: r => r.why.join('; ')
+    why: r => r.why.join('; '),
+    sets: r => setsText(r.msaSets)
   }, { rememberAs: 'alphapulldown.candidates.list' });
   const [all, setAll] = usePageState('candidates:show-all', false, v => typeof v === 'boolean');
   const shown = all ? table.rows : table.rows.slice(0, SHOWN);
@@ -43,6 +45,7 @@ function CandidateTable({ rows, readOnly, onRemove }) {
               <SortHeader table={table} column="location" label="Location">Location</SortHeader>
               <SortHeader table={table} column="function" label="Function">Function</SortHeader>
               <SortHeader table={table} column="why" label="Why included"><HelpTip tab="baits" tipKey="why" anchor="list">Why included</HelpTip></SortHeader>
+              <SortHeader table={table} column="sets" label="MSA sets">MSA sets</SortHeader>
               {!readOnly && <th><span className={styles.hidden}>Remove</span></th>}
             </tr>
           </thead>
@@ -58,6 +61,7 @@ function CandidateTable({ rows, readOnly, onRemove }) {
                 <td className={styles.wrap}>{r.location}{r.helices > 0 ? <div className="mff-muted">{`${r.helices} transmembrane helices`}</div> : null}{r.signal ? <div className="mff-muted">signal peptide</div> : null}</td>
                 <td className={styles.wrap} title={r.function}>{r.function.length > 140 ? `${r.function.slice(0, 140)}…` : r.function}</td>
                 <td className={styles.wrap}>{r.why.map(w => <div key={w}>{w}</div>)}</td>
+                <td>{setsText(r.msaSets)}</td>
                 {!readOnly && <td><button type="button" className="mff-btn mff-btn-small" aria-label={`Remove ${r.gene || r.accession}`} onClick={() => onRemove(r.accession)}>Remove</button></td>}
               </tr>
             ))}

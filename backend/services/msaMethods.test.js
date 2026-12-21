@@ -98,3 +98,20 @@ test('a job writes the provenance of the protein it searched, before its index r
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('the protein lists get each protein\'s sets by its sequence, with the date of each', async () => {
+  const { dir, store } = library();
+  const { shaOf } = require('./featureReuse');
+  try {
+    const sequence = 'MKTAYIAKQR';
+    const sha = shaOf(sequence);
+    fs.writeFileSync(path.join(store, 'index', `${sha}.json`), '{}');
+    fs.writeFileSync(path.join(store, 'provenance', `${sha}.json`), JSON.stringify({ schema: 1, method: 'jackhmmer', madeAt: '2026-12-05T08:00:00Z' }));
+    const sets = await methods.setsOfProteins(dir, [{ key: 'P1', sequence }, { key: 'P2', sequence: 'MMMM' }, { key: 'P3', sequence: '' }]);
+    assert.deepEqual(sets.get('P1'), { jackhmmer: '2026-12-05T08:00:00Z', mmseqs2: null });
+    assert.deepEqual(sets.get('P2'), { jackhmmer: null, mmseqs2: null });
+    assert.deepEqual(sets.get('P3'), { jackhmmer: null, mmseqs2: null });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
