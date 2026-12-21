@@ -523,6 +523,24 @@ CREATE TABLE IF NOT EXISTS alphapulldown_feature_jobs (
   KEY idx_feature_job_run (run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- The Slurm jobs of a project's MSA run, one for each protein still to search
+-- (protein_index: its position in the run's msa_input.fasta). state is Slurm's
+-- word, or WAITING while the job is not sent yet (it is sent as the run's
+-- limit of jobs in Slurm together allows). work_dir is the job's own folder.
+CREATE TABLE IF NOT EXISTS alphapulldown_msa_jobs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  run_id BIGINT NOT NULL,
+  protein_index INT NOT NULL,
+  length INT NOT NULL DEFAULT 0,
+  work_dir VARCHAR(600) NOT NULL,
+  job_name VARCHAR(60) NOT NULL DEFAULT '',
+  science_project_id BIGINT NULL,
+  slurm_job_id VARCHAR(40) NULL,
+  state VARCHAR(30) NOT NULL DEFAULT 'WAITING',
+  message VARCHAR(300) NOT NULL DEFAULT '',
+  UNIQUE KEY uniq_msa_job (run_id, protein_index)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- What a precompute job's folder is written from, kept for the jobs whose folder
 -- is not written yet (a proteome has one Slurm job for each protein, thousands
 -- of them: the folder of a job is made when the job is about to be sent, and

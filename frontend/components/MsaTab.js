@@ -46,8 +46,8 @@ function PlanText({ plan, redo, onRedo, hasRun }) {
           </p>
           {plan.toDo > 0 && (
             <p className={styles.summary}>
-              {`One Slurm job searches ${r.parallel} protein${r.parallel === 1 ? '' : 's'} at a time (${r.rounds} round${r.rounds === 1 ? '' : 's'}) `}
-              {`and asks for ${r.cpus.toLocaleString()} CPUs, ${formatGB(r.memMB)} memory and up to ${r.time}`}
+              {'Each protein is a Slurm job of its own, shortest first, up to '}
+              {`${r.atOnce.toLocaleString()} in Slurm at once. A job asks for ${r.cpus.toLocaleString()} CPUs, ${formatGB(r.memMB)} memory (more for long proteins) and up to ${r.time}`}
               {r.partition ? ` on partition ${r.partition}.` : ' on the cluster default partition.'}
               {plan.method === 'mmseqs2' ? ' Searches use the public MMseqs2 server.' : ''}
             </p>
@@ -101,6 +101,12 @@ function RunProgress({ run }) {
         {`${done.toLocaleString()} of ${run.total.toLocaleString()} done`}
         {run.progress.skipped > 0 ? ` (${run.progress.skipped.toLocaleString()} already had features)` : ''}
         {run.progress.failed > 0 && <span className={styles.failedText}>{`, ${run.progress.failed.toLocaleString()} failed`}</span>}
+        {run.jobs && (
+          <span>
+            {` · ${run.jobs.total.toLocaleString()} jobs: ${run.jobs.done.toLocaleString()} done, ${run.jobs.running.toLocaleString()} running, ${run.jobs.queued.toLocaleString()} queued in Slurm, ${run.jobs.waiting.toLocaleString()} not sent yet`}
+            {run.jobs.failed > 0 ? `, ${run.jobs.failed.toLocaleString()} failed` : ''}
+          </span>
+        )}
         {` · started ${formatWhen(run.startedAt || run.createdAt)}`}
         {seconds !== null ? ` · ${run.active ? 'running for' : 'took'} ${formatDuration(seconds)}` : ''}
       </div>
@@ -113,7 +119,7 @@ function RunProgress({ run }) {
 function RunDetail({ api, projectId, run }) {
   const { LogViewer } = useCoreApi().ui;
   const [detail, setDetail] = useState(null);
-  const [file, setFile] = useState('slurm.out');
+  const [file, setFile] = useState(run.jobs ? 'protein' : 'slurm.out');
   const [protein, setProtein] = useState('');
   const [log, setLog] = useState({ text: '', truncated: false });
   const [error, setError] = useState('');
@@ -125,8 +131,8 @@ function RunDetail({ api, projectId, run }) {
   }, [api, projectId, run.id, run.state, run.progress.searched, run.progress.failed]);
 
   const loadLog = useCallback(() => {
-    const params = file === 'protein' ? { file, index: protein } : { file };
-    if (file === 'protein' && !protein) return Promise.resolve();
+    const params = file === 'slurm.out' || file === 'slurm.err' ? { file } : { file, index: protein };
+    if (file !== 'slurm.out' && file !== 'slurm.err' && !protein) return Promise.resolve();
     return api.get(`/alphapulldown/projects/${projectId}/msa/runs/${run.id}/log`, { params })
       .then(res => setLog(res.data))
       .catch(err => setError(errorText(err)));
@@ -173,9 +179,12 @@ function RunDetail({ api, projectId, run }) {
       <div className="mff-toolbar">
         <span>Log:</span>
         <select className="mff-input" value={file} onChange={e => setFile(e.target.value)}>
-          <option value="slurm.out">Job output (slurm.out)</option>
-          <option value="slurm.err">Job errors (slurm.err)</option>
+          {!run.jobs && <option value="slurm.out">Job output (slurm.out)</option>}
+          {!run.jobs && <option value="slurm.err">Job errors (slurm.err)</option>}
+          {run.jobs && !protein && <option value="protein">Use the Log button of a failed protein</option>}
           {protein && <option value="protein">{`Protein ${protein} search`}</option>}
+          {protein && run.jobs && <option value="job-out">{`Protein ${protein} job output`}</option>}
+          {protein && run.jobs && <option value="job-err">{`Protein ${protein} job errors`}</option>}
         </select>
       </div>
       <LogViewer text={log.text} cut={log.truncated} maxLines={5000} label="Log" />
@@ -251,7 +260,7 @@ function MsaTab({ coreApi, project, onChanged, canEdit }) {
           {run && <button type="button" className="mff-btn" onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Details'}</button>}
           {canAct && !run && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(() => api.post(base, { redo }))} disabled={busy || blocked}>{busy ? 'Submitting...' : 'Run'}</button>}
           {canAct && run && run.active && <button type="button" className="mff-btn mff-btn-danger" onClick={() => act(() => api.post(`${base}/${run.id}/cancel`))} disabled={busy}>Cancel</button>}
-          {canAct && run && !run.active && <button type="button" className="mff-btn mff-btn-primary" onClick={() => act(() => api.post(`${base}/${run.id}/restart`))} disabled={busy || (!!plan && (plan.problems.length > 0 || plan.toDo === 0))}>{busy ? 'Submitting...' : 'Restart'}</button>}
+          {canAct && run && (!run.active || run.oneJob) && <button type="button" className="mff-btn mff-btn-primary" title={run.active ? 'Ends the one job this run is and goes on with a job for each protein, keeping every protein done' : undefined} onClick={() => act(() => api.post(`${base}/${run.id}/restart`))} disabled={busy || (!!plan && (plan.problems.length > 0 || plan.toDo === 0))}>{busy ? 'Submitting...' : 'Restart'}</button>}
         </div>
         {runs === null && <p className="mff-muted">Loading...</p>}
         {runs !== null && !run && canEdit === false && <p className="mff-empty">This project has not run yet.</p>}

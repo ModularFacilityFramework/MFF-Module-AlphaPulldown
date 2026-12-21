@@ -703,6 +703,46 @@ function buildSubmitScript({ slug, settings, email, resources, count, service = 
   return lines.join('\n');
 }
 
+// The script of ONE protein's job of a project's MSA run: `jobs/<index>/submit.sh` in the run's folder. The
+// job starts in its own folder (where its slurm.out and slurm.err go), goes up to the run's folder and searches
+// the protein at that position of msa_input.fasta with the run's run_one.sh. No mail: a run has a job for each protein.
+function buildProteinScript({ slug, settings, resources, index }) {
+  const lines = [
+    '#!/bin/bash',
+    `#SBATCH --job-name=${slug}`,
+    '#SBATCH --nodes=1',
+    '#SBATCH --ntasks=1'
+  ];
+  if (settings.msa_partition) lines.push(`#SBATCH --partition=${settings.msa_partition}`);
+  if (settings.msa_qos && /^[\w.,:=-]{1,60}$/.test(settings.msa_qos)) lines.push(`#SBATCH --qos=${settings.msa_qos}`);
+  lines.push(
+    '#SBATCH --no-requeue',
+    `#SBATCH --cpus-per-task=${resources.cpus}`,
+    `#SBATCH --mem=${resources.mem}`,
+    `#SBATCH --time=${resources.time}`,
+    '#SBATCH --output=slurm.out',
+    '#SBATCH --error=slurm.err',
+    '#SBATCH --open-mode=append',
+    '',
+    'set -uo pipefail',
+    '# this job lives in jobs/<position>/ of the run: the run\'s files are two folders up',
+    'cd ../.. || exit 1',
+    '',
+    ...activationLines(settings),
+    '',
+    'umask 002',
+    'mkdir -p logs',
+    '# Record the software and databases this job really runs with, and check',
+    '# them against the shared feature sets it builds into (stops on a mismatch).',
+    `python capture_env.py environment.json ${shellQuote(settings.data_dir)} ${shellQuote(settings.pdb_seqres_path || '-')} $(cat sets.txt)`,
+    'code=$?',
+    'if [ "$code" -ne 0 ]; then echo "Stopped before searching: environment check failed (exit $code)." >&2; exit "$code"; fi',
+    `bash ./run_one.sh ${Number(index)}`,
+    ''
+  );
+  return lines.join('\n');
+}
+
 // Everything written into a run's folder, as { name: content }. A protein
 // with an outDir is built into (and linked from) that shared feature set
 // folder; the others are built in featuresDir itself.
@@ -757,5 +797,6 @@ module.exports = {
   indexRecord,
   buildRunOneScript,
   buildSubmitScript,
+  buildProteinScript,
   buildRunFiles
 };

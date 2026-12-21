@@ -34,6 +34,8 @@ const provenance = require('../services/provenance');
 const failureReason = require('../services/failureReason');
 const manifest = require('../../module.manifest.json');
 const siteConfig = require('../services/siteConfig');
+const createMsaJobs = require('../services/msaJobs');
+const { batchResources } = require('../services/featureRunPlan');
 const { SOURCE } = require('../services/screenSequences');
 
 const FEATURES_DIRNAME = 'features';
@@ -67,7 +69,19 @@ module.exports = function buildRouter(coreApi) {
   const auth = coreApi.authenticateToken;
   // core's page check: read for a GET, write for anything else (module.manifest.json readRoutes lists the POSTs that only look)
   const page = keys => coreApi.requirePage(keys);
-  const { withConn, requireProject } = makeHelpers(coreApi);
+  const { withConn, requireProject, db } = makeHelpers(coreApi);
+  // a run's jobs, one for each protein still to search
+  const jobs = createMsaJobs(coreApi, db);
+  // Every minute the waiting jobs of the runs that are going are sent as far as the limit of jobs in Slurm allows (coreApi.featureTopUpMs, 0 to switch off).
+  const topUpEvery = coreApi.featureTopUpMs === undefined ? 60 * 1000 : coreApi.featureTopUpMs;
+  if (topUpEvery > 0) {
+    let topping = false;
+    setInterval(() => {
+      if (topping) return;
+      topping = true;
+      jobs.topUp().catch(err => console.error('[alphapulldown] sending the jobs of the MSA runs failed:', err.message)).finally(() => { topping = false; });
+    }, topUpEvery).unref();
+  }
 
   // Proteins computed earlier somewhere else and not yet in the shared store
   // are copied into it, so the job skips them. Anything not copied is searched.
@@ -197,21 +211,24 @@ module.exports = function buildRouter(coreApi) {
 
     let done = 0;
     let featuresDir = null;
+    // for each protein, in the order of the run's input: does it already have its features?
+    let has = proteins.map(() => false);
     if (workspace.active && kept) {
       featuresDir = path.join(storage.linkDir(workspace.path, storage.plannedLink(project, workspace)), FEATURES_DIRNAME);
       const held = await msaStore.held(config.libraryDir, kept.key);
-      done = proteins.filter(p => held.has(reuse.shaOf(p.sequence))).length;
+      has = proteins.map(p => held.has(reuse.shaOf(p.sequence)));
     } else if (workspace.active) {
       featuresDir = path.join(storage.linkDir(workspace.path, storage.plannedLink(project, workspace)), FEATURES_DIRNAME);
       const own = await namesWithWorkingFeatures(workspace.path, featuresDir);
       const shared = new Map();
       for (const group of groups) shared.set(group.dir, await namesWithFeatures(config.libraryDir, group.dir));
       // A shared feature is never rebuilt, so "search again" only concerns the user's own proteins.
-      done = proteins.filter(p => (p.outDir ? shared.get(p.outDir).has(p.name) : !redo && own.has(p.name))).length;
+      has = proteins.map(p => (p.outDir ? shared.get(p.outDir).has(p.name) : !redo && own.has(p.name)));
     }
+    done = has.filter(Boolean).length;
     const toDo = proteins.length - done;
     const localProteins = proteins.filter(p => !p.proteomeId).length;
-    return { settings, workspace, config, proteins, groups, localProteins, problems, done, toDo, featuresDir, redo: kept ? false : redo, store: kept ? kept.key : '' };
+    return { settings, workspace, config, proteins, has, groups, localProteins, problems, done, toDo, featuresDir, redo: kept ? false : redo, store: kept ? kept.key : '' };
   }
 
   function buildFiles(info, email, slug) {
@@ -263,10 +280,20 @@ module.exports = function buildRouter(coreApi) {
     const theRun = await theRunOf(conn, req, seen);
     const { project, ownerId } = await contextOf(conn, req, seen, theRun);
     const info = await evaluate(req, conn, project, { redo: !theRun && req.query.redo === '1', ownerId });
-    const resources = plan.msaResources(info.settings, info.toDo);
+    const resources = batchResources(info.settings, 1, 0);
     const email = await emailOf(req, ownerId);
     const files = info.proteins.length > 0 && info.featuresDir
       ? buildFiles(info, email, `ap-msa-P${project.project_number}`)
+      : null;
+    // the script of one protein's job (the first one still to search), as the example
+    const first = info.has.findIndex(have => !have);
+    const example = files && first >= 0
+      ? plan.buildProteinScript({
+        slug: `ap-msa-P${project.project_number}-${first + 1}`,
+        settings: { ...info.settings, ...siteConfig.mambaSettings() },
+        resources: batchResources(info.settings, 1, info.proteins[first].length),
+        index: first + 1
+      })
       : null;
     res.json({
       problems: info.problems,
@@ -286,14 +313,13 @@ module.exports = function buildRouter(coreApi) {
         }))
       },
       resources: {
-        parallel: resources.parallel,
-        rounds: resources.rounds,
         cpus: resources.cpus,
+        atOnce: siteConfig.precomputeAtOnce(),
         memMB: resources.memMB,
         time: resources.time,
         partition: info.settings.msa_partition || null
       },
-      scripts: files ? { 'submit.sh': files['submit.sh'], 'run_one.sh': files['run_one.sh'] } : null,
+      scripts: example ? { 'jobs/<protein>/submit.sh (one job for each protein)': example, 'run_one.sh': files['run_one.sh'] } : null,
       activeRun: await activeRunOf(conn, project.id),
       // the project's one run, when it has one (its card is this plan and its progress)
       hasRun: !!theRun
@@ -311,7 +337,7 @@ module.exports = function buildRouter(coreApi) {
     if (active) throw httpError(409, active.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'The run of this project is still going. Wait for it or cancel it first.');
 
     const email = await emailOf(req, ownerId);
-    const resources = plan.msaResources(info.settings, info.toDo);
+    const resources = { parallel: 1 };
     const profile = msaProfile(info.settings);
     let runId;
     if (existing) {
@@ -328,8 +354,6 @@ module.exports = function buildRouter(coreApi) {
       );
       runId = Number(insert.insertId);
     }
-    let jobId = null;
-    let unknown = '';
     const run = { run_dir: existing ? existing.run_dir : path.join('msa', `run-${runId}`) };
     const dir = runPath(info.workspace, project, run);
 
@@ -354,42 +378,70 @@ module.exports = function buildRouter(coreApi) {
         total: info.proteins.length,
         createdAt: new Date().toISOString()
       });
-      const files = { ...buildFiles(info, email, `ap-msa-P${project.project_number}`), 'provenance.json': `${JSON.stringify(record, null, 2)}\n` };
+      const slug = `ap-msa-P${project.project_number}`;
+      const files = { ...buildFiles(info, email, slug), 'provenance.json': `${JSON.stringify(record, null, 2)}\n` };
+      // a protein is a job of its own: the run's own submit.sh is not used
+      delete files['submit.sh'];
       await conn.query('UPDATE alphapulldown_msa_runs SET provenance_json = ? WHERE id = ?', [JSON.stringify(record), runId]);
       await workspaceFiles.mkdir(info.workspace.path, path.join(dir, 'logs'));
       await workspaceFiles.mkdir(info.workspace.path, path.join(dir, 'index'));
       await workspaceFiles.mkdir(info.workspace.path, info.featuresDir);
+      let timings = '';
       if (existing) {
-        // the new input lists the proteins again, so the earlier timings are kept under another name, and the earlier logs are kept
-        const before = await readTextIfExists(info.workspace.path, path.join(dir, 'timings.tsv'));
-        if (before) {
-          await workspaceFiles.writeFile(info.workspace.path, path.join(dir, `timings-before-${Date.now()}.tsv`), before, { mode: 0o644 });
+        // the proteins and their order are the input's numbers: when they changed, the earlier timings are kept under another name
+        const was = await readTextIfExists(info.workspace.path, path.join(dir, 'msa_names.txt'));
+        timings = await readTextIfExists(info.workspace.path, path.join(dir, 'timings.tsv'));
+        if (timings && was !== files['msa_names.txt']) {
+          await workspaceFiles.writeFile(info.workspace.path, path.join(dir, `timings-before-${Date.now()}.tsv`), timings, { mode: 0o644 });
           await workspaceFiles.remove(info.workspace.path, path.join(dir, 'timings.tsv'), { force: true });
+          timings = '';
         }
-        files['submit.sh'] = files['submit.sh'].replace(/^(#SBATCH --error=.*)$/m, '$1\n#SBATCH --open-mode=append');
       }
       for (const [name, content] of Object.entries(files)) {
         await workspaceFiles.writeFile(info.workspace.path, path.join(dir, name), content, { mode: name.endsWith('.sh') ? 0o755 : 0o644 });
       }
-      const submitted = await slurm.submitJob(coreApi, token, { workDir: dir, jobName: `ap-msa-P${project.project_number}`, projectId: storage.keepLinkInside(project) ? project.science.id : null });
-      if (submitted.success) jobId = String(submitted.jobId);
-      else if (submitted.mayBeQueued) unknown = slurm.refusalText(submitted);
-      else throw httpError(502, slurm.refusalText(submitted));
+      // The proteins that already have their features count as done at once (as the search would have noted them); the others are jobs.
+      const counted = new Set(plan.parseTimings(timings).filter(t => t.status === 'ok' || t.status === 'skipped').map(t => t.index));
+      const now = Math.floor(Date.now() / 1000);
+      const noted = info.proteins
+        .map((p, i) => (info.has[i] && !counted.has(i + 1) ? `${i + 1}\t${p.length}\t0\t0\tskipped\t${now}\t${now}\tmodule\t0\n` : ''))
+        .join('');
+      if (noted) await workspaceFiles.writeFile(info.workspace.path, path.join(dir, 'timings.tsv'), timings + noted, { mode: 0o644 });
+      const science_project_id = storage.keepLinkInside(project) ? project.science.id : null;
+      const wanted = info.proteins
+        .map((p, i) => ({ index: i + 1, length: p.length, protein: p }))
+        .filter(item => !info.has[item.index - 1]);
+      const rows = [];
+      for (const item of wanted) {
+        const work = path.join(dir, 'jobs', String(item.index));
+        await workspaceFiles.mkdir(info.workspace.path, work);
+        const script = plan.buildProteinScript({
+          slug: `${slug}-${item.index}`,
+          settings: { ...info.settings, ...siteConfig.mambaSettings() },
+          resources: batchResources(info.settings, 1, item.length),
+          index: item.index
+        });
+        await workspaceFiles.writeFile(info.workspace.path, path.join(work, 'submit.sh'), script, { mode: 0o755 });
+        rows.push({ index: item.index, length: item.length, workDir: work });
+      }
+      await jobs.forget(runId);
+      await jobs.add(runId, rows, { jobName: slug, scienceProjectId: science_project_id });
     } catch (err) {
       if (!existing) {
+        await jobs.forget(runId).catch(() => {});
         await conn.query('DELETE FROM alphapulldown_msa_runs WHERE id = ?', [runId]);
         await workspaceFiles.remove(info.workspace.path, dir, { recursive: true, force: true }).catch(() => {});
       }
       throw err;
     }
-    // From here on the job may exist: the record and its folder stay.
-    const state = jobId ? 'PENDING' : UNKNOWN_STATE;
+    // From here on jobs may exist: the record and its folder stay. The first jobs go to Slurm now, the rest as room comes.
     await conn.query(
-      'UPDATE alphapulldown_msa_runs SET run_dir = ?, slurm_job_id = ?, state = ?, started_at = NULL, ended_at = NULL, speed_ingested_at = NULL WHERE id = ?',
-      [run.run_dir, jobId, state, runId]
+      "UPDATE alphapulldown_msa_runs SET run_dir = ?, slurm_job_id = NULL, state = 'PENDING', started_at = NULL, ended_at = NULL, speed_ingested_at = NULL WHERE id = ?",
+      [run.run_dir, runId]
     );
-    const itemWarning = await listRun(req, project, runId, state);
-    if (!jobId) return res.status(502).json({ error: `${unknown}\n${UNKNOWN_TEXT}`, id: runId });
+    await jobs.step({ id: runId, owner_id: ownerId }, { force: true });
+    const [after] = await conn.query('SELECT state FROM alphapulldown_msa_runs WHERE id = ?', [runId]);
+    const itemWarning = await listRun(req, project, runId, after ? after.state : 'PENDING');
     res.status(existing ? 200 : 201).json(itemWarning ? { id: runId, itemWarning } : { id: runId });
   }
 
@@ -405,8 +457,16 @@ module.exports = function buildRouter(coreApi) {
   router.post('/projects/:id/msa/runs/:runId/restart', auth, page('alphapulldown'), withConn('Failed to restart the run', async (req, res, conn) => {
     const seen = await openOwnLink(coreApi, conn, req, { write: false });
     const run = await requireRun(conn, req, seen, { write: true });
-    if (!plan.isTerminalState(run.state)) throw httpError(409, 'This run is still going.');
     const { project, ownerId, token } = await contextOf(conn, req, seen, run);
+    if (!plan.isTerminalState(run.state)) {
+      // A run still going as ONE Slurm job (the way runs were made before) is changed to a job for each protein: its job
+      // is ended and the run goes on from what it had done. A run that already has its jobs is never restarted while it goes.
+      const oneJob = run.slurm_job_id && (await jobs.summary(run.id)).total === 0;
+      if (!oneJob) throw httpError(409, 'This run is still going. Cancel it first.');
+      const ended = await slurm.cancelJob(coreApi, token, run.slurm_job_id);
+      if (!ended.success) throw httpError(502, `The Slurm module could not end the run's job: ${ended.error}`);
+      await conn.query("UPDATE alphapulldown_msa_runs SET state = 'CANCELLED', ended_at = NOW() WHERE id = ?", [run.id]);
+    }
     await launchRun(req, res, conn, project, { existing: run, ownerId, token, redo: false });
   }));
 
@@ -414,6 +474,15 @@ module.exports = function buildRouter(coreApi) {
   // module that cannot be reached leaves the stored state alone and says so.
   async function refreshRun(conn, req, run, project) {
     if (run.state === UNKNOWN_STATE && !run.slurm_job_id) return { run, statusError: UNKNOWN_TEXT };
+    // a run of one job for each protein: its jobs are read and the waiting ones sent
+    if (!plan.isTerminalState(run.state) && !run.slurm_job_id) {
+      const state = await jobs.step(run);
+      if (state) {
+        const [fresh] = await conn.query('SELECT * FROM alphapulldown_msa_runs WHERE id = ?', [run.id]);
+        if (fresh && fresh.state !== run.state && project.science.canWrite) await listRun(req, project, run.id, fresh.state);
+        return { run: fresh || run };
+      }
+    }
     if (plan.isTerminalState(run.state) || !run.slurm_job_id) return { run };
     const status = await slurm.getJobStatus(coreApi, req.headers.authorization, run.slurm_job_id);
     // Slurm has no such job any more (gone from its queue and its history): the run has ended, so it is no longer shown as going and can be started again
@@ -487,6 +556,11 @@ module.exports = function buildRouter(coreApi) {
     if (!plan.isTerminalState(run.state) || !failureReason.isBad(run.state) || !workspace.active || !run.run_dir) return null;
     let log = await failureReason.tailOf(workspace.path, path.join(dir, 'slurm.err')).catch(() => '');
     if (!log.trim()) log = await failureReason.tailOf(workspace.path, path.join(dir, 'slurm.out')).catch(() => '');
+    // a run of one job for each protein: what its first job that went wrong said
+    if (!log.trim() && !run.slurm_job_id) {
+      const bad = (await jobs.jobsOf(run.id)).find(j => plan.isTerminalState(j.state) && j.state.split(/[\s+]/)[0] !== 'COMPLETED' && j.state !== 'CANCELLED');
+      if (bad) log = bad.message || await failureReason.tailOf(workspace.path, path.join(dir, 'jobs', String(bad.protein_index), 'slurm.err')).catch(() => '');
+    }
     let status = null;
     if (withStatus && run.slurm_job_id) {
       const answer = await slurm.getJobStatus(coreApi, req.headers.authorization, run.slurm_job_id).catch(() => null);
@@ -503,10 +577,17 @@ module.exports = function buildRouter(coreApi) {
     }
   }
 
+  // How many of the run's jobs wait, are in Slurm, run, are done or failed; null for a run of one job.
+  async function jobSummary(run) {
+    const summary = await jobs.summary(run.id);
+    return summary.total > 0 ? summary : null;
+  }
+
   function describeRun(run, timings, statusError) {
     return {
       id: Number(run.id),
       slurmJobId: run.slurm_job_id,
+      oneJob: !!run.slurm_job_id,
       state: run.state,
       total: run.total,
       toDo: run.to_do,
@@ -549,7 +630,7 @@ module.exports = function buildRouter(coreApi) {
         timings = plan.parseTimings(await readTextIfExists(place.workspace.path, path.join(dir, 'timings.tsv')));
       }
       const failure = await failureFor(run, place.workspace, place.workspace.active && run.run_dir ? runPath(place.workspace, place.project, run) : '', req);
-      runs.push({ ...describeRun(run, timings, statusError), failure, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : name(row.owner_id) });
+      runs.push({ ...describeRun(run, timings, statusError), jobs: await jobSummary(run), failure, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : name(row.owner_id) });
     }
     res.json({ runs, ingestedNow });
   }));
@@ -577,7 +658,7 @@ module.exports = function buildRouter(coreApi) {
       f.reason = failureReason.lastErrorLine(await failureReason.tailOf(workspace.path, path.join(dir, 'logs', `${f.index}.log`), 4096).catch(() => ''));
     }
     const failure = await failureFor(run, workspace, dir, req, { withStatus: true });
-    res.json({ ...describeRun(run, timings, statusError), failure, failed, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : (await nameLookup(coreApi))(found.owner_id) });
+    res.json({ ...describeRun(run, timings, statusError), jobs: await jobSummary(run), failure, failed, mine: place.mine, canChange: place.canChange, ownerName: place.mine ? '' : (await nameLookup(coreApi))(found.owner_id) });
   }));
 
   // GET /api/alphapulldown/projects/:id/msa/runs/:runId/log?file=slurm.out|slurm.err|protein&index=N
@@ -593,12 +674,16 @@ module.exports = function buildRouter(coreApi) {
     let file;
     if (LOG_FILES.includes(req.query.file)) {
       file = path.join(dir, req.query.file);
+    } else if (req.query.file === 'job-out' || req.query.file === 'job-err') {
+      const index = Number(req.query.index);
+      if (!Number.isInteger(index) || index < 1 || index > run.total) throw httpError(400, 'index is not a protein of this run');
+      file = path.join(dir, 'jobs', String(index), req.query.file === 'job-out' ? 'slurm.out' : 'slurm.err');
     } else if (req.query.file === 'protein') {
       const index = Number(req.query.index);
       if (!Number.isInteger(index) || index < 1 || index > run.total) throw httpError(400, 'index is not a protein of this run');
       file = path.join(dir, 'logs', `${index}.log`);
     } else {
-      throw httpError(400, 'file must be slurm.out, slurm.err or protein');
+      throw httpError(400, 'file must be slurm.out, slurm.err, job-out, job-err or protein');
     }
 
     let handle;
@@ -624,7 +709,14 @@ module.exports = function buildRouter(coreApi) {
     const project = await openOwnLink(coreApi, conn, req, { write: false });
     const run = await requireRun(conn, req, project, { write: true });
     if (plan.isTerminalState(run.state)) throw httpError(409, 'This run has already finished.');
-    if (!run.slurm_job_id) throw httpError(409, run.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'This run was never submitted.');
+    if (!run.slurm_job_id) {
+      if ((await jobs.summary(run.id)).total > 0) {
+        const failures = await jobs.cancel(run);
+        if (failures.length > 0) throw httpError(502, `The Slurm module could not cancel: ${failures.slice(0, 3).join('; ')}`);
+        return res.json({ success: true });
+      }
+      throw httpError(409, run.state === UNKNOWN_STATE ? UNKNOWN_TEXT : 'This run was never submitted.');
+    }
     const result = await slurm.cancelJob(coreApi, tokenFor(req, run.owner_id), run.slurm_job_id);
     if (!result.success) throw httpError(502, `The Slurm module could not cancel the job: ${result.error}`);
     res.json({ success: true, alreadyFinished: !!result.alreadyFinished });
@@ -635,9 +727,10 @@ module.exports = function buildRouter(coreApi) {
   router.delete('/projects/:id/msa/runs/:runId', auth, page('alphapulldown'), withConn('Failed to delete the run', async (req, res, conn) => {
     const project = await requireProject(conn, req);
     const run = await requireRun(conn, req, project, { write: true });
-    if (run.slurm_job_id && !plan.isTerminalState(run.state)) throw httpError(409, 'Cancel the run before deleting it.');
+    if (!plan.isTerminalState(run.state) && (run.slurm_job_id || (await jobs.summary(run.id)).total > 0)) throw httpError(409, 'Cancel the run before deleting it.');
     const place = await placeOf(coreApi, conn, req, project, run);
     const workspace = place.workspace;
+    await jobs.forget(run.id);
     await conn.query('DELETE FROM alphapulldown_msa_runs WHERE id = ?', [run.id]);
     await projectItems.removeItem(coreApi, req, project.science.id, projectItems.ITEM_TYPES.msaRun, run.id);
     let folderRemoved = false;
