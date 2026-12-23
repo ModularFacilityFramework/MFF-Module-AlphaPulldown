@@ -7,7 +7,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Progress from './Progress';
 import { SortHeader, useSortedRows } from '../utils/sortableTable';
-import { HelpIcon } from '../utils/help';
+import { HelpIcon, HelpTip } from '../utils/help';
 import { formatDateTime } from '../utils/dates';
 import { count, percentText } from '../utils/libraryFormat';
 import { STATE_WORDS, duration, hoursMinutes, isGoing } from '../utils/featureRuns';
@@ -30,8 +30,21 @@ export function rateText(rate) {
   return `${rate >= 10 ? count(Math.round(rate)) : String(Math.round(rate * 10) / 10)} per hour`;
 }
 
+// One message line with its own button that hides it (for everybody, until something new happens to it).
+function MessageLine({ className, onClear, children }) {
+  return (
+    <div className={className} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <span>{children}</span>
+      <HelpTip tab="library" tipKey="clear_message">
+        <button type="button" className="mff-btn mff-btn-small" aria-label="Clear this message" onClick={e => { e.stopPropagation(); onClear(); }}>Clear</button>
+      </HelpTip>
+    </div>
+  );
+}
+
 function PrecomputeSummary({ api, held, onOpen }) {
   const [runs, setRuns] = useState(null);
+  const [clearError, setClearError] = useState('');
 
   const load = useCallback(() => api.get('/alphapulldown/feature-runs/progress')
     .then(res => setRuns((res.data.runs || []).map(r => ({ ...r, endsAt: isGoing(r) && r.estimate ? r.estimate.endsAt : null }))))
@@ -42,6 +55,20 @@ function PrecomputeSummary({ api, held, onOpen }) {
     const timer = setInterval(load, going ? GOING_MS : IDLE_MS);
     return () => clearInterval(timer);
   }, [going, load]);
+
+  // hides one message line at once, then reads the runs again
+  const clearLine = (run, kind, reason = '') => {
+    setClearError('');
+    setRuns(rows => (Array.isArray(rows) ? rows.map(r => {
+      if (r.id !== run.id) return r;
+      if (kind === 'failure') return { ...r, failures: r.failures.filter(g => g.reason !== reason) };
+      if (kind === 'preemption') return { ...r, preemption: { ...r.preemption, cleared: true } };
+      return { ...r, problem: '' };
+    }) : rows));
+    return api.post(`/alphapulldown/feature-runs/${run.id}/clear-message`, { kind, reason })
+      .catch(err => setClearError(`The message could not be cleared: ${err.response?.data?.message || err.message}`))
+      .then(load);
+  };
 
   const list = Array.isArray(runs) ? runs : [];
   const proteome = run => {
@@ -67,6 +94,7 @@ function PrecomputeSummary({ api, held, onOpen }) {
       <div className="mff-box-head">
         <h4 className="mff-box-title">Precompute progress <HelpIcon page="library" anchor="precompute-progress" label="Help on the precompute progress" /></h4>
       </div>
+      {clearError && <div className="mff-danger-text" role="alert">{clearError}</div>}
       {!going && <p className="mff-muted">{list.length ? 'No precompute is running.' : 'No precompute is running, and none ran in the last week.'}</p>}
       {list.length > 0 && (
         <div className="mff-table-wrap">
@@ -89,7 +117,8 @@ function PrecomputeSummary({ api, held, onOpen }) {
                 const c = r.counts;
                 const h = (held || []).find(x => x.upid === r.upid);
                 const pre = r.preemption || { count: 0 };
-                const trouble = (r.failures && r.failures.length > 0) || pre.count > 0 || r.problem;
+                const showPreempted = pre.count > 0 && !pre.cleared;
+                const trouble = (r.failures && r.failures.length > 0) || showPreempted || r.problem;
                 return (
                   <React.Fragment key={r.id}>
                   <tr data-run-row={r.id} onClick={() => onOpen(r.upid)} style={{ cursor: 'pointer' }}>
@@ -111,9 +140,9 @@ function PrecomputeSummary({ api, held, onOpen }) {
                   {trouble && (
                     <tr data-run-why={r.id} onClick={() => onOpen(r.upid)} style={{ cursor: 'pointer' }}>
                       <td colSpan={8}>
-                        {(r.failures || []).map(g => <div key={g.reason} className="mff-danger-text">{`${count(g.count)} failed: ${g.reason}`}</div>)}
-                        {pre.count > 0 && <div className="mff-warn-text">{`Preempted by other work ${count(pre.count)} ${pre.count === 1 ? 'time' : 'times'}${pre.last ? `, last ${formatDateTime(pre.last)}` : ''}${pre.lostSeconds ? `, ${duration(pre.lostSeconds)} of work lost` : ''}. A batch whose job was preempted is sent again.`}</div>}
-                        {r.problem && <div className="mff-danger-text">{`Slurm: ${r.problem}`}</div>}
+                        {(r.failures || []).map(g => <MessageLine key={g.reason} className="mff-danger-text" onClear={() => clearLine(r, 'failure', g.reason)}>{`${count(g.count)} failed: ${g.reason}`}</MessageLine>)}
+                        {showPreempted && <MessageLine className="mff-warn-text" onClear={() => clearLine(r, 'preemption')}>{`Preempted by other work ${count(pre.count)} ${pre.count === 1 ? 'time' : 'times'}${pre.last ? `, last ${formatDateTime(pre.last)}` : ''}${pre.lostSeconds ? `, ${duration(pre.lostSeconds)} of work lost` : ''}. A batch whose job was preempted is sent again.`}</MessageLine>}
+                        {r.problem && <MessageLine className="mff-danger-text" onClear={() => clearLine(r, 'problem')}>{`Slurm: ${r.problem}`}</MessageLine>}
                       </td>
                     </tr>
                   )}

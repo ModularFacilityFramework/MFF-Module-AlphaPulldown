@@ -636,6 +636,20 @@ CREATE TABLE IF NOT EXISTS alphapulldown_feature_events (
   KEY idx_feature_event_run (run_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+-- A message line of the Precompute progress table that someone cleared (kind: failure, preemption or problem). It is
+-- hidden for everybody until its count grows past `seen` (a failure line is told by its reason, a problem line by its
+-- text). Only the line is hidden: the counts, the jobs and the events stay.
+CREATE TABLE IF NOT EXISTS alphapulldown_feature_run_cleared (
+  run_id BIGINT NOT NULL,
+  kind VARCHAR(12) NOT NULL,
+  reason_key CHAR(40) NOT NULL,
+  reason TEXT NULL,
+  seen INT NOT NULL DEFAULT 0,
+  cleared_by BIGINT NOT NULL,
+  cleared_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (run_id, kind, reason_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 -- One update or check of a genetic database: who started it, when and how it
 -- ended. The work and its progress are in the database folder (job_dir).
 CREATE TABLE IF NOT EXISTS alphapulldown_database_jobs (

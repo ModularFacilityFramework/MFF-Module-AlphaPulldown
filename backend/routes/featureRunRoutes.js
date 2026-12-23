@@ -28,6 +28,7 @@ const paths = require('../services/libraryPaths');
 const plan = require('../services/msaPlan');
 const runPlan = require('../services/featureRunPlan');
 const failureReason = require('../services/failureReason');
+const clearedMessages = require('../services/clearedMessages');
 const createFeatureRuns = require('../services/featureRuns');
 
 const SAMPLE = 20;
@@ -172,6 +173,7 @@ module.exports = function buildRouter(coreApi) {
       copying: copying ? reuse.copyingInto(at) : 0,
       jobs: runPlan.jobCounts(jobs, { attempts, unassigned }),
       problem: troubled.length ? troubled[troubled.length - 1].message : (statusError || ''),
+      problemCount: troubled.length,
       updatedAt: run.updated_at
     };
     if (!detail) return summary;
@@ -433,6 +435,14 @@ module.exports = function buildRouter(coreApi) {
     res.json({ runs: list });
   }));
 
+  // The message lines under a run of the progress table, as the run stands now.
+  const messagesOf = found => ({
+    failures: failureReason.groupFailures(found.failed),
+    preemption: { count: found.summary.jobs.preempted, last: found.summary.jobs.lastPreemptedAt, lostSeconds: found.summary.jobs.lostSeconds },
+    problem: found.summary.problem,
+    problemCount: found.summary.problemCount
+  });
+
   // GET /feature-runs/progress - the runs going now and those of the last week,
   // for the summary at the top of the Library tab: counts, Slurm jobs, rate,
   // when each began and when it should end. Light: no disk sizes.
@@ -455,8 +465,7 @@ module.exports = function buildRouter(coreApi) {
         startedAt: going ? (clock ? clock.startedAt : null) : (began ? began.at : null),
         endedAt: going ? null : row.updated_at,
         ratePerHour: runPlan.rateOf(found.results, Date.now(), going),
-        failures: failureReason.groupFailures(found.failed),
-        preemption: { count: found.summary.jobs.preempted, last: found.summary.jobs.lastPreemptedAt, lostSeconds: found.summary.jobs.lostSeconds },
+        ...clearedMessages.apply(await db(conn => clearedMessages.load(conn, row.id)), messagesOf(found)),
         estimate: clock && clock.estimate ? { endsAt: clock.estimate.endsAt, leftSeconds: clock.estimate.leftSeconds } : null
       });
     }
@@ -688,6 +697,17 @@ module.exports = function buildRouter(coreApi) {
       await launch(req, info, run, 'resumed');
     });
     res.json({ id: Number(run.id) });
+  }));
+
+  // POST /feature-runs/:id/clear-message { kind: 'failure' | 'preemption' | 'problem', reason } - hides one message line of
+  // the progress table for everybody until something new happens to it. Nothing else is changed.
+  router.post('/feature-runs/:id/clear-message', ...gate, handle('Failed to clear the message', async (req, res) => {
+    const run = await findRun(req.params.id);
+    const body = req.body || {};
+    if (!clearedMessages.KINDS.includes(body.kind)) throw httpError(400, 'That message cannot be cleared.');
+    const found = await standing(await libraryConfig(), run, { detail: true, size: false });
+    if (found) await db(conn => clearedMessages.clear(conn, Number(run.id), Number(req.user.id), { kind: body.kind, reason: String(body.reason || '') }, messagesOf(found)));
+    res.json({ success: true });
   }));
 
   router.post('/feature-runs/:id/stop', ...gate, handle('Failed to stop the run', async (req, res) => {
